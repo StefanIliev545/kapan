@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { normalizeStarknetAddress } from "~~/utils/vesu";
 
 import { useCollateral as useStarkCollateral } from "~~/hooks/scaffold-stark/useCollateral";
 
@@ -28,7 +29,7 @@ export const useStarknetCollateralSupport = (
   // Fetch target collaterals for the destination protocol
   const { collaterals: targetCollaterals } = useStarkCollateral({
     protocolName: targetProtocolName as "Vesu" | "VesuV2" | "Nostra",
-    userAddress: starkUserAddress || "0x0000000000000000000000000000000000000000",
+    userAddress: starkUserAddress ?? "",
     isOpen: isOpen && Boolean(targetProtocolName),
     vesuV1PoolId: selectedVersion === "v1" ? options?.vesuV1PoolId : undefined,
     vesuV2PoolAddress: selectedVersion === "v2" ? options?.vesuV2PoolAddress : undefined,
@@ -38,11 +39,11 @@ export const useStarknetCollateralSupport = (
   const supportedCollateralMap = useMemo(() => {
     if (!targetCollaterals || targetCollaterals.length === 0) return undefined;
 
-    const targetAddresses = new Set(targetCollaterals.map(tc => tc.address.toLowerCase()));
+    const targetAddresses = new Set(targetCollaterals.map(tc => normalizeStarknetAddress(tc.address.toLowerCase())));
     const supportMap: Record<string, boolean> = {};
 
     collaterals.forEach(c => {
-      supportMap[c.address.toLowerCase()] = targetAddresses.has(c.address.toLowerCase());
+      supportMap[c.address.toLowerCase()] = targetAddresses.has(normalizeStarknetAddress(c.address.toLowerCase()));
     });
 
     return supportMap;

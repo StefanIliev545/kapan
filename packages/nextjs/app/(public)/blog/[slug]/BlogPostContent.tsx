@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import type { BlogPost } from "~~/utils/blog";
+import { type BlogPost, publicationDate } from "~~/utils/blog";
 import { SITE_URL } from "~~/utils/scaffold-eth/getMetadata";
 
 export default function BlogPostContent({
@@ -21,7 +21,14 @@ export default function BlogPostContent({
         All articles
       </Link>
       <p className="text-base-content/70 mt-7 text-sm">
-        {post.category} · {post.date} · {post.readTime}
+        {post.category} · <time dateTime={publicationDate(post.date)}>{post.date}</time>
+        {post.updated && (
+          <>
+            {" "}
+            · Updated <time dateTime={publicationDate(post.updated)}>{post.updated}</time>
+          </>
+        )}{" "}
+        · {post.readTime}
       </p>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-5xl">{post.title}</h1>
       <p className="text-base-content/80 mt-5 text-lg leading-relaxed">{post.excerpt}</p>

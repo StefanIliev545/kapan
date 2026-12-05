@@ -38,7 +38,11 @@ jobs:
         run: yarn workspace @se-2/nextjs exec playwright install --with-deps --only-shell chromium
       - name: Prepare visual comparison tools
         if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') }}
-        run: command -v montage >/dev/null || sudo apt-get install -y --no-install-recommends imagemagick
+        run: |
+          command -v montage >/dev/null || sudo apt-get install -y --no-install-recommends imagemagick
+          if ! command -v ffprobe >/dev/null || ! ffmpeg -hide_banner -encoders 2>/dev/null | grep -w libx264 >/dev/null; then
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Smoke-test the production frontend
         env:
           COMPARE_LIVE_HOMEPAGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') && '1' || '0' }}

@@ -1,99 +1,38 @@
 ---
-title: "Managing DeFi Borrowing Costs with Debt Migration"
-excerpt: "Learn how flash loans can help refinance supported lending positions, and how to compare interest savings with transaction costs and risk."
+title: "How to move a DeFi loan without repaying it from your wallet first"
+excerpt: "Follow a USDC loan from one lending market to another. See which assets move, how temporary liquidity works and how to weigh a change in rate against the cost of the move."
 coverImage:
   src: "/blog/pepe-bank.webp"
-  alt: "Innovative DeFi Lending and Loan Migration"
+  alt: ""
   width: 1200
   height: 630
 date: "March 7, 2025"
-readTime: "10 min read"
+updated: "December 5, 2026"
+readTime: "3 min read"
 category: "DeFi Strategies"
 featured: true
 ---
 
-> **Update — November 4, 2026:** Kapan now includes collateral swaps on supported protocols and chains, alongside other position-management actions. See [the current product guide](/info) for automation, availability, costs and audit scope. This article was first published on March 7, 2025.
+Suppose you borrowed USDC against ETH collateral and have already spent the USDC. Another lender on the same network accepts your collateral and quotes a different borrowing rate. How can you move the loan when you don’t have the USDC sitting in your wallet to close it?
 
-# Introduction
+# Follow the collateral and the debt
 
-Lending rates change, and a position that was inexpensive to borrow against can become costly. Kapan Finance helps you compare markets and refinance supported positions between lending protocols. Flash loans can supply the temporary funds needed to repay the old debt and establish the new position in one transaction. Whether a move saves money depends on the rates, transaction costs and how long you keep the position.
+On an eligible refinance route, Kapan arranges temporary liquidity in the debt token. The route uses that USDC to repay the source loan, withdraws the collateral you selected, and deposits it at the destination. It then borrows USDC against that collateral to settle the temporary funding. You finish with debt at the destination lender.
 
-# The DeFi Lending Landscape and Loan Migration
+The linked steps execute together on the same chain. A token approval or a protocol permission may need a separate wallet confirmation first. If you also want to change the asset you owe, look for the debt-swap action on your position. [Walk through the refinance example](/#position-actions)
 
-Decentralized lending protocols offer different interest rates and risk models. Platforms like Aave and Compound adjust rates based on supply and demand. Moving a supported position between markets—often called **DeFi loan migration** or **flash loan debt migration**—can reduce borrowing costs when the expected interest savings outweigh the cost of the move.
+# Does the destination fit your loan?
 
-## Why Rates Vary and the Opportunity for Migration
+Start with the debt asset and the network where the loan already lives. Compare the borrowing rate, then check whether the specific destination market accepts your collateral and has enough liquidity. Two vaults can lend the same USDC against different collateral. The rate alone cannot establish that you can move between them. [Compare lending markets](/markets)
 
-Interest rates across DeFi platforms differ due to:
-- **Supply and Demand Dynamics:** High borrowing demand against limited supply drives rates up, and vice versa.
-- **Protocol Models:**
-  - **Aave** employs a “rate slope” system, where rates rise sharply as utilization increases.
-  - **Compound** uses a similar yet uniquely parameterized approach.
-- **Market Factors:** Risk premiums, liquidation parameters, and collateral requirements also play a significant role.
+Check the collateral amount that will move, the debt that will remain at each lender, and each market’s liquidation rules. On Aave, for example, health factor depends on both the value of the collateral and its liquidation threshold. Check destination figures directly with the lender when the preview cannot calculate them. [Aave’s guide to health factors and liquidations](https://aave.com/help/borrowing/liquidations)
 
-These differences make refinancing worth comparing, along with each market’s collateral requirements and liquidation thresholds.
+# When would a lower rate cover the move?
 
-# Monitoring and Comparing DeFi Lending Rates
+Consider an illustrative loan of 5,000 USDC. If the annual borrowing rate fell from 5% to 4% and both rates and the debt balance stayed constant, the simple interest difference would be about 50 USDC per year. If moving cost the equivalent of 8 USDC, it would take roughly 58 days at that difference to cover the cost. The example uses hypothetical rates and ignores compounding. The rates and costs in your own preview can change.
 
-The first step in optimizing your decentralized borrowing is staying informed. Here are a few tips to help you monitor the market:
+# Inspect your own position
 
-- **Protocol Dashboards:** Both Aave and Compound offer real-time insights into current rates.
-- **Aggregator Tools:** Platforms like DeFiLlama and DeFi Pulse consolidate data from multiple protocols.
-- **Kapan Finance:** Compare available lending markets and review refinancing options for your supported positions.
+Open Positions, select the network, expand the lending protocol and find the **borrowed** asset. Choose **Move** when the row offers it. Select the destination and the collateral amount, then review the route, permissions and costs before deciding whether to sign. You can close the preview without submitting it. [Open Positions](/app)
 
-# The Power of Flash Loans in Debt Migration
-
-Kapan uses flash loans for supported **debt migration** flows. A flash loan supplies funds to repay the existing debt, freeing collateral to move to the destination market. The new borrowing then repays the flash loan within the same transaction.
-
-- **Atomic Execution:** The migration steps complete together or revert. Token approvals and protocol permissions may require separate confirmations beforehand.
-- **Temporary Funding:** A supported route can fund repayment without requiring you to hold the full debt amount in your wallet.
-- **Your Rate Decision:** You choose whether and when to refinance. Review gas, any flash-loan fees, swap costs and the destination rate before signing.
-
-# The Pitfalls of Traditional Debt Unwinding
-
-Traditional debt unwinding methods can be complex, time-consuming, and fraught with inefficiencies. Consider these common challenges:
-
-- **Funds Used Elsewhere:** Borrowed assets may already be deployed in another position. Sourcing repayment funds can require selling or withdrawing those assets.
-- **Multiple Transaction Steps:** A manual move may require:
-  - Repaying your existing debt on the current platform.
-  - Withdrawing and depositing collateral into the destination market.
-  - Borrowing again at the destination.
-  Each step can incur gas costs, and any asset swaps can add fees and slippage.
-- **Different Chains:** Kapan’s refinancing flows move supported positions on the same chain. Bridging wallet assets is a separate action, not cross-chain debt migration.
-- **Repayment Funding:** Flash loans can cover the existing debt in supported routes, subject to liquidity and the destination market’s borrowing limits.
-- **Overall Inconvenience:** These traditional methods disrupt your liquidity position and can lead to a less efficient borrowing strategy. The need to unwind and rebuild positions introduces delays and complexity that can offset potential savings from lower interest rates.
-
-
-# Step-by-Step Guide to Effective DeFi Loan Migration
-
-Before refinancing a supported position, compare the whole move:
-
-1. **Compare Available Markets:** Check the destination rate, accepted collateral and borrowing limits on your chain.
-2. **Estimate Interest Savings:** Compare the rates over the period you expect to keep the position. Variable rates can change after the move.
-3. **Include Transaction Costs:** Account for gas, swap costs and any flash-loan fees. Kapan charges no service fee.
-4. **Review and Confirm:** Check the proposed route and permissions. After any required approvals, the migration repays the old debt, moves collateral and borrows at the destination to repay the flash loan atomically.
-5. **Monitor the New Position:** Keep track of its rate and liquidation threshold as market conditions change.
-
-# Automation and Rate Decisions
-
-Kapan’s current automation tools support specific position-management rules where available:
-
-- **Recurring LTV Automation:** Set leverage or deleverage triggers and targets based on your loan-to-value ratio.
-- **Conditional Position Orders:** Set price conditions for supported collateral or debt swaps, closing, and increasing leverage.
-
-These tools follow the conditions you configure; they do not automatically move your debt whenever another market offers a lower rate. Availability and execution depend on the protocol, chain, liquidity and order conditions. See [the current product guide](/info) before setting up a strategy.
-
-# Risk Management in Loan Migration
-
-While the benefits of **flash loan debt migration** are compelling, it’s important to be aware of potential risks:
-
-- **Protocol Risk:** Each lending platform has its unique security model and risk profile.
-- **Smart Contract Vulnerabilities:** Lending protocols, execution contracts and swap routes can contain bugs.
-- **Liquidation Risk:** Different protocols have varying thresholds that can affect your collateral.
-- **Market Volatility:** Price swings can influence your collateral requirements and overall strategy.
-
-Review these risks alongside the expected savings. Atomic execution keeps the migration steps together; it does not remove the risks of the resulting position.
-
-# Conclusion
-
-Debt migration can help manage borrowing costs when the destination market fits your position and the expected savings justify the move. Kapan combines the execution steps for supported routes, while you choose the market, review the costs and authorize the action. Start with [the current product guide](/info) to see how refinancing fits alongside swaps, leverage and automation.
+If you only supplied an asset, its **Move** action can transfer an eligible supply balance. If your aim is to owe less, repayment with collateral can pay down an eligible loan using assets already posted. [See the other position actions](/info)

@@ -179,6 +179,7 @@ export function useMovePositionData(params: MovePositionInput): UseMovePositionD
   const { data: tokenPrices } = useNetworkAwareReadContract({
     networkType: "evm",
     contractName: "UiHelper",
+    chainId,
     functionName: "get_asset_prices",
     args: [useMemo(() => [...evmCollaterals.map(c => c.address), position.tokenAddress], [evmCollaterals, position.tokenAddress])],
     query: { enabled: isOpen && networkType === "evm" && evmCollaterals.length > 0 },

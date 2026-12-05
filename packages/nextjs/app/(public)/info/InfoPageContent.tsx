@@ -4,29 +4,44 @@ import { PortfolioLink } from "~~/components/home/PortfolioLink";
 
 const faq = [
   {
-    question: "Can I compare rates before connecting a wallet?",
+    question: "Where can I compare lending markets?",
     answer:
-      "Yes. Explore Markets by network and token, or use the rates directory for a snapshot of supply and borrow rates on supported EVM networks. Rates change with market conditions.",
+      "Open Markets, choose a network and search for an asset. Expand it to compare the supply yield, borrowing cost and utilization reported by individual markets. The public Rates directory gives a separate APR snapshot for selected EVM networks. For a Pendle principal token, check its maturity and quoted implied yield alongside the cost of borrowing.",
   },
   {
-    question: "Which positions and actions appear in my portfolio?",
+    question: "Can I start a loan or add to an existing one?",
     answer:
-      "Select a network to see the wallet assets and protocol positions Kapan can read there. Depending on the market, you can supply, withdraw, borrow, repay, change collateral or debt, or move a position to another supported market on the same chain. Available actions depend on the protocol, assets, permissions and liquidity.",
+      "From an eligible market or position, you can supply an asset, withdraw it, borrow against collateral or repay debt. Some markets let you deposit collateral and borrow together. Multiply uses borrowed funds to add collateral to a supported pair, increasing both your exposure and your debt.",
   },
   {
-    question: "How do approvals and execution work?",
+    question: "Can I move a loan without buying the debt token first?",
     answer:
-      "Your position stays in its underlying protocol. Review the route and permissions in your wallet. Some actions bundle multiple steps in an atomic transaction and use a flash loan for temporary liquidity. Token approvals or protocol permissions can require separate confirmations.",
+      "On a supported refinance route, Kapan uses temporary liquidity to repay the source loan, moves your selected collateral and borrows the same debt asset in a compatible market on the same chain. The destination has to accept the assets and the resulting loan. You can also move an eligible supply balance on its own.",
   },
   {
-    question: "What can I automate?",
+    question: "What if I want to change just one side of a loan?",
     answer:
-      "On supported markets, you can set loan-to-value triggers and targets for recurring leverage or deleverage. Conditional orders can also use price triggers for actions such as swapping collateral or debt. A trigger alone does not guarantee execution. Check order status in the app.",
+      "A collateral swap replaces the asset backing the loan. A debt swap changes what you owe. Repayment from collateral sells part of what you supplied to pay down the debt. Open the position to see which choices its protocol and asset pair support.",
+  },
+  {
+    question: "How do limit orders and leverage rules differ?",
+    answer:
+      "On eligible EVM positions, a price-limited order specifies acceptable exchange terms. A loan-to-value order monitors the position. An upper trigger can sell collateral to reduce debt, and a lower trigger can borrow to add collateral. You choose the target ratio. An order still needs a fill. Orders shows its status and recorded fills and lets you cancel an active conditional order.",
+  },
+  {
+    question: "Can I see liquidity positions or move assets between networks?",
+    answer:
+      "On supported networks, Positions also shows Uniswap and Aerodrome liquidity positions, including uncollected fees. Their Manage links open the underlying protocol. The EVM wallet section offers swaps and a separate bridge powered by LI.FI. The bridge transfers tokens held in your wallet between networks.",
+  },
+  {
+    question: "Which Starknet actions can I use?",
+    answer:
+      "The Starknet portfolio reads Vesu and Nostra positions. Eligible loans can move between supported pools or protocols. Vesu also offers collateral swaps, debt swaps and closing with collateral for compatible pairs. If a paymaster quote is available, the wallet can use a supported token for gas.",
   },
   {
     question: "What should I review before signing?",
     answer:
-      "Check the network, assets, amounts, rate, permissions and expected position after the action. Network gas, swap costs and flash-loan fees can apply. Borrowing and leverage expose a position to liquidation if its collateral no longer meets the underlying protocol’s requirements.",
+      "Check the network, destination, assets, amounts, permissions and resulting debt. Some routes bundle operations into one transaction. A first-use token approval or a protocol permission can take a separate confirmation. Gas, swaps and flash liquidity can carry costs. Your collateral and debt still follow the underlying market’s liquidation rules.",
   },
 ];
 
@@ -46,11 +61,11 @@ export default function InfoPageContent() {
       <JsonLd value={faqSchema} />
       <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">Using Kapan Finance</h1>
       <p className="text-base-content/80 mt-6 max-w-2xl text-lg leading-relaxed">
-        Start with an asset or a position. Markets lets you compare lending options. Your portfolio shows what you hold
-        and which actions your wallet can take.
+        Compare where to supply or borrow. If you already have a loan, open it to see whether you can change the asset,
+        move the position, repay from collateral or set a leverage rule.
       </p>
       <div className="mt-7 flex flex-wrap items-center gap-5">
-        <Link className="btn btn-primary" href="/markets">
+        <Link className="btn btn-primary" href="/markets" prefetch={false}>
           Explore markets
         </Link>
         <PortfolioLink location="Info Page CTA" className="text-primary underline underline-offset-4">
@@ -58,7 +73,7 @@ export default function InfoPageContent() {
         </PortfolioLink>
       </div>
       <section className="mt-14">
-        <h2 className="mb-5 text-2xl font-semibold tracking-tight">Markets, positions and orders</h2>
+        <h2 className="mb-5 text-2xl font-semibold tracking-tight">What can I do with Kapan?</h2>
         {faq.map(({ question, answer }) => (
           <details key={question} className="border-base-content/15 border-t py-4">
             <summary className="cursor-pointer rounded-sm text-base font-semibold leading-relaxed">{question}</summary>
@@ -66,6 +81,11 @@ export default function InfoPageContent() {
           </details>
         ))}
       </section>
+      <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+        <Link className="text-primary underline underline-offset-4" href="/#position-actions">Walk through a position change</Link>
+        <Link className="text-primary underline underline-offset-4" href="/blog/optimizing-defi-borrowing-costs">Follow a refinance from start to finish</Link>
+        <Link className="text-primary underline underline-offset-4" href="/orders" prefetch={false}>Open orders and history</Link>
+      </div>
       <section className="border-base-content/15 mt-10 border-t pt-8">
         <h2 className="text-2xl font-semibold tracking-tight">Contracts and audit coverage</h2>
         <p className="text-base-content/80 mt-4 leading-relaxed">

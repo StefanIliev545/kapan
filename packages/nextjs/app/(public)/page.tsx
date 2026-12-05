@@ -10,7 +10,7 @@ import { CompareMarketsLink, PortfolioLink } from "~~/components/home/PortfolioL
 import { getMetadata, SITE_URL } from "~~/utils/scaffold-eth/getMetadata";
 
 const description =
-  "Compare lending markets, borrow against your assets, refinance a supported loan without an upfront repayment, or use collateral to pay down debt.";
+  "Compare DeFi lending markets, supply assets to earn interest or borrow against collateral. Move eligible loans between protocols and set rules for leverage.";
 
 export const metadata = getMetadata({
   title: "DeFi lending markets and positions | Kapan Finance",
@@ -56,7 +56,7 @@ export default function Home() {
         <div className={styles.intro}>
           <span className={styles.chapter} aria-hidden="true"><b>00</b> / Kapan</span>
           <h1 id="landing-title"><HeroTitle /></h1>
-          <p>Borrow against your assets. Move an open loan to another market without having to repay it from your wallet first. Or use part of your collateral to pay down debt.</p>
+          <p>Choose a market to lend your assets or borrow against them. Already have a loan? Move it with its collateral to another supported market on the same network, without first paying it off from your wallet.</p>
           <div className={styles.actions}>
             <PortfolioLink location="Landing Hero" className={styles.primary}>
               See my positions <ArrowRightIcon aria-hidden="true" />

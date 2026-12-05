@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "playwright/test";
+import { captureRefinanceClip } from "./refinance-clip.mjs";
 
 // Headless CI has no hardware GPU. Use Chromium's software WebGL backend for both sites.
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-webgl"] } });
@@ -119,4 +120,10 @@ test("captures the deployed and proposed homepages in the same browser", async (
   await contactSheet(records);
   expect(failures).toEqual([]);
   expect(records.filter(record => record.source === "pr" && record.portfolio)).toHaveLength(2);
+});
+
+test("records an illustrative refinance walkthrough for the launch", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  await mkdir(out, { recursive: true });
+  await captureRefinanceClip(browser, baseURL, join(out, "kapan-refinance-walkthrough.mp4"));
 });

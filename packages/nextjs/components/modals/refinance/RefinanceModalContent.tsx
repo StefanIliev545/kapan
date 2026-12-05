@@ -13,6 +13,7 @@ import {
   RefinanceProvider,
   buildRefinanceContextValue,
   type RefinanceContextBuilderProps,
+  type StatsState,
 } from "./RefinanceContext";
 import type { MorphoMarket, MorphoMarketContext } from "~~/hooks/useMorphoLendingPositions";
 import type {
@@ -90,14 +91,10 @@ export type RefinanceModalContentProps = {
     /** Euler-specific: The collateral vault address for this collateral */
     eulerCollateralVault?: string;
   }>;
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
 
   // Stats
-  refiHF: number;
-  hfColor: { tone: string; badge: string };
-  totalCollateralUsd: number;
-  ltv: string;
-  debtUsd: number;
+  stats: StatsState;
 
   // Actions
   isActionDisabled: boolean;
@@ -145,7 +142,7 @@ export type RefinanceModalContentProps = {
  * - EulerVaultSection: Euler sub-account indicator
  * - CollateralGrid: Collateral selection grid
  * - MorphoMarketSection: Morpho market selector
- * - StatsDisplay: Health factor, LTV, and amounts
+ * - StatsDisplay: Selected amounts and destination risk availability
  * - ActionsFooter: Execute button and options
  *
  * All sub-components can be used either:
@@ -217,11 +214,7 @@ export const RefinanceModalContent: FC<RefinanceModalContentProps> = (props) => 
       disableCollateralSelection: props.disableCollateralSelection,
       preSelectedCollaterals: props.preSelectedCollaterals,
       getUsdValue: props.getUsdValue,
-      refiHF: props.refiHF,
-      hfColor: props.hfColor,
-      totalCollateralUsd: props.totalCollateralUsd,
-      ltv: props.ltv,
-      debtUsd: props.debtUsd,
+      stats: props.stats,
       isActionDisabled: props.isActionDisabled,
       isSubmitting: props.isSubmitting,
       handleExecuteMove: props.handleExecuteMove,

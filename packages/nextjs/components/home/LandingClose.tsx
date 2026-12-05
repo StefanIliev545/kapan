@@ -13,13 +13,13 @@ import styles from "./LandingClose.module.css";
 const reviewItems = [
   {
     icon: WalletIcon,
-    title: "Move an existing loan",
-    text: "A supported refinance moves collateral and debt together to another market on the same network. Check the destination and the amounts before you sign.",
+    title: "Change what backs your loan",
+    text: "Keep an eligible loan open while swapping its collateral, or sell part of the collateral to pay down what you owe.",
   },
   {
     icon: FingerPrintIcon,
-    title: "Choose when to act",
-    text: "On eligible EVM positions, set a swap price limit or a loan-to-value trigger and target for a leverage change. Follow the order in Orders.",
+    title: "Set your conditions",
+    text: "On eligible EVM positions, set a price limit for a swap or a loan-to-value trigger and target for leverage. Check Orders to see whether it fills.",
   },
   {
     icon: ArrowsRightLeftIcon,
@@ -67,7 +67,7 @@ export function LandingClose() {
       <section id="landing-section-3" className={styles.chapter} aria-labelledby="landing-heading-3">
         <p className={styles.tag}><span>03</span> / Why</p>
         <h2 id="landing-heading-3" className={styles.title}>Your wallet. Your call.</h2>
-        <p className={styles.intro}>Choose which part of your loan to change, then review the route your wallet will authorize.</p>
+        <p className={styles.intro}>Before you sign, see which assets will move, which market will hold them and what your wallet needs to approve.</p>
         <div className={styles.cards}>
           {reviewItems.map(({ icon: Icon, title, text }) => (
             <article key={title} className={styles.card}>
@@ -90,7 +90,7 @@ export function LandingClose() {
       <section id="landing-section-4" className={`${styles.chapter} ${styles.start}`} aria-labelledby="landing-heading-4">
         <p className={styles.tag}><span>04</span> / Start</p>
         <h2 id="landing-heading-4" className={styles.title}>Get started.</h2>
-        <p className={styles.intro}>Find your collateral and debt. Open a position to see which moves, swaps and repayment options it supports.</p>
+        <p className={styles.intro}>Choose a network to see your balances, deposits and loans. Open a supported protocol to supply an asset or select a position to see what you can change.</p>
         <div className={styles.lockup}>
           <Image src="/seal-logo.png" alt="" width={80} height={80} sizes="80px" />
           <span>Kapan</span>

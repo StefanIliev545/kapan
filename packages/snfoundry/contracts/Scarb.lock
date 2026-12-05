@@ -20,7 +20,7 @@ dependencies = [
  "ekubo",
  "openzeppelin",
  "openzeppelin_utils",
- "snforge_std",
+ "snforge_std_deprecated",
 ]
 
 [[package]]
@@ -143,16 +143,16 @@ source = "registry+https://scarbs.xyz/"
 checksum = "sha256:fd348b31c4a4407add33adc3c2b8f26dca71dbd7431faaf726168f37a91db0c1"
 
 [[package]]
-name = "snforge_scarb_plugin"
+name = "snforge_scarb_plugin_deprecated"
 version = "0.49.0"
 source = "registry+https://scarbs.xyz/"
-checksum = "sha256:903150f0e9542e4277d417029eea4c03af0db398b581f9f7ae3ebbdac9afc657"
+checksum = "sha256:c1aa8ac98f1c3cfa968a6c1fed2f9faf140733155f5fd3ac300b2059e70a8587"
 
 [[package]]
-name = "snforge_std"
+name = "snforge_std_deprecated"
 version = "0.49.0"
 source = "registry+https://scarbs.xyz/"
-checksum = "sha256:73d73653cc4356ec51b92a6bec9d8385b20318170c2f2ade7891e5185a0e7e64"
+checksum = "sha256:deb883648df0941c5def865b01a5ec7b083c95061e897366ae4342581a3b81bc"
 dependencies = [
- "snforge_scarb_plugin",
+ "snforge_scarb_plugin_deprecated",
 ]

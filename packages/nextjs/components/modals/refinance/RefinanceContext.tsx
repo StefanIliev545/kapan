@@ -95,19 +95,16 @@ export type CollateralState = {
   onAddCollateral: (address: string, balance: number) => void;
   disableSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
 };
 
 /**
  * Stats display state
  */
 export type StatsState = {
-  refiHF: number;
-  hfColor: { tone: string; badge: string };
-  totalCollateralUsd: number;
-  ltv: string;
-  debtUsd: number;
-};
+  totalCollateralUsd: number | null;
+  debtUsd: number | null;
+} | null;
 
 /**
  * Action button state and callbacks
@@ -317,14 +314,10 @@ export type RefinanceContextBuilderProps = {
   onAddCollateral: (address: string, balance: number) => void;
   disableCollateralSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
 
   // Stats
-  refiHF: number;
-  hfColor: { tone: string; badge: string };
-  totalCollateralUsd: number;
-  ltv: string;
-  debtUsd: number;
+  stats: StatsState;
 
   // Actions
   isActionDisabled: boolean;
@@ -424,13 +417,7 @@ export function buildRefinanceContextValue(props: RefinanceContextBuilderProps):
       preSelectedCollaterals: props.preSelectedCollaterals,
       getUsdValue: props.getUsdValue,
     },
-    stats: {
-      refiHF: props.refiHF,
-      hfColor: props.hfColor,
-      totalCollateralUsd: props.totalCollateralUsd,
-      ltv: props.ltv,
-      debtUsd: props.debtUsd,
-    },
+    stats: props.stats,
     actions: {
       isDisabled: props.isActionDisabled,
       isSubmitting: props.isSubmitting,

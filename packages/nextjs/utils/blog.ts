@@ -18,6 +18,7 @@ export type BlogPost = {
   excerpt: string;
   coverImage: string | CoverImage;
   date: string;
+  updated?: string;
   readTime: string;
   category: string;
   featured?: boolean;
@@ -44,7 +45,9 @@ const readPost = cache((slug: string) => {
 });
 
 export const getSortedPostsData = cache((): BlogPost[] =>
-  getAllPostSlugs().map(slug => readPost(slug).summary).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+  getAllPostSlugs()
+    .map(slug => readPost(slug).summary)
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
 );
 
 export const getPostData = cache((slug: string): BlogPost | undefined => {

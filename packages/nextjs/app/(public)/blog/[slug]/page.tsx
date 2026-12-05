@@ -1,10 +1,10 @@
-import { JsonLd } from "~~/components/common/JsonLd";
 import type { ComponentPropsWithoutRef } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import BlogPostContent from "./BlogPostContent";
 import type { Metadata } from "next";
 import { MDXRemote } from "next-mdx-remote/rsc";
+import { JsonLd } from "~~/components/common/JsonLd";
 import { getAllPostSlugs, getPostData, getSortedPostsData, publicationDate } from "~~/utils/blog";
 import { SITE_URL, getMetadata } from "~~/utils/scaffold-eth/getMetadata";
 
@@ -71,7 +71,12 @@ export async function generateMetadata({ params }: BlogParams): Promise<Metadata
   });
   return {
     ...base,
-    openGraph: { ...base.openGraph, type: "article", publishedTime: publicationDate(post.date) },
+    openGraph: {
+      ...base.openGraph,
+      type: "article",
+      publishedTime: publicationDate(post.date),
+      modifiedTime: post.updated && publicationDate(post.updated),
+    },
   };
 }
 
@@ -89,6 +94,7 @@ export default async function BlogPostPage({ params }: BlogParams) {
     "@type": "BlogPosting",
     headline: post.title,
     datePublished: publicationDate(post.date),
+    dateModified: post.updated && publicationDate(post.updated),
     description: post.excerpt,
     url: `${SITE_URL}/blog/${slug}`,
     image: new URL(image, SITE_URL).href,

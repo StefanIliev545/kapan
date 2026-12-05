@@ -27,6 +27,9 @@ test.describe("server-rendered discovery", () => {
     await expect(page).toHaveURL(/\/info$/);
     await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(main.getByRole("link", { name: "Explore markets" })).toHaveAttribute("href", "/markets");
+    await main.getByRole("link", { name: "Follow a refinance from start to finish" }).click();
+    await expect(main.getByRole("heading", { level: 1, name: "How to move a DeFi loan without repaying it from your wallet first" })).toBeVisible();
+    await expect(main.getByRole("link", { name: "Open Positions", exact: true })).toHaveAttribute("href", "/app");
 
     await nav.getByRole("link", { name: "Rates", exact: true }).click();
     await expect(page).toHaveURL(/\/rates$/);

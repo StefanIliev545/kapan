@@ -13,12 +13,12 @@ type CollateralTileProps = {
   collateral: Collateral;
   isAdded: boolean;
   isExpanded: boolean;
-  supported: boolean;
+  supported: boolean | undefined;
   morphoHasOtherSelected: boolean;
   isMorphoSelected?: boolean;
   disableCollateralSelection?: boolean;
   addedAmount?: string;
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
   localeOptionsMinMax2: Intl.NumberFormatOptions;
   localeOptionsMax6: Intl.NumberFormatOptions;
   tempAmount: string;
@@ -47,6 +47,7 @@ const CollateralTile = memo<CollateralTileProps>(({
   onConfirm,
 }) => {
   const c = collateral;
+  const addedUsd = addedAmount ? getUsdValue(c.address, addedAmount) : null;
 
   const handleClick = useCallback(() => {
     if (c.balance <= 0 || morphoHasOtherSelected) return;
@@ -77,12 +78,14 @@ const CollateralTile = memo<CollateralTileProps>(({
         </span>
         {!supported && (
           <span className="badge badge-error badge-outline badge-xs ml-1">
-            {isMorphoSelected ? "No market" : "Not supported"}
+            {supported === undefined ? "Support unavailable" : isMorphoSelected ? "No market" : "Not supported"}
           </span>
         )}
         <span className="text-base-content/70 ml-auto text-sm">
           {addedAmount
-            ? `$${getUsdValue(c.address, addedAmount).toLocaleString(undefined, localeOptionsMinMax2)}`
+            ? addedUsd === null
+              ? `${addedAmount} ${c.symbol}`
+              : `$${addedUsd.toLocaleString(undefined, localeOptionsMinMax2)}`
             : `${c.balance.toLocaleString(undefined, localeOptionsMax6)}`}
         </span>
       </div>
@@ -143,7 +146,7 @@ export type CollateralGridProps = {
   /** Pre-selected collaterals (for Vesu pair isolation) */
   preSelectedCollaterals?: PreSelectedCollateralItem[];
   /** Function to get USD value for a token amount */
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
   /** Whether Morpho protocol is selected */
   isMorphoSelected?: boolean;
   /** Morpho-specific supported collaterals map */
@@ -166,7 +169,7 @@ const CollateralGridUI: FC<{
   tempAmount: string;
   disableSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
   isMorphoSelected?: boolean;
   localeOptionsMinMax2: Intl.NumberFormatOptions;
   localeOptionsMax6: Intl.NumberFormatOptions;
@@ -226,10 +229,7 @@ const CollateralGridUI: FC<{
         ) : (
           displayedCollaterals.map(c => {
             const key = addrKey(c.address);
-            const supported =
-              Object.keys(effectiveCollateralSupport || {}).length === 0
-                ? true
-                : effectiveCollateralSupport?.[key] ?? false;
+            const supported = effectiveCollateralSupport?.[key];
             const isAdded = Boolean(addedCollaterals[key]);
             const isExpanded = expandedCollateral === key;
 
@@ -304,7 +304,7 @@ export const CollateralGrid: FC<Partial<CollateralGridProps>> = memo((props) => 
     onAddCollateral: (address: string, balance: number) => void;
     disableSelection?: boolean;
     preSelectedCollaterals?: PreSelectedCollateralItem[];
-    getUsdValue: (address: string, amount: string) => number;
+    getUsdValue: (address: string, amount: string) => number | null;
   };
 
   let morphoState: {

@@ -12,7 +12,7 @@ import { useCollateralSupport } from "~~/hooks/scaffold-eth/useCollateralSupport
 import { useKapanRouterV2 } from "~~/hooks/useKapanRouterV2";
 import { formatUnits, parseUnits, type Address } from "viem";
 import { useAccount } from "wagmi";
-import { useTokenPricesByAddress, priceToRaw } from "~~/hooks/useTokenPrice";
+import { useTokenPricesByAddress } from "~~/hooks/useTokenPrice";
 import { useMovePositionState } from "~~/hooks/useMovePositionState";
 import { RefinanceModalContent } from "./RefinanceModalContent";
 import { useFlashLoanSelection } from "~~/hooks/useFlashLoanSelection";
@@ -32,43 +32,6 @@ import { useHasActiveConditionalOrders } from "~~/hooks/useConditionalOrders";
 
 /* ------------------------------ Helpers ------------------------------ */
 import { addrKey } from "~~/utils/address";
-type PriceMap = Record<string, bigint>;
-
-const price8 = (addr: string, tokenToPrices: PriceMap) =>
-  tokenToPrices[addrKey(addr)] ?? 0n;
-
-const toUsdFromP8 = (humanAmount: number, p8: bigint): number => {
-  if (!p8 || p8 === 0n || !Number.isFinite(humanAmount) || humanAmount <= 0) {
-    return 0;
-  }
-  return humanAmount * Number(formatUnits(p8, 8));
-};
-
-const toUsdRaw = (amountRaw: bigint, decimals: number, p8: bigint): number => {
-  if (!amountRaw || !p8) {
-    return 0;
-  }
-  return Number(formatUnits(amountRaw, decimals)) * Number(formatUnits(p8, 8));
-};
-
-interface CollateralWithLt {
-  liquidationThresholdBps?: number | bigint;
-  collateralFactorBps?: number | bigint;
-  ltBps?: number | bigint;
-  ltvBps?: number | bigint;
-}
-
-const getLtBps = (c: CollateralWithLt | null | undefined): number => {
-  const v = Number(
-    c?.liquidationThresholdBps ??
-    c?.collateralFactorBps ??
-    c?.ltBps ??
-    c?.ltvBps ??
-    8273
-  );
-  return Math.max(0, Math.min(10_000, v));
-};
-
 /* -------------------- handleExecuteMove helpers -------------------- */
 // Extracted from handleExecuteMove to reduce cognitive complexity.
 // Each helper handles one concern: protocol detection, analytics tracking,
@@ -280,33 +243,6 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
     disableCollateralSelection,
     sortByAddress: false,
   });
-
-  /* ----------------------- Stable prices (merged) ------------------------ */
-  const [mergedPrices, setMergedPrices] = useState<PriceMap>({});
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    setMergedPrices(prev => {
-      let changed = false;
-      let next = prev;
-      for (const [k, v] of Object.entries(seedPrices || {})) {
-        if (!v || v <= 0n) {
-          continue;
-        }
-        const key = addrKey(k);
-        if (prev[key] !== v) {
-          if (next === prev) {
-            next = { ...prev };
-          }
-          next[key] = v;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [isOpen, seedPrices]);
 
   /* --------------------------- State management --------------------------- */
   const state = useMovePositionState(isOpen);
@@ -680,151 +616,6 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
     resetState();
   }, [isOpen, resetState]);
 
-  /* ------------------------ Price-based calculations -------------------- */
-  const debtPrice8 = mergedPrices[addrKey(position.tokenAddress)] ?? 0n;
-
-  const debtUsd = useMemo(() => {
-    if (!debtConfirmed) {
-      return 0;
-    }
-    const parsed = Number.parseFloat(debtAmount || "0");
-    if (Number.isNaN(parsed) || parsed <= 0) {
-      return 0;
-    }
-    return toUsdFromP8(parsed, debtPrice8);
-  }, [debtAmount, debtConfirmed, debtPrice8]);
-
-  const getUsdValue = useCallback(
-    (address: string, humanAmount: string): number => {
-      const p8 = price8(address, mergedPrices);
-      if (!p8 || p8 === 0n) {
-        return 0;
-      }
-      const amt = Number.parseFloat(humanAmount || "0");
-      if (Number.isNaN(amt) || amt <= 0) {
-        return 0;
-      }
-      return toUsdFromP8(amt, p8);
-    },
-    [mergedPrices]
-  );
-
-  const totalCollateralUsd = useMemo(() => {
-    let acc = 0;
-    for (const [addr, amt] of Object.entries(addedCollaterals)) {
-      acc += getUsdValue(addr, amt);
-    }
-    return acc;
-  }, [addedCollaterals, getUsdValue]);
-
-  const ltv = useMemo(() => {
-    if (!totalCollateralUsd) {
-      return "0.0";
-    }
-    return ((debtUsd / totalCollateralUsd) * 100).toFixed(1);
-  }, [debtUsd, totalCollateralUsd]);
-
-  const HF_SAFE = 2;
-  const HF_RISK = 1.5;
-  const HF_DANGER = 1.1;
-
-  interface CollateralForHF extends CollateralWithLt {
-    address?: string;
-    token?: string;
-    rawBalance?: bigint;
-    decimals?: number;
-  }
-
-  const computeHF = useCallback(
-    (
-      all: CollateralForHF[],
-      moved: { address?: string; amount: bigint; decimals: number }[],
-      tokenPrices: PriceMap,
-      totalDebtUsd: number
-    ): number => {
-      const movedByAddr = new Map<string, bigint>();
-      for (const m of moved) {
-        const key = addrKey(m.address || "");
-        if (!key) {
-          continue;
-        }
-        movedByAddr.set(key, (movedByAddr.get(key) ?? 0n) + (m.amount ?? 0n));
-      }
-
-      let weightedCollUsd = 0;
-
-      for (const c of all) {
-        const key = addrKey(c.address || c.token || "");
-        if (!key) {
-          continue;
-        }
-
-        const rawBal: bigint = c.rawBalance ?? 0n;
-        const decs: number = c.decimals ?? 18;
-        const lt = getLtBps(c) / 1e4;
-        if (lt <= 0) {
-          continue;
-        }
-
-        const movedAmt = movedByAddr.get(key) ?? 0n;
-        const remaining = rawBal - movedAmt;
-        if (remaining <= 0n) {
-          continue;
-        }
-
-        const p8 = price8(key, tokenPrices);
-        if (p8 === 0n) {
-          continue;
-        }
-
-        const usd = toUsdRaw(remaining, decs, p8);
-        weightedCollUsd += usd * lt;
-      }
-
-      if (!Number.isFinite(totalDebtUsd) || totalDebtUsd <= 0) {
-        return 999;
-      }
-      return weightedCollUsd / totalDebtUsd;
-    },
-    []
-  );
-
-  const movedList = useMemo(() => {
-    const out: { address: string; amount: bigint; decimals: number }[] = [];
-    for (const [addr, amt] of Object.entries(addedCollaterals)) {
-      const col = collaterals.find(c => addrKey(c.address) === addrKey(addr));
-      if (!col) {
-        continue;
-      }
-      out.push({
-        address: addrKey(addr),
-        amount: parseUnits(amt || "0", col.decimals),
-        decimals: col.decimals,
-      });
-    }
-    return out;
-  }, [addedCollaterals, collaterals]);
-
-  const refiHF = useMemo(
-    () => computeHF(collaterals as CollateralForHF[], movedList, mergedPrices, debtUsd),
-    [collaterals, movedList, mergedPrices, debtUsd, computeHF]
-  );
-
-  const hfTone = (hf: number) => {
-    if (hf >= HF_SAFE) {
-      return { tone: "text-success", badge: "badge-success" };
-    }
-    if (hf >= HF_RISK) {
-      return { tone: "text-warning", badge: "badge-warning" };
-    }
-    if (hf >= HF_DANGER) {
-      return { tone: "text-error", badge: "badge-error" };
-    }
-    return { tone: "text-error", badge: "badge-error" };
-  };
-  const hfColor = hfTone(refiHF);
-
-  /* ------------------------------ Address-based price fetching ------------------------------- */
   // Collect all token addresses (debt + collaterals) for batch price fetching
   const allPriceAddresses = useMemo(() => {
     if (!isOpen) return [];
@@ -838,29 +629,29 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
     return Array.from(addrs);
   }, [isOpen, position.tokenAddress, collaterals]);
 
-  const { prices: cgPrices } = useTokenPricesByAddress(
-    chainId || 1,
+  const { pricesRaw: marketPrices, isPlaceholderData } = useTokenPricesByAddress(
+    chainId ?? 0,
     allPriceAddresses,
     { enabled: allPriceAddresses.length > 0 },
   );
 
-  // Merge CoinGecko address-based prices into mergedPrices (fills gaps not covered by seedPrices)
-  useEffect(() => {
-    if (!isOpen || !cgPrices || Object.keys(cgPrices).length === 0) return;
-    setMergedPrices(prev => {
-      let changed = false;
-      let next = prev;
-      for (const [addr, usdPrice] of Object.entries(cgPrices)) {
-        const key = addr.toLowerCase();
-        const p8 = priceToRaw(usdPrice);
-        if (p8 > 0n && prev[key] !== p8) {
-          if (!changed) { next = { ...prev }; changed = true; }
-          next[key] = p8;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [isOpen, cgPrices]);
+  const getUsdValue = (address: string, amount: string) => {
+    const key = addrKey(address);
+    const oraclePrice = seedPrices?.[key];
+    const price = oraclePrice && oraclePrice > 0n ? oraclePrice : isPlaceholderData ? undefined : marketPrices[key];
+    const quantity = Number(amount);
+    if (!price || price <= 0n || !Number.isFinite(quantity) || quantity <= 0) return null;
+    const value = quantity * Number(formatUnits(price, 8));
+    return Number.isFinite(value) ? value : null;
+  };
+
+  const collateralValues = Object.entries(addedCollaterals).map(([address, amount]) => getUsdValue(address, amount));
+  const stats = {
+    totalCollateralUsd: collateralValues.length && collateralValues.every((value): value is number => value !== null)
+      ? collateralValues.reduce((sum, value) => sum + value, 0)
+      : null,
+    debtUsd: debtConfirmed ? getUsdValue(position.tokenAddress, debtAmount) : null,
+  };
 
   /* --------------------------- Action Handlers --------------------------- */
   const isActionDisabled = useMemo(() => {
@@ -1067,11 +858,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       disableCollateralSelection={disableCollateralSelection}
       preSelectedCollaterals={preSelectedCollaterals}
       getUsdValue={getUsdValue}
-      refiHF={refiHF}
-      hfColor={hfColor}
-      totalCollateralUsd={totalCollateralUsd}
-      ltv={ltv}
-      debtUsd={debtUsd}
+      stats={stats}
       isActionDisabled={isActionDisabled}
       isSubmitting={isSubmitting}
       handleExecuteMove={handleExecuteMove}

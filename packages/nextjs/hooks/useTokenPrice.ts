@@ -34,6 +34,8 @@ export interface TokenPriceResult {
 }
 
 export interface TokenPricesResult {
+  /** Whether prices still belong to the previous query key. */
+  isPlaceholderData?: boolean;
   /** Map of symbol (lowercase) -> price in USD */
   prices: Record<string, number>;
   /** Map of symbol (lowercase) -> price as bigint with 8 decimals */
@@ -271,6 +273,7 @@ export function useTokenPricesByAddress(
   }
 
   return {
+    isPlaceholderData: query.isPlaceholderData,
     prices,
     pricesRaw,
     isLoading: query.isLoading,
