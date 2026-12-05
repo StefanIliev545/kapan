@@ -20,7 +20,10 @@ use kapan::interfaces::IGateway::{
     BasicInstruction,
 };
 use kapan::gateways::avnu_gateway::{Route, SwapExactTokenToCalldata, MultiRouteSwapCalldata};
-use kapan::gateways::vesu_gateway::{IVesuViewerDispatcher, IVesuViewerDispatcherTrait};
+use kapan::gateways::vesu_gateway::{
+    IVesuGatewayAdminDispatcher, IVesuGatewayAdminDispatcherTrait, IVesuViewerDispatcher,
+    IVesuViewerDispatcherTrait,
+};
 use starknet::{
     ContractAddress, 
     contract_address_const
@@ -97,12 +100,16 @@ fn deploy_avnu_gateway() -> ContractAddress {
 // Deploy VesuGateway - same as in Ekubo tests
 fn deploy_vesu_gateway(router: ContractAddress) -> ContractAddress {
     let contract_class = declare("VesuGateway").unwrap().contract_class();
+    let pool_id: felt252 = 2198503327643286920898110335698706244522220458610657370981979460625005526824;
     let mut calldata = array![];
     calldata.append_serde(contract_address_const::<0x000d8d6dfec4d33bfb6895de9f3852143a17c6f92fd2a21da3d6924d34870160>()); // SINGLETON_ADDRESS
-    calldata.append_serde(2198503327643286920898110335698706244522220458610657370981979460625005526824);
+    calldata.append_serde(pool_id);
     calldata.append_serde(router);
     calldata.append_serde(USER_ADDRESS());
     let (contract_address, _) = contract_class.deploy(@calldata).unwrap();
+    let admin = IVesuGatewayAdminDispatcher { contract_address };
+    cheat_caller_address(contract_address, USER_ADDRESS(), CheatSpan::TargetCalls(1));
+    admin.add_pool_collaterals(pool_id, array![ETH_ADDRESS()]);
     contract_address
 }
 
@@ -165,8 +172,9 @@ fn test_avnu_gateway_deployment() {
     println!("AvnuGateway deployment test completed successfully!");
 }
 
+// The recorded AVNU route and its price limits were quoted at this block.
 #[test]
-#[fork("MAINNET_LATEST")]
+#[fork("MAINNET_LATEST", block_number: 2205419)]
 fn test_avnu_swap_exact_out() {
     let context = setup_avnu_test_context();
     
@@ -304,8 +312,9 @@ fn test_avnu_swap_exact_out() {
     println!("Swap: ETH {:?}.{:?} -> USDC {:?}.{:?}", eth_int, eth_frac, usdc_int, usdc_frac);
 }
 
+// The recorded AVNU route and its price limits were quoted at this block.
 #[test]
-#[fork("MAINNET_LATEST")]
+#[fork("MAINNET_LATEST", block_number: 2205419)]
 fn test_avnu_swap_exact_in() {
     let context = setup_avnu_test_context();
 

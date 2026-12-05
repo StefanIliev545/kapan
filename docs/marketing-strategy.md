@@ -37,7 +37,7 @@ Follow the moderator’s preferred format. Leave it there if they decline or don
 >
 > https://kapan.finance/?utm_source=x&utm_medium=social&utm_campaign=position-review#position-actions
 
-Use this with the refinance recording when readers are already discussing open loans. Show the source and destination, the asset that stays posted, the debt that moves and the fees shown in the preview. In a conversation about leverage, open the Automate example and explain both the trigger and the target. An order still needs a fill.
+Use the [20-second illustrative refinance recording](https://github.com/StefanIliev545/kapan/blob/codex/kapan-rendered-review/kapan-refinance-walkthrough.mp4) when readers are already discussing open loans. Show the source and destination, the asset that stays posted, the debt that moves and the fees shown in the preview. In a conversation about leverage, open the Automate example and explain both the trigger and the target. An order still needs a fill.
 
 ### Supplier demo, after someone asks how to deposit
 

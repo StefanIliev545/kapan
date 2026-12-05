@@ -33,7 +33,10 @@ use snforge_std::{
 use openzeppelin::token::erc20::interface::{IERC20Dispatcher, IERC20DispatcherTrait};
 use openzeppelin::utils::serde::SerializedAppend;
 use core::num::traits::Zero;
-use kapan::gateways::vesu_gateway::{IVesuViewerDispatcher, IVesuViewerDispatcherTrait};
+use kapan::gateways::vesu_gateway::{
+    IVesuGatewayAdminDispatcher, IVesuGatewayAdminDispatcherTrait, IVesuViewerDispatcher,
+    IVesuViewerDispatcherTrait,
+};
 
 // Ekubo Core contract address provided by user
 fn EKUBO_CORE_ADDRESS() -> ContractAddress {
@@ -97,12 +100,16 @@ fn deploy_ekubo_gateway() -> ContractAddress {
 // Deploy VesuGateway - same as TestRouter
 fn deploy_vesu_gateway(router: ContractAddress) -> ContractAddress {
     let contract_class = declare("VesuGateway").unwrap().contract_class();
+    let pool_id: felt252 = 2198503327643286920898110335698706244522220458610657370981979460625005526824;
     let mut calldata = array![];
     calldata.append_serde(contract_address_const::<0x000d8d6dfec4d33bfb6895de9f3852143a17c6f92fd2a21da3d6924d34870160>()); // SINGLETON_ADDRESS
-    calldata.append_serde(2198503327643286920898110335698706244522220458610657370981979460625005526824);
+    calldata.append_serde(pool_id);
     calldata.append_serde(router);
     calldata.append_serde(USER_ADDRESS());
     let (contract_address, _) = contract_class.deploy(@calldata).unwrap();
+    let admin = IVesuGatewayAdminDispatcher { contract_address };
+    cheat_caller_address(contract_address, USER_ADDRESS(), CheatSpan::TargetCalls(1));
+    admin.add_pool_collaterals(pool_id, array![ETH_ADDRESS()]);
     contract_address
 }
 
