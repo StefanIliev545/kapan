@@ -2,7 +2,7 @@ name: Resolve patched frontend runtime
 on:
   push:
     branches: [codex/kapan-production-review]
-    paths: [.github/workflows/resolve-frontend-runtime.yml]
+    paths: [.github/workflows/resolve-frontend-runtime.yml, .gitmodules]
 permissions:
   contents: read
 jobs:
