@@ -93,11 +93,11 @@ jobs:
           rpc_ready() {
             curl --silent --fail --max-time 10 --header 'Content-Type: application/json' \
               --data '{"jsonrpc":"2.0","id":1,"method":"starknet_specVersion","params":[]}' "$1" |
-              jq -e '(.result | type) == "string"' >/dev/null
+              jq -e '.result | strings | startswith("0.9.")' >/dev/null
           }
           if [[ -z "$FORK_URL" ]] || ! rpc_ready "$FORK_URL"; then
             echo "::notice::Using the public Starknet archive for this fork test."
-            export FORK_URL="https://api.cartridge.gg/x/starknet/mainnet/rpc/v0_9"
+            export FORK_URL="https://rpc.starknet.cumulo.com.es/v0_9"
             rpc_ready "$FORK_URL" || { echo "::error::Starknet archive RPC is unavailable"; exit 1; }
           fi
           snforge test
