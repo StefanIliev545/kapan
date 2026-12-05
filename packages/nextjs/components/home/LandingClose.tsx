@@ -37,6 +37,7 @@ type Logo = readonly [name: string, asset: string];
 
 const protocols: readonly Logo[] = [
   ["Aave", "aave"], ["Compound", "compound"], ["Morpho", "morpho"],
+  ["Euler", "euler"], ["Spark", "spark"], ["Alchemix", "alchemix"],
   ["Venus", "venus"], ["Vesu", "vesu"], ["Nostra", "nostra"],
 ];
 const networks: readonly Logo[] = [

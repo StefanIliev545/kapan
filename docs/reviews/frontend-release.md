@@ -29,6 +29,8 @@ On Starknet, the router builds a flash-funded move between supported Vesu and No
 
 The contract test job exposed three legacy EVM suites that still request the retired `KapanOrderManager` and `KapanOrderHandler` artifacts. Their historical interfaces differ from the current conditional-order contracts. The latest run at the time of this review passed 24 EVM tests and failed three suite setups. Those cases are open for the contract phase. [Contract test run](https://github.com/StefanIliev545/kapan/actions/runs/47529310891)
 
+The Starknet job installed the declared Forge version and recovered the original Ekubo ABI commit from its archive. Forge then reported that Scarb 2.9.4 requires `snforge_std_deprecated`. The test-library migration affects its development dependency, lock and six test imports. The fork assertions have yet to run under that toolchain. [Starknet job](https://github.com/StefanIliev545/kapan/actions/runs/47530573003/job/145706592974) · [Forge migration notes](https://github.com/foundry-rs/starknet-foundry/blob/v0.49.0/docs/src/getting-started/0-48-0-migration-guide.md)
+
 ## What to validate before promotion
 
 | Area | Evidence to collect |

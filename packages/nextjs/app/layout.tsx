@@ -7,7 +7,7 @@ import "~~/styles/globals.css";
 const baseMetadata = getMetadata({
   title: "Kapan Finance | Manage Your DeFi Positions",
   description:
-    "View, compare, and manage your lending and borrowing positions across Aave, Compound, Morpho, and Venus — on Arbitrum, Base, Ethereum and more. See the best rates and act on them in one place.",
+    "Compare lending markets and manage loans from your wallet. On supported markets, move a loan, change its collateral or debt asset, or use collateral to repay.",
 });
 
 export const metadata: Metadata = {
