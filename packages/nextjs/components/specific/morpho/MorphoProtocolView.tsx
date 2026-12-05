@@ -243,7 +243,7 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
   ], [metrics, pricesComplete]);
 
   return (
-    <div className={`hide-scrollbar flex w-full flex-col ${isCollapsed ? 'p-1' : 'space-y-2 py-2 sm:p-3'}`}>
+    <div className="flex w-full min-w-0 flex-col gap-2">
       {/* Protocol Header */}
       <BaseProtocolHeader
         protocolName="Morpho Blue"
@@ -302,9 +302,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
         />
       </CollapsibleSection>
 
-      {/* Positions Container - collapsible with animation */}
-      <CollapsibleSection isOpen={!isCollapsed}>
-        {(rows.length > 0 || !positionsError) && <MorphoPositionsSection
+      {!isCollapsed && (rows.length > 0 || !positionsError) && (
+        <MorphoPositionsSection
           title="Your Positions"
           rows={rows}
           markets={markets}
@@ -313,8 +312,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
           isUpdating={isUpdating}
           chainId={chainId}
           findYield={findYield}
-        />}
-      </CollapsibleSection>
+        />
+      )}
     </div>
   );
 };

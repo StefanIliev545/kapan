@@ -75,6 +75,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(btcLoan.getByTitle("3750 USDC", { exact: true })).toBeVisible();
     const manage = ethLoan.getByRole("button", { name: /Manage WETH\s*\/\s*USDC loan/i });
     await expect(manage).toBeVisible();
+    await expect(manage).toHaveText("Manage loan", { useInnerText: true });
     const collateral = ethLoan.getByTitle("1 WETH", { exact: true });
     const debt = ethLoan.getByTitle("1000 USDC", { exact: true });
     await expect(collateral).toBeVisible();

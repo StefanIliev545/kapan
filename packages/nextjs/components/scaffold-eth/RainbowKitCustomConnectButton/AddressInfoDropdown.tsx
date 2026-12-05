@@ -81,7 +81,7 @@ export const AddressInfoDropdown = ({
         className="flex min-h-9 min-w-8 cursor-pointer items-center justify-center rounded px-1 hover:bg-base-200 min-[390px]:gap-1.5 sm:gap-2 sm:px-2"
       >
         <BlockieAvatar address={checkSumAddress} size={24} ensImage={ensAvatar} />
-        <span className="hidden max-w-20 truncate text-xs font-medium min-[390px]:block sm:max-w-36 sm:text-sm lg:max-w-44">
+        <span className="hidden max-w-24 truncate text-xs font-medium min-[390px]:block sm:max-w-36 sm:text-sm lg:max-w-44">
           {isENS(displayName) ? displayName : truncateAddress(checkSumAddress)}
         </span>
         <ChevronDownIcon className="hidden size-4 text-base-content/50 sm:block" />
