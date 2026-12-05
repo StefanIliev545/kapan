@@ -74,23 +74,30 @@ jobs:
       run:
         working-directory: packages/snfoundry
     steps:
-      - if: env.FORK_URL != ''
-        uses: actions/checkout@v4
-      - if: env.FORK_URL != ''
-        uses: software-mansion/setup-scarb@v1
+      - uses: actions/checkout@v4
+      - uses: software-mansion/setup-scarb@v1
         with:
           # Matches the development image and the compiler recorded in deployed gateway classes.
           scarb-version: "2.12.0"
           scarb-lock: packages/snfoundry/contracts/Scarb.lock
-      - if: env.FORK_URL != ''
-        uses: foundry-rs/setup-snfoundry@v5
+      - uses: foundry-rs/setup-snfoundry@v5
         with:
           starknet-foundry-version: "0.49.0"
       - name: Run snforge tests against mainnet fork
-        if: env.FORK_URL != ''
         working-directory: packages/snfoundry/contracts
         run: |
           # StarkWare's archive contains the exact Ekubo commit pinned in Scarb.lock.
           git config --global --add url.https://github.com/starkware-libs/ekubo-abis.insteadOf https://github.com/ekuboprotocol/abis
           git config --global --add url.https://github.com/starkware-libs/ekubo-abis.insteadOf https://github.com/EkuboProtocol/abis
+          # A fork only reads chain data. Public PRs can exercise the same tests without a secret.
+          rpc_ready() {
+            curl --silent --fail --max-time 10 --header 'Content-Type: application/json' \
+              --data '{"jsonrpc":"2.0","id":1,"method":"starknet_specVersion","params":[]}' "$1" |
+              jq -e '(.result | type) == "string"' >/dev/null
+          }
+          if [[ -z "$FORK_URL" ]] || ! rpc_ready "$FORK_URL"; then
+            echo "::notice::Using the public Starknet archive for this fork test."
+            export FORK_URL="https://api.cartridge.gg/x/starknet/mainnet/rpc/v0_9"
+            rpc_ready "$FORK_URL" || { echo "::error::Starknet archive RPC is unavailable"; exit 1; }
+          fi
           snforge test
