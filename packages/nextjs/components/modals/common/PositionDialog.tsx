@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 export function PositionDialog({ label, awaitingWallet, onClose, children }: {
@@ -9,14 +9,24 @@ export function PositionDialog({ label, awaitingWallet, onClose, children }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    return () => {
+      // Close while the element is still attached, so focus can leave the top layer.
+      dialog?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    if (dialog.open) dialog.close();
     // Embedded wallets render their approval prompt in a separate body portal.
     // Keep it reachable while the transaction is in progress.
     if (awaitingWallet) dialog.open = true;
     else dialog.showModal();
-    return () => dialog.close();
   }, [awaitingWallet]);
 
   if (typeof document === "undefined") return null;

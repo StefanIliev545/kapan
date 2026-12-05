@@ -294,3 +294,19 @@ it("distinguishes known zero, partial and disconnected dashboard totals", async 
   rerender(<DashboardMetrics {...props} loadedSources={2} />);
   expect(screen.getAllByText("$0.00")).toHaveLength(3);
 });
+
+it("keeps the mobile amount short and lets the user open its exact signed dollar value", async () => {
+  const { DashboardMetrics } = await vi.importActual<typeof import("~~/components/dashboard/DashboardMetrics")>(
+    "~~/components/dashboard/DashboardMetrics",
+  );
+  render(<DashboardMetrics netWorth={-9_876.54} totalSupply={123_456_789.12} totalDebt={123_466_665.66} />);
+  const summary = screen.getByLabelText("Exact net value, -$9,876.54");
+  expect(summary.textContent).toBe("-$9.88K");
+  const disclosure = summary.closest("details")!;
+  expect(disclosure.open).toBe(false);
+  fireEvent.click(summary);
+  expect(disclosure.open).toBe(true);
+  expect(disclosure.lastElementChild?.textContent).toBe("-$9,876.54");
+  expect(disclosure.nextElementSibling?.textContent).toBe("-$9,876.54");
+  expect(screen.getByLabelText("Exact assets, $123,456,789.12").textContent).toBe("$123M");
+});

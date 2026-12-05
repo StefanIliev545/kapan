@@ -28,6 +28,7 @@ import { formatCurrencyCompact } from "~~/utils/formatNumber";
 import { formatSignedPercent } from "../utils";
 import { MorphoLoanActions } from "./MorphoLoanActions";
 import { MorphoLoanBalance } from "./MorphoLoanBalance";
+import { MorphoPairName } from "./MorphoPairName";
 import { IsolatedPositionLayout } from "~~/components/positions/IsolatedPositionLayout";
 import { useMorphoPositionGroups } from "~~/hooks/adapters/useMorphoPositionGroups";
 import type { PositionGroup } from "~~/types/positions";
@@ -452,9 +453,7 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
             onError={handleImageError}
           />
         </div>
-        <span className="truncate text-sm font-medium" title={`${row.collateralSymbol}/${row.loanSymbol}`}>
-          {row.collateralSymbol}/{row.loanSymbol}
-        </span>
+        <MorphoPairName collateral={row.collateralSymbol} debt={row.loanSymbol} />
         {morphoUrl && (
           <a
             href={morphoUrl}

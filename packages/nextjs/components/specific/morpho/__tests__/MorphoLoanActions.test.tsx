@@ -2,10 +2,21 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MorphoLoanActions } from "../MorphoLoanActions";
 import { MorphoLoanBalance } from "../MorphoLoanBalance";
+import { MorphoPairName } from "../MorphoPairName";
 
 afterEach(cleanup);
 
 describe("funded Morpho loans", () => {
+  it("shows both assets with the PT maturity on its own line and preserves the full pair name", () => {
+    const { rerender } = render(<MorphoPairName collateral="PT-sUSDai-20NOV2025-(ARB)" debt="USDT" />);
+    const pair = screen.getByRole("heading", { name: "PT-sUSDai-20NOV2025-(ARB)/USDT" });
+    expect(within(pair).getByText("PT-sUSDai/USDT")).toBeVisible();
+    expect(within(pair).getByText("Nov 20, 2025")).toBeVisible();
+    rerender(<MorphoPairName collateral="WETH" debt="USDC" />);
+    expect(screen.getByRole("heading", { name: "WETH/USDC" })).toHaveTextContent("WETH/USDC");
+    expect(screen.queryByText("Nov 20, 2025")).not.toBeInTheDocument();
+  });
+
   it("uses the current handlers and restrictions for the two different move and swap operations", async () => {
     const moveCollateral = vi.fn();
     const refinance = vi.fn();

@@ -1,4 +1,33 @@
-import { formatCurrency, formatCurrencyCompact } from "~~/utils/formatNumber";
+import { formatCurrency } from "~~/utils/formatNumber";
+
+const compactUsd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+function MetricAmount({ label, value, alignRight }: { label: string; value: number; alignRight: boolean }) {
+  const exact = formatCurrency(value);
+  if (Math.abs(value) < 1_000) return <>{exact}</>;
+
+  return (
+    <>
+      <details className="relative sm:hidden">
+        <summary
+          aria-label={`Exact ${label.toLowerCase()}, ${exact}`}
+          className="cursor-pointer list-none decoration-dotted underline underline-offset-4 focus-visible:outline [&::-webkit-details-marker]:hidden"
+        >
+          {compactUsd.format(value)}
+        </summary>
+        <span className={`bg-base-100 border-base-300 absolute top-full z-10 mt-1 rounded border px-2 py-1 text-sm shadow-lg ${alignRight ? "right-0" : "left-0"}`}>
+          {exact}
+        </span>
+      </details>
+      <span className="hidden sm:inline">{exact}</span>
+    </>
+  );
+}
 
 interface DashboardMetricsProps {
   netWorth: number;
@@ -32,16 +61,11 @@ export function DashboardMetrics({
   return (
     <section aria-label={networkName ? `${networkName} portfolio totals` : "Portfolio totals"}>
       <dl className="bg-base-200 border-base-300 grid grid-cols-3 divide-x divide-base-300 rounded-lg border py-3">
-        {metrics.map(({ label, value }) => (
+        {metrics.map(({ label, value }, index) => (
           <div key={label} className="min-w-0 px-3 sm:px-5">
             <dt className="text-base-content/75 text-xs">{label}</dt>
-            <dd className="mt-1 break-words font-mono text-lg font-semibold leading-tight tabular-nums sm:text-2xl">
-              {unavailable ? "—" : Math.abs(value) < 10_000 ? formatCurrency(value) : (
-                <>
-                  <span className="sm:hidden" aria-hidden="true">{formatCurrencyCompact(value)}</span>
-                  <span className="sr-only sm:not-sr-only">{formatCurrency(value)}</span>
-                </>
-              )}
+            <dd className="mt-1 whitespace-nowrap font-mono text-sm font-semibold leading-tight tabular-nums min-[390px]:text-lg sm:whitespace-normal sm:break-words sm:text-2xl">
+              {unavailable ? "—" : <MetricAmount label={label} value={value} alignRight={index === metrics.length - 1} />}
             </dd>
           </div>
         ))}
