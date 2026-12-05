@@ -5,7 +5,7 @@ import { getNetworkColor } from "~~/hooks/scaffold-stark";
 import { getTargetNetworks, type ChainWithAttributes } from "~~/utils/scaffold-stark";
 import { useSwitchChain } from "@starknet-react/core";
 import { useAccount } from "~~/hooks/useAccount";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 
 // Memoized network name span to avoid creating inline style objects
 const NetworkName = memo(function NetworkName({

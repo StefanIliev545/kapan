@@ -178,12 +178,15 @@ interface RequestParams {
 }
 
 const parseRequestParams = (chainId: string, sp: URLSearchParams): RequestParams | null => {
-  const chainIdInt = parseInt(chainId, 10);
-  if (!Number.isFinite(chainIdInt) || chainIdInt <= 0) return null;
+  const chainIdInt = Number(chainId);
+  if (!/^\d+$/.test(chainId) || !Number.isSafeInteger(chainIdInt) || chainIdInt <= 0) return null;
 
   const walletDiscovery = sp.get("walletDiscovery") === "true";
   const search = walletDiscovery ? "" : (sp.get("search") || "").trim();
   const isSearching = search.length > 0;
+  const first = Number(sp.get("first") ?? 1000);
+  const curationMode = walletDiscovery ? "curated" : (sp.get("curation") || "curated").toLowerCase();
+  if (!["curated", "all"].includes(curationMode) || !Number.isSafeInteger(first) || first < 1) return null;
   const showLowLiquidity = walletDiscovery || sp.get("showLowLiquidity") === "true";
   const hideSaturated = showLowLiquidity ? false : sp.get("hideSaturated") === "true";
 
@@ -192,12 +195,12 @@ const parseRequestParams = (chainId: string, sp: URLSearchParams): RequestParams
     search,
     searchLower: search.toLowerCase(),
     isSearching,
-    curationMode: walletDiscovery ? "curated" : (sp.get("curation") || "curated").toLowerCase(),
+    curationMode,
     hideSaturated,
     showLowLiquidity,
     walletDiscovery,
     debug: sp.get("debug") === "true",
-    targetCount: walletDiscovery ? Number.POSITIVE_INFINITY : isSearching ? 200 : Math.min(parseInt(sp.get("first") || "1000", 10), 1500),
+    targetCount: walletDiscovery ? Number.POSITIVE_INFINITY : isSearching ? 200 : Math.min(first, 1500),
     // Low server-side floor to avoid hiding freshly listed markets with little supply yet.
     // Client-side minLiquidity handles stricter filtering.
     // When showLowLiquidity is on, drop the server floor to 0 to include near-empty markets.
@@ -242,6 +245,7 @@ const fetchMarketsBatch = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query: QUERY_MARKETS, variables }),
     next: { revalidate: listed ? 120 : 60 },
+    signal: AbortSignal.timeout(12_000),
   });
 
   const rawItems = await readMorphoGraphQLItems<MarketItem>(res, "markets");
@@ -376,7 +380,7 @@ export async function GET(
   const { chainId } = await params;
   const reqParams = parseRequestParams(chainId, request.nextUrl.searchParams);
   if (!reqParams) {
-    return NextResponse.json({ error: "Invalid chainId" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid market query" }, { status: 400 });
   }
 
   const allMarkets = new Map<string, MarketItem>();
@@ -412,7 +416,7 @@ export async function GET(
     }
 
     return NextResponse.json({
-      markets: { items: sorted },
+      markets: { items: sorted.slice(0, reqParams.targetCount) },
     });
 
   } catch (e: unknown) {

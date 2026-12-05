@@ -1,9 +1,21 @@
-import type { ProtocolPosition } from "~~/components/ProtocolView";
+import type { ProtocolPosition } from "~~/components/protocol-view/protocolView.types";
+import type { ExternalYield } from "~~/hooks/useExternalYields";
 
 const DAYS_IN_YEAR = 365;
 const EPSILON = 1e-8;
 
-type PositionLike = Pick<ProtocolPosition, "balance" | "currentRate">;
+type PositionLike = Pick<ProtocolPosition, "balance" | "currentRate"> & { yieldMaturity?: Date };
+
+/** Symbol lookup can return another asset. Only the matching PT contract supplies a maturity. */
+export function fixedYieldMaturity(address: string | undefined, source: ExternalYield | undefined): Date | undefined {
+  if (!address || source?.source !== "pendle" || source.address.toLowerCase() !== address.toLowerCase()) return;
+  const expiry = source.metadata?.expiry;
+  return expiry && Number.isFinite(expiry.getTime()) ? expiry : undefined;
+}
+
+export function projectionDays(days: number, maturity?: Date, now = Date.now()): number {
+  return maturity ? Math.min(days, Math.max(0, (maturity.getTime() - now) / 86_400_000)) : days;
+}
 
 export interface NetYieldMetrics {
   totalSupplied: number;
@@ -40,6 +52,9 @@ export const calculateNetYieldMetrics = (
 ): NetYieldMetrics => {
   let totalSupplied = 0;
   let totalBorrowed = 0;
+  const days = options.days ?? 30;
+  const now = Date.now();
+  let projectedSupplyYield = 0;
   let supplyAnnualYield = 0;
   let borrowAnnualCost = 0;
 
@@ -47,10 +62,13 @@ export const calculateNetYieldMetrics = (
     const balance = toNumber(position.balance);
     if (balance <= 0) return;
 
-    const rateDecimal = toDecimalRate(position.currentRate);
-
+    const earningDays = projectionDays(days, position.yieldMaturity, now);
+    const annualYield = position.yieldMaturity && position.yieldMaturity.getTime() <= now
+      ? 0
+      : balance * toNumber(position.currentRate) / 100;
     totalSupplied += balance;
-    supplyAnnualYield += balance * rateDecimal;
+    supplyAnnualYield += annualYield;
+    projectedSupplyYield += annualYield * (earningDays / DAYS_IN_YEAR);
   });
 
   borrowed.forEach(position => {
@@ -70,8 +88,7 @@ export const calculateNetYieldMetrics = (
   const denominator = Math.abs(baseForApy);
   const netApyPercent = denominator > EPSILON ? (netAnnualYield / denominator) * 100 : null;
 
-  const days = options.days ?? 30;
-  const netYield30d = netAnnualYield * (days / DAYS_IN_YEAR);
+  const netYield30d = projectedSupplyYield - borrowAnnualCost * (days / DAYS_IN_YEAR);
 
   return {
     totalSupplied,

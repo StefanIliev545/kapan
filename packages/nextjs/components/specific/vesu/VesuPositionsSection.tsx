@@ -1,3 +1,4 @@
+import { formatUnits } from "viem";
 import type { FC, MouseEvent } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PlusIcon } from "@heroicons/react/24/outline";
@@ -16,7 +17,7 @@ import { SwitchCollateralModalStark } from "~~/components/modals/stark/SwitchCol
 import { feltToString } from "~~/utils/protocols";
 import { resolveTokenDisplayName } from "~~/contracts/tokenNameFallbacks";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
-import { isVesuContextV1, type VesuProtocolKey } from "~~/utils/vesu";
+import { isVesuContextV1 } from "~~/utils/vesu";
 import formatPercentage from "~~/utils/formatPercentage";
 import { useModal, useModalWithData } from "~~/hooks/useModal";
 
@@ -68,7 +69,20 @@ function getBorrowButtonTitle(
   return "No borrowable assets available";
 }
 
+function hasUnpricedAmount(position?: VesuPositionRow["supply"]) {
+  return !!position && position.tokenBalance > 0n && (position.tokenPrice ?? 0n) <= 0n;
+}
+
+function UnpricedAmount({ position, side }: { position: VesuPositionRow["supply"]; side: "supplied" | "borrowed" }) {
+  return (
+    <p className="px-3 pb-2 text-sm break-words">
+      {formatUnits(position.tokenBalance, position.tokenDecimals ?? 18)} {position.name} {side} · USD value unavailable
+    </p>
+  );
+}
+
 interface VesuPositionRowItemProps {
+  readOnly: boolean;
   row: VesuPositionRow;
   protocolName: string;
   assetsWithRates: AssetWithRates[];
@@ -80,6 +94,7 @@ interface VesuPositionRowItemProps {
 }
 
 const VesuPositionRowItem: FC<VesuPositionRowItemProps> = ({
+  readOnly,
   row,
   protocolName,
   assetsWithRates,
@@ -105,7 +120,7 @@ const VesuPositionRowItem: FC<VesuPositionRowItemProps> = ({
 
   const canInitiateBorrow = !row.hasDebt && Boolean(row.borrowContext) && availableBorrowTokens.length > 0;
   const supportsPoolDependentActions = Boolean(row.borrowContext);
-  const borrowButtonDisabled = row.supply.actionsDisabled;
+  const borrowButtonDisabled = readOnly || row.supply.actionsDisabled;
 
   const handleBorrowFromSupply = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -140,6 +155,8 @@ const VesuPositionRowItem: FC<VesuPositionRowItemProps> = ({
 
   const containerColumns = "grid-cols-1 md:grid-cols-2 md:divide-x";
 
+  const supplyUnpriced = hasUnpricedAmount(row.supply);
+  const debtUnpriced = hasUnpricedAmount(row.borrow);
   const borrowTitle = getBorrowButtonTitle(borrowButtonDisabled, row.supply.actionsDisabledReason, canInitiateBorrow);
 
   return (
@@ -148,35 +165,45 @@ const VesuPositionRowItem: FC<VesuPositionRowItemProps> = ({
       className="border-base-300 relative overflow-hidden rounded-md border"
     >
       <div className={`divide-base-300 grid divide-y md:divide-y-0 ${containerColumns}`}>
-        <SupplyPosition
-          {...row.supply}
-          protocolName={protocolName}
-          networkType="starknet"
-          position={positionManager}
-          disableMove
-          subtitle={row.isVtoken ? "vToken" : undefined}
-          containerClassName="rounded-none"
-          availableActions={supportsPoolDependentActions ? AVAILABLE_ACTIONS_WITH_SWAP : AVAILABLE_ACTIONS_NO_SWAP}
-          onSwap={supportsPoolDependentActions ? handleSwapCollateral : undefined}
-          controlledExpanded={!!expandedRows[row.key]}
-          onToggleExpanded={handleToggleExpanded}
-          extraStats={extraStats}
-          showExpandIndicator={false}
-        />
-        {row.borrow ? (
-          <BorrowPosition
-            {...row.borrow}
+        <div className="min-w-0">
+          <SupplyPosition
+            hideBalanceColumn={supplyUnpriced}
+            {...row.supply}
+            actionsDisabled={readOnly || row.supply.actionsDisabled}
             protocolName={protocolName}
             networkType="starknet"
             position={positionManager}
+            disableMove
+            subtitle={row.isVtoken ? "vToken" : undefined}
             containerClassName="rounded-none"
-            availableActions={row.hasDebt ? BORROW_ACTIONS_WITH_DEBT : BORROW_ACTIONS_NO_DEBT}
-            showNoDebtLabel={!row.hasDebt}
-            onClosePosition={row.hasDebt && supportsPoolDependentActions ? handleClosePosition : undefined}
-            onSwap={row.hasDebt && supportsPoolDependentActions ? handleSwapDebt : undefined}
+            availableActions={supportsPoolDependentActions ? AVAILABLE_ACTIONS_WITH_SWAP : AVAILABLE_ACTIONS_NO_SWAP}
+            onSwap={supportsPoolDependentActions ? handleSwapCollateral : undefined}
             controlledExpanded={!!expandedRows[row.key]}
             onToggleExpanded={handleToggleExpanded}
+            extraStats={extraStats}
+            showExpandIndicator={false}
           />
+          {supplyUnpriced && <UnpricedAmount position={row.supply} side="supplied" />}
+        </div>
+        {row.borrow ? (
+          <div className="min-w-0">
+            <BorrowPosition
+              hideBalanceColumn={debtUnpriced}
+              {...row.borrow}
+              actionsDisabled={readOnly || row.borrow.actionsDisabled}
+              protocolName={protocolName}
+              networkType="starknet"
+              position={positionManager}
+              containerClassName="rounded-none"
+              availableActions={row.hasDebt ? BORROW_ACTIONS_WITH_DEBT : BORROW_ACTIONS_NO_DEBT}
+              showNoDebtLabel={!row.hasDebt}
+              onClosePosition={row.hasDebt && supportsPoolDependentActions ? handleClosePosition : undefined}
+              onSwap={row.hasDebt && supportsPoolDependentActions ? handleSwapDebt : undefined}
+              controlledExpanded={!!expandedRows[row.key]}
+              onToggleExpanded={handleToggleExpanded}
+            />
+            {debtUnpriced && <UnpricedAmount position={row.borrow} side="borrowed" />}
+          </div>
         ) : (
           <div className="border-base-300 bg-base-200/60 flex h-full items-center justify-between gap-3 border border-dashed p-3">
             <div className="flex flex-col gap-1">
@@ -199,6 +226,8 @@ const VesuPositionRowItem: FC<VesuPositionRowItemProps> = ({
 };
 
 interface VesuPositionsSectionProps {
+  readOnly?: boolean;
+  borrowablePositions?: readonly { tokenAddress: string }[];
   rows: VesuPositionRow[];
   assetsWithRates: AssetWithRates[];
   userAddress?: string;
@@ -206,6 +235,7 @@ interface VesuPositionsSectionProps {
   hasLoadedOnce: boolean;
   isUpdating: boolean;
   positionsError?: unknown;
+  valuationUnavailable?: boolean;
   onRetryPositions?: () => void;
   onBorrowRequest: (request: BorrowSelectionRequest) => void;
   onDepositRequest: () => void;
@@ -218,6 +248,8 @@ interface VesuPositionsSectionProps {
 }
 
 export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
+  readOnly = false,
+  borrowablePositions,
   rows,
   assetsWithRates,
   userAddress,
@@ -225,6 +257,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
   hasLoadedOnce,
   isUpdating,
   positionsError,
+  valuationUnavailable,
   onRetryPositions,
   onBorrowRequest,
   onDepositRequest,
@@ -235,22 +268,20 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
   netApyPercent,
   formatCurrency,
 }) => {
-  // Close position modal state - uses useModalWithData for combined open/data state
-  type CloseParams = {
-    collateral: { name: string; address: string; decimals: number; icon: string };
-    debt: { name: string; address: string; decimals: number; icon: string };
-    collateralBalance: bigint;
-    debtBalance: bigint;
-    poolKey: string;
-    protocolKey: VesuProtocolKey;
-  };
-  const closeModal = useModalWithData<CloseParams>();
+  const borrowableTokens = useMemo(() => {
+    const addresses = new Set(borrowablePositions?.map(position => position.tokenAddress));
+    return assetsWithRates.filter(asset => addresses.has(assetToHex(asset.address)));
+  }, [assetsWithRates, borrowablePositions]);
 
+  const closeModal = useModalWithData<string>();
+  const { openWithData: openCloseModal } = closeModal;
   const openCloseForRow = useCallback((row: VesuPositionRow) => {
-    if (!row.borrow || !row.borrowContext) {
-      return;
-    }
-    closeModal.openWithData({
+    if (!readOnly && row.hasDebt && row.borrowContext) openCloseModal(row.key);
+  }, [readOnly, openCloseModal]);
+  const closeParams = useMemo(() => {
+    const row = rows.find(position => position.key === closeModal.data);
+    if (readOnly || !row?.borrow || !row.hasDebt) return null;
+    return {
       collateral: {
         name: row.supply.name,
         address: row.supply.tokenAddress,
@@ -267,15 +298,16 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
       debtBalance: row.borrow.tokenBalance,
       poolKey: row.poolKey,
       protocolKey: row.protocolKey,
-    });
-  }, [closeModal]);
+    };
+  }, [closeModal.data, rows, readOnly]);
 
   // Swap state (debt or collateral) - using consolidated modal hooks
   const swapSelectModal = useModal();
   const switchDebtModal = useModal();
   const switchCollateralModal = useModal();
   const [swapType, setSwapType] = useState<"debt" | "collateral" | null>(null);
-  const [swapRow, setSwapRow] = useState<VesuPositionRow | null>(null);
+  const [swapRowKey, setSwapRowKey] = useState<string | null>(null);
+  const swapRow = !readOnly && rows.find(row => row.key === swapRowKey) || null;
   const [selectedTarget, setSelectedTarget] = useState<TokenWithRates | null>(null);
   const useNewSelector = true;
 
@@ -294,7 +326,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
       return;
     }
     setSwapType(type);
-    setSwapRow(row);
+    setSwapRowKey(row.key);
     setSelectedTarget(null);
     swapSelectModal.open();
   }, [swapSelectModal]);
@@ -303,10 +335,11 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
     if (!swapRow) return [] as AssetWithRates[];
     const currentCollateralHex = swapRow.supply.tokenAddress;
     const currentDebtHex = swapRow.borrow?.tokenAddress;
-    return assetsWithRates.filter(asset =>
+    const candidates = swapType === "debt" ? borrowableTokens : assetsWithRates;
+    return candidates.filter(asset =>
       isValidSwapCandidate(assetToHex(asset.address), currentCollateralHex, currentDebtHex),
     );
-  }, [assetsWithRates, swapRow]);
+  }, [assetsWithRates, borrowableTokens, swapType, swapRow]);
 
   const handleSelectSwapTarget = useCallback((token: TokenWithRates) => {
     setSelectedTarget(token);
@@ -392,7 +425,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
       symbol: swapType === "debt" && borrowData ? borrowData.name : swapRow.supply.name,
       name: swapType === "debt" && borrowData ? borrowData.name : swapRow.supply.name,
       icon: swapType === "debt" && borrowData ? borrowData.icon : swapRow.supply.icon,
-      decimals: swapType === "debt" && borrowData ? (borrowData.tokenDecimals || 18) : (swapRow.supply.tokenDecimals || 18),
+      decimals: swapType === "debt" && borrowData ? (borrowData.tokenDecimals ?? 18) : (swapRow.supply.tokenDecimals ?? 18),
     };
   }, [swapRow, swapType]);
 
@@ -447,7 +480,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
     return {
       name: swapRow.supply.name,
       address: swapRow.supply.tokenAddress,
-      decimals: swapRow.supply.tokenDecimals || 18,
+      decimals: swapRow.supply.tokenDecimals ?? 18,
       icon: swapRow.supply.icon,
     };
   }, [swapRow]);
@@ -459,7 +492,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
     return {
       name: swapRow.borrow.name,
       address: swapRow.borrow.tokenAddress,
-      decimals: swapRow.borrow.tokenDecimals || 18,
+      decimals: swapRow.borrow.tokenDecimals ?? 18,
       icon: swapRow.borrow.icon,
     };
   }, [swapRow]);
@@ -484,7 +517,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
     return {
       name: swapRow.supply.name,
       address: swapRow.supply.tokenAddress,
-      decimals: swapRow.supply.tokenDecimals || 18,
+      decimals: swapRow.supply.tokenDecimals ?? 18,
       icon: swapRow.supply.icon,
     };
   }, [swapRow]);
@@ -508,7 +541,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
     return {
       name: swapRow.borrow?.name || "",
       address: swapRow.borrow?.tokenAddress || "0x0",
-      decimals: swapRow.borrow?.tokenDecimals || 18,
+      decimals: swapRow.borrow?.tokenDecimals ?? 18,
       icon: swapRow.borrow?.icon || "",
     };
   }, [swapRow]);
@@ -543,10 +576,11 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
 
     return rows.map(row => (
       <VesuPositionRowItem
+        readOnly={readOnly}
         key={row.key}
         row={row}
         protocolName={protocolName}
-        assetsWithRates={assetsWithRates}
+        assetsWithRates={borrowableTokens}
         expandedRows={expandedRows}
         toggleRowExpanded={toggleRowExpanded}
         openSwapSelector={openSwapSelector}
@@ -562,22 +596,22 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
         <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-col gap-1">
             <h2 className="card-title text-lg">{title}</h2>
-            {userAddress && hasLoadedOnce && (
+            {userAddress && hasLoadedOnce && !valuationUnavailable && (
               <div className="text-base-content/70 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 <span className="flex items-center gap-1">
-                  <span>Balance:</span>
+                  <span>Net value</span>
                   <span className={`font-semibold ${netBalanceUsd >= 0 ? "text-success" : "text-error"}`}>
                     {formatCurrency(netBalanceUsd)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <span>30D Net Yield:</span>
+                  <span>Est. net yield (30d)</span>
                   <span className={`font-semibold ${netYield30d >= 0 ? "text-success" : "text-error"}`}>
                     {formatCurrency(netYield30d)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <span>Net APY:</span>
+                  <span>Net annual rate</span>
                   <span
                     className={`font-semibold ${netApyPercent == null
                       ? "text-base-content"
@@ -614,7 +648,10 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
               )}
             </div>
           )}
-          {renderPositions()}
+          {valuationUnavailable && (
+            <p role="status" className="text-sm">USD totals are unavailable while a position is missing an oracle price.</p>
+          )}
+          {(!valuationUnavailable || rows.length > 0) && renderPositions()}
 
           <div className="border-base-300 overflow-hidden rounded-2xl border border-dashed">
             <div className="divide-base-300 grid grid-cols-1 divide-y md:grid-cols-2 md:divide-x md:divide-y-0">
@@ -624,7 +661,7 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
                     <span className="text-base-content/70 text-sm font-semibold">Add collateral</span>
                     <span className="text-base-content/50 text-xs">Supply assets to start or grow your borrowing power.</span>
                   </div>
-                  <button className="btn btn-sm btn-outline" onClick={onDepositRequest} disabled={assetsWithRates.length === 0}>
+                  <button className="btn btn-sm btn-outline" onClick={onDepositRequest} disabled={readOnly || assetsWithRates.length === 0}>
                     <PlusIcon className="size-4" />
                     <span>Deposit</span>
                   </button>
@@ -635,16 +672,16 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
           </div>
         </div>
       </div>
-      {closeModal.data && (
+      {closeParams && (
         <ClosePositionModalStark
           isOpen={closeModal.isOpen}
           onClose={closeModal.close}
-          collateral={closeModal.data.collateral}
-          debt={closeModal.data.debt}
-          collateralBalance={closeModal.data.collateralBalance}
-          debtBalance={closeModal.data.debtBalance}
-          poolKey={closeModal.data.poolKey}
-          protocolKey={closeModal.data.protocolKey}
+          collateral={closeParams.collateral}
+          debt={closeParams.debt}
+          collateralBalance={closeParams.collateralBalance}
+          debtBalance={closeParams.debtBalance}
+          poolKey={closeParams.poolKey}
+          protocolKey={closeParams.protocolKey}
         />
       )}
 

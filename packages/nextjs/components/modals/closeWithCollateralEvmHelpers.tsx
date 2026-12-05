@@ -4,7 +4,7 @@
  */
 import type { Address, WalletClient, PublicClient } from "viem";
 import { formatUnits } from "viem";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import type { LimitOrderResult } from "~~/components/LimitOrderConfig";
 import { TransactionToast } from "~~/components/TransactionToast";
 import type { CowQuoteResponse } from "~~/hooks/useCowQuote";

@@ -4,7 +4,7 @@ import { useStarkBlockNumber } from "./useBlockNumberContext";
 import { Abi, ExtractAbiEvent, ExtractAbiEventNames } from "abi-wan-kanabi/kanabi";
 import { RpcProvider, hash } from "starknet";
 import { CallData, createAbiParser, events as starknetEvents } from "starknet";
-import { useDeployedContractInfo } from "~~/hooks/scaffold-stark";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
 import { replacer } from "~~/utils/scaffold-stark/common";
 import { ContractAbi, ContractName, UseScaffoldEventHistoryConfig } from "~~/utils/scaffold-stark/contract";
 import { composeEventFilterKeys } from "~~/utils/scaffold-stark/eventKeyFilter";

@@ -35,30 +35,41 @@ export const useEvmTransactionFlow = ({
   simulateWhenBatching = false,
   revokePermissions = false,
 }: UseEvmTransactionFlowParams) => {
-  const { chain } = useAccount();
-  const { switchChain } = useSwitchChain();
+  const { chainId: walletChainId, address } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
   const batchingPreference = useBatchingPreference();
-  const { executeFlowBatchedIfPossible, isAnyConfirmed, simulateInstructions } = useKapanRouterV2();
-  const { hasActiveOrders: hasActiveADLOrders } = useHasActiveConditionalOrders();
-
-  // Skip chain switching for hardhat (31337) - user manages wallet connection manually in dev mode
-  const isHardhat = chainId === 31337;
+  const { executeFlowBatchedIfPossible, simulateInstructions } = useKapanRouterV2({ chainId });
+  const { checkCanRevokePermissions } = useHasActiveConditionalOrders({ chainId, enabled: isOpen });
+  const pendingSwitch = useRef<{ chainId: number; promise: Promise<unknown> } | undefined>(undefined);
+  const modalGeneration = useRef(0);
 
   const ensureCorrectChain = useCallback(async () => {
-    if (isHardhat) return; // Skip for hardhat - wallet stays on whatever chain for dev
-    if (!chainId || !switchChain || chain?.id === chainId) return;
-    await switchChain({ chainId });
-  }, [chainId, chain?.id, switchChain, isHardhat]);
+    if (!address) throw new Error("Connect your wallet to continue.");
+    if (!chainId || walletChainId === chainId) return;
+    if (pendingSwitch.current?.chainId === chainId) {
+      await pendingSwitch.current.promise;
+      return;
+    }
+    const promise = switchChainAsync({ chainId });
+    pendingSwitch.current = { chainId, promise };
+    try {
+      await promise;
+    } finally {
+      if (pendingSwitch.current?.promise === promise) pendingSwitch.current = undefined;
+    }
+  }, [address, chainId, walletChainId, switchChainAsync]);
 
   useEffect(() => {
-    if (!isOpen || isHardhat) return; // Skip for hardhat
-    ensureCorrectChain().catch(error => {
-      console.warn("Auto network switch failed", error);
-    });
-  }, [ensureCorrectChain, isOpen, isHardhat]);
+    if (isOpen && address && chainId !== 31337) {
+      void ensureCorrectChain().catch(() => { /* The submit action lets the user retry. */ });
+    }
+  }, [address, chainId, ensureCorrectChain, isOpen]);
+
+  useEffect(() => () => { modalGeneration.current += 1; }, [isOpen, address, chainId]);
 
   const handleConfirm = useCallback(
     async (amount: string, isMax?: boolean) => {
+      const generation = modalGeneration.current;
       try {
         await ensureCorrectChain();
       } catch (error) {
@@ -88,24 +99,14 @@ export const useEvmTransactionFlow = ({
 
       // Auto-enable revokePermissions when batching is enabled (for security - clean up permissions atomically)
       // BUT: Never revoke if user has active ADL orders - they need router permissions to execute
-      const shouldRevoke = !hasActiveADLOrders && (revokePermissions || batchingPreference.enabled);
-      await executeFlowBatchedIfPossible(instructions, batchingPreference.enabled, { revokePermissions: shouldRevoke });
-      // Transaction toast notifications are handled by executeFlowBatchedIfPossible
+      const shouldRevoke = (revokePermissions || batchingPreference.enabled) && await checkCanRevokePermissions();
+      if (generation !== modalGeneration.current) throw new Error("The wallet or form changed. Review the transaction again.");
+      const result = await executeFlowBatchedIfPossible(instructions, batchingPreference.enabled, { revokePermissions: shouldRevoke });
+      if (!result) throw new Error("The wallet did not return a confirmed transaction.");
+      if (generation === modalGeneration.current) onClose?.();
     },
-    [ensureCorrectChain, buildFlow, executeFlowBatchedIfPossible, batchingPreference.enabled, simulateInstructions, chainSwitchErrorMessage, emptyFlowErrorMessage, simulateWhenBatching, revokePermissions, hasActiveADLOrders],
+    [ensureCorrectChain, buildFlow, executeFlowBatchedIfPossible, batchingPreference.enabled, simulateInstructions, chainSwitchErrorMessage, emptyFlowErrorMessage, simulateWhenBatching, revokePermissions, checkCanRevokePermissions, onClose],
   );
-
-  // Track isAnyConfirmed transitions to avoid auto-closing on modal reopen.
-  // wagmi's isConfirmed stays true after tx confirms, so we only close when
-  // isAnyConfirmed transitions from false → true (not when it's already true).
-  const prevConfirmedRef = useRef(false);
-
-  useEffect(() => {
-    if (isAnyConfirmed && !prevConfirmedRef.current && isOpen) {
-      onClose?.();
-    }
-    prevConfirmedRef.current = isAnyConfirmed;
-  }, [isAnyConfirmed, isOpen, onClose]);
 
   return {
     handleConfirm,

@@ -1,25 +1,15 @@
+import { serverAlchemyKey } from "~~/utils/server/alchemy";
+import { eulerRates, vaultDetails } from "../../vaultData.server";
 import { NextRequest, NextResponse } from "next/server";
 import { createPublicClient, http, getAddress, type Address, type PublicClient } from "viem";
 import { mainnet, base, arbitrum, optimism, unichain, linea } from "viem/chains";
 
-/**
- * Euler V2 Positions API — on-chain discovery via the EVC.
- *
- * Previously this read positions from the Euler subgraph (`trackingActiveAccount`). That source
- * lags and omits positions (e.g. a freshly-refinanced PT borrow showed `borrows: []` even though
- * the borrow existed on-chain), so positions silently went missing. We now enumerate positions
- * the same way Euler's own app does: directly from the Ethereum Vault Connector (EVC).
- *
- * EVC model: an owner address has 256 sub-accounts (first 19 bytes shared, last byte = id ^ ...).
- * For each sub-account, `getControllers` returns its debt vault (≤1) and `getCollaterals` returns
- * its enabled collateral vaults. We derive all 256 sub-accounts and batch every read through
- * multicall3 (≈ a handful of RPC round-trips). Vault metadata (asset/symbol/decimals) is read
- * on-chain so an un-indexed vault is never dropped; APYs are best-effort enriched from the
- * subgraph (0 when unavailable — the position still shows correctly).
+/** Discover controllers and enabled collateral across all 256 EVC subaccounts.
+ * Underlying token identity and decimals come from the chain. Euler Data API V3 supplies optional APYs.
  */
 
 const RPC_ENDPOINTS: Record<number, { url: string; chain: any }> = (() => {
-  const A = process.env.NEXT_PUBLIC_ALCHEMY_API_KEY;
+  const A = serverAlchemyKey();
   const mk = (slug: string, pub: string) => (A ? `https://${slug}.g.alchemy.com/v2/${A}` : pub);
   return {
     1: { url: mk("eth-mainnet", "https://ethereum-rpc.publicnode.com"), chain: mainnet },
@@ -39,16 +29,6 @@ const EVC_ADDRESSES: Record<number, Address> = {
   8453: "0x5301c7dD20bD945D2013b48ed0DEE3A284ca8989",
   42161: "0x6302ef0F34100CDDFb5489fbcB6eE1AA95CD1066",
   59144: "0xd8CeCEe9A04eA3d941a959F68fb4486f23271d09",
-};
-
-// Subgraph (best-effort APY enrichment only — never used for discovery).
-const EULER_SUBGRAPH_URLS: Record<number, string> = {
-  1: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-mainnet/latest/gn",
-  10: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-optimism/latest/gn",
-  130: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-unichain/latest/gn",
-  8453: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-base/latest/gn",
-  42161: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-arbitrum/latest/gn",
-  59144: "https://api.goldsky.com/api/public/project_cm4iagnemt1wp01xn4gh1agft/subgraphs/euler-v2-linea/latest/gn",
 };
 
 const EVC_ABI = [
@@ -75,6 +55,7 @@ export interface EulerVaultInfo {
   asset: { address: string; symbol: string; decimals: number };
   supplyApy: number;
   borrowApy: number;
+  unreportedRates?: ("supply" | "borrow")[];
 }
 export interface EulerCollateralPosition { vault: EulerVaultInfo }
 export interface EulerPositionGroup {
@@ -95,36 +76,21 @@ function deriveSubAccounts(owner: Address): Address[] {
   return Array.from({ length: 256 }, (_, i) => getAddress("0x" + (base | BigInt(i)).toString(16).padStart(40, "0")));
 }
 
-/** Best-effort APY map (RAY → decimal) keyed by vault address. Empty on any subgraph hiccup. */
-async function fetchApyMap(chainId: number, vaultIds: string[]): Promise<Map<string, { supplyApy: number; borrowApy: number }>> {
-  const map = new Map<string, { supplyApy: number; borrowApy: number }>();
-  const url = EULER_SUBGRAPH_URLS[chainId];
-  if (!url || vaultIds.length === 0) return map;
+async function fetchRates(chainId: number, addresses: string[]) {
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: `query($ids:[ID!]!){ eulerVaults(where:{id_in:$ids}){ id state{ supplyApy borrowApy } } }`, variables: { ids: vaultIds } }),
-      next: { revalidate: 60 },
-    });
-    const json = await res.json();
-    for (const v of json.data?.eulerVaults ?? []) {
-      map.set((v.id as string).toLowerCase(), {
-        supplyApy: parseFloat(v.state?.supplyApy || "0") / 1e27,
-        borrowApy: parseFloat(v.state?.borrowApy || "0") / 1e27,
-      });
-    }
+    const vaults = await vaultDetails(chainId, addresses, false, AbortSignal.timeout(8_000));
+    return new Map(vaults.map(v => [v.address.toLowerCase(), eulerRates(v)]));
   } catch {
-    /* APY is best-effort */
+    // Position discovery is onchain and remains available during an analytics outage.
+    return new Map<string, ReturnType<typeof eulerRates>>();
   }
-  return map;
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ chainId: string }> }) {
   const { chainId: chainIdStr } = await params;
-  const chainId = parseInt(chainIdStr, 10);
+  const chainId = Number(chainIdStr);
   const searchParams = request.nextUrl.searchParams;
-  const forkChainId = chainId === 31337 ? parseInt(searchParams.get("forkChainId") || "42161", 10) : chainId;
+  const forkChainId = chainId === 31337 ? Number(searchParams.get("forkChainId") || "42161") : chainId;
   const userParam = searchParams.get("user");
 
   const cfg = RPC_ENDPOINTS[forkChainId];
@@ -136,7 +102,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try { user = getAddress(userParam); } catch { return NextResponse.json({ error: "Invalid user address" }, { status: 400 }); }
 
   try {
-    const client = createPublicClient({ chain: cfg.chain, transport: http(cfg.url) }) as PublicClient;
+    const client = createPublicClient({ chain: cfg.chain, transport: http(chainId === 31337 ? "http://127.0.0.1:8545" : cfg.url, { timeout: 12_000, retryCount: 1 }) }) as PublicClient;
     const subs = deriveSubAccounts(user);
 
     // 1) EVC discovery — collaterals + controllers per sub-account (multicall).
@@ -144,6 +110,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       client.multicall({ contracts: subs.map(s => ({ address: evc, abi: EVC_ABI, functionName: "getCollaterals" as const, args: [s] as const })), allowFailure: true }),
       client.multicall({ contracts: subs.map(s => ({ address: evc, abi: EVC_ABI, functionName: "getControllers" as const, args: [s] as const })), allowFailure: true }),
     ]);
+
+    if (collRes.length !== subs.length || ctrlRes.length !== subs.length ||
+      [...collRes, ...ctrlRes].some(result => result.status !== "success" || !Array.isArray(result.result))) {
+      throw new Error("Incomplete Euler account discovery");
+    }
 
     interface SubPos { subAccount: Address; collaterals: Address[]; controller: Address | null }
     const subPositions: SubPos[] = [];
@@ -174,7 +145,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const vaultName = new Map<string, string>();
     vaults.forEach((v, i) => {
       const a = metaRes[i * 3], s = metaRes[i * 3 + 1], n = metaRes[i * 3 + 2];
-      if (a.status === "success") vaultAsset.set(v.toLowerCase(), getAddress(a.result as Address));
+      if (a.status !== "success") throw new Error("Euler vault asset unavailable");
+      vaultAsset.set(v.toLowerCase(), getAddress(a.result as Address));
       vaultSymbol.set(v.toLowerCase(), s.status === "success" ? (s.result as string) : "?");
       vaultName.set(v.toLowerCase(), n.status === "success" ? (n.result as string) : "Euler Vault");
     });
@@ -193,24 +165,26 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     assets.forEach((a, i) => {
       const s = assetRes[i * 2], d = assetRes[i * 2 + 1];
       assetSymbol.set(a.toLowerCase(), s.status === "success" ? (s.result as string) : "?");
-      assetDecimals.set(a.toLowerCase(), d.status === "success" ? Number(d.result) : 18);
+      if (d.status !== "success" || !Number.isInteger(d.result) || Number(d.result) < 0 || Number(d.result) > 255) {
+        throw new Error("Euler token decimals unavailable");
+      }
+      assetDecimals.set(a.toLowerCase(), Number(d.result));
     });
 
-    // 4) Best-effort APY enrichment from the subgraph.
-    const apy = await fetchApyMap(forkChainId, vaults.map(v => v.toLowerCase()));
+    // 4) Best-effort APY enrichment from the Euler Data API.
+    const apy = await fetchRates(forkChainId, vaults.map(v => v.toLowerCase()));
 
     const buildVaultInfo = (vaultAddr: Address): EulerVaultInfo => {
       const key = vaultAddr.toLowerCase();
-      const assetAddr = vaultAsset.get(key) ?? ("0x0000000000000000000000000000000000000000" as Address);
+      const assetAddr = vaultAsset.get(key)!;
       const akey = assetAddr.toLowerCase();
-      const rates = apy.get(key) ?? { supplyApy: 0, borrowApy: 0 };
+      const rates = apy.get(key) ?? eulerRates();
       return {
         address: vaultAddr,
         name: vaultName.get(key) ?? "Euler Vault",
         symbol: vaultSymbol.get(key) ?? "?",
-        asset: { address: assetAddr, symbol: assetSymbol.get(akey) ?? "?", decimals: assetDecimals.get(akey) ?? 18 },
-        supplyApy: rates.supplyApy,
-        borrowApy: rates.borrowApy,
+        asset: { address: assetAddr, symbol: assetSymbol.get(akey) ?? "?", decimals: assetDecimals.get(akey)! },
+        ...rates,
       };
     };
 
@@ -241,8 +215,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     return NextResponse.json({ positions, positionGroups });
-  } catch (error) {
-    console.error("[euler/positions] Error:", error);
-    return NextResponse.json({ error: "Failed to fetch positions" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Euler position data unavailable" }, { status: 502 });
   }
 }

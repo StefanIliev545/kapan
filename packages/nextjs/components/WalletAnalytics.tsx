@@ -1,13 +1,13 @@
 "use client";
 
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import { useAccountEffect } from "wagmi";
 
 export function WalletAnalytics() {
   useAccountEffect({
-    onConnect({ address, chainId, connector, isReconnected }) {
+    onConnect({ chainId, connector, isReconnected }) {
       track("wallet_connected", {
-        address,
+        network: "evm",
         chainId,
         connector: connector?.name ?? "unknown",
         isReconnected,

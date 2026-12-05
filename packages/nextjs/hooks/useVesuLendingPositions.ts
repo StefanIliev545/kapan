@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { formatUnits } from "viem";
 
 import type { ProtocolPosition } from "~~/components/ProtocolView";
@@ -10,7 +10,7 @@ import {
   type VesuProtocolKey,
 } from "~~/utils/vesu";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
-import { useScaffoldReadContract } from "~~/hooks/scaffold-stark";
+import { hasUnpricedVesuBalance, useVesuPositionPages } from "./useVesuPositionPages";
 import { useVesuAssets } from "~~/hooks/useVesuAssets";
 import type { AssetWithRates } from "~~/hooks/useVesuAssets";
 import { feltToString } from "~~/utils/protocols";
@@ -19,7 +19,6 @@ import {
   toHexAddress,
   normalizePrice,
   computeUsdValue,
-  parsePositionTuples,
 } from "./useProtocolPositions";
 
 export type VesuPositionRow = {
@@ -52,89 +51,17 @@ interface UseVesuLendingPositionsResult {
   refetchAssets: () => void;
   assetsError?: unknown;
   positionsError?: unknown;
+  valuationUnavailable: boolean;
 }
 
 export const useVesuLendingPositions = (
   userAddress: string | undefined,
   poolId: bigint,
 ): UseVesuLendingPositionsResult => {
-  const { assetsWithRates, assetMap, collateralSet, debtSet, isLoading: isLoadingAssets, assetsError, refetchAssets } = useVesuAssets(poolId);
+  const { assetsWithRates, assetMap, collateralSet, collateralCount, debtSet, isLoading: isLoadingAssets, assetsError, refetchAssets } = useVesuAssets(poolId);
 
-  // See note on V2 hook — paginate into small windows to stay under Starknet's
-  // per-call step budget. Each window reads `pool.context()` per pair.
-  const part0 = useScaffoldReadContract({
-    contractName: "VesuGateway",
-    functionName: "get_all_positions_range",
-    args: [userAddress, poolId, 0n, 2n],
-    watch: true,
-  });
-  const part1 = useScaffoldReadContract({
-    contractName: "VesuGateway",
-    functionName: "get_all_positions_range",
-    args: [userAddress, poolId, 2n, 4n],
-    watch: true,
-  });
-  const part2 = useScaffoldReadContract({
-    contractName: "VesuGateway",
-    functionName: "get_all_positions_range",
-    args: [userAddress, poolId, 4n, 6n],
-    watch: true,
-  });
-  const part3 = useScaffoldReadContract({
-    contractName: "VesuGateway",
-    functionName: "get_all_positions_range",
-    args: [userAddress, poolId, 6n, 8n],
-    watch: true,
-  });
-  const part4 = useScaffoldReadContract({
-    contractName: "VesuGateway",
-    functionName: "get_all_positions_range",
-    args: [userAddress, poolId, 8n, 10n],
-    watch: true,
-  });
-
-  const parts = [part0, part1, part2, part3, part4] as const;
-
-  useEffect(() => {
-    parts.forEach((p, idx) => {
-      if (p.error) {
-        console.error(`Error fetching V1 user positions (part ${idx}):`, p.error);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [part0.error, part1.error, part2.error, part3.error, part4.error]);
-
-  const mergedUserPositions = useMemo(
-    () => userAddress ? parts.flatMap(p => parsePositionTuples(p.data)) : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [userAddress, part0.data, part1.data, part2.data, part3.data, part4.data],
-  );
-
-  // Query results are already cached by account, pool, and chain. Empty pages
-  // are successful results too; missing or failed pages are not a complete load.
-  const hasLoadedOnce = !!userAddress && parts.every(p => p.data !== undefined);
-  const isLoadingPositions = !!userAddress && parts.some(p => p.isLoading);
-  const isUpdating = hasLoadedOnce && parts.some(p => p.isFetching);
-  const positionsError = parts.find(p => p.error)?.error;
-
-  const refetchPositions = useCallback(() => {
-    if (!userAddress) return;
-    parts.forEach(p => p.refetch());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userAddress, part0.refetch, part1.refetch, part2.refetch, part3.refetch, part4.refetch]);
-
-  const refetchPositionsRef = useRef(refetchPositions);
-
-  useEffect(() => {
-    refetchPositionsRef.current = refetchPositions;
-  }, [refetchPositions]);
-
-  // Refetch when userAddress changes
-  useEffect(() => {
-    if (userAddress) {
-      refetchPositionsRef.current?.();
-    }
-  }, [userAddress]);
+  const { mergedUserPositions, hasLoadedOnce, isLoadingPositions, isUpdating, positionsError, refetchPositions } =
+    useVesuPositionPages("VesuGateway", userAddress, poolId, collateralCount);
 
   const suppliablePositions = useMemo<ProtocolPosition[]>(() => {
     const zeroCounterpart = normalizeStarknetAddress(0n);
@@ -329,6 +256,7 @@ export const useVesuLendingPositions = (
     refetchAssets,
     assetsError,
     positionsError,
+    valuationUnavailable: hasUnpricedVesuBalance(mergedUserPositions, assetMap),
   };
 };
 

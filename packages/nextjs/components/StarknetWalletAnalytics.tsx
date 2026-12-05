@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import { useAccount } from "@starknet-react/core";
 
 /**

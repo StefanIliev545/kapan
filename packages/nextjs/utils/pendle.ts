@@ -48,7 +48,8 @@ type PendleRoute = {
     tx: {
         data: Hex;
         to: Address;
-        from: Address;
+        from?: Address;
+        value?: string;
     };
     outputs: PendleRouteOutput[];
     contractParamInfo?: {
@@ -132,6 +133,7 @@ export const fetchPendleConvert = async (
                     to: bestRoute.tx.to,
                     data: bestRoute.tx.data,
                     from: bestRoute.tx.from,
+                    value: bestRoute.tx.value,
                 },
                 data: {
                     amountTokenOut: outputAmount,

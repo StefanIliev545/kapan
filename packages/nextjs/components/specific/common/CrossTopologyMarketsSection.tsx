@@ -46,7 +46,7 @@ interface CrossTopologyMarketsSectionProps {
 interface MarketRow {
   tokenAddress: string;
   symbol: string;
-  supplyApy: number;
+  supplyApy: number | null;
   borrowApy: number | null;
   /** LTV in basis points (e.g. 8000 = 80%), null if no config available */
   ltvBps: number | null;
@@ -56,7 +56,8 @@ interface MarketRow {
 // ── Helpers ────────────────────────────────────────────────────────
 
 /** Format an APY value (already in percentage points, e.g. 5.25 for 5.25%) */
-function formatApy(value: number): string {
+function formatApy(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
   // Aave/Venus rates are in percentage points; convert to 0-1 scale for formatPercent
   return formatPercent(value / 100, 2);
 }
@@ -96,7 +97,7 @@ const baseColumns = [
     cell: info => {
       const value = info.getValue();
       return (
-        <span className={`font-mono tabular-nums ${value > 0 ? "text-success" : "text-base-content/60"}`}>
+        <span className={`font-mono tabular-nums ${value !== null && value > 0 ? "text-success" : "text-base-content/60"}`}>
           {formatApy(value)}
         </span>
       );
@@ -108,7 +109,7 @@ const baseColumns = [
     header: "Borrow",
     cell: info => {
       const value = info.getValue();
-      if (value === null || value === 0) {
+      if (value === null) {
         return <span className="text-base-content/60 font-mono tabular-nums">{"\u2014"}</span>;
       }
       return <span className="font-mono tabular-nums">{formatApy(value)}</span>;
@@ -157,7 +158,7 @@ export const CrossTopologyMarketsSection: FC<CrossTopologyMarketsSectionProps> =
   const borrowRateByAddress = React.useMemo(() => {
     const map = new Map<string, number>();
     borrowedPositions.forEach(pos => {
-      map.set(pos.tokenAddress.toLowerCase(), pos.currentRate);
+      if (!pos.rateUnavailable) map.set(pos.tokenAddress.toLowerCase(), pos.currentRate);
     });
     return map;
   }, [borrowedPositions]);
@@ -179,7 +180,7 @@ export const CrossTopologyMarketsSection: FC<CrossTopologyMarketsSectionProps> =
       return {
         tokenAddress: pos.tokenAddress,
         symbol: pos.tokenSymbol || pos.name,
-        supplyApy: pos.currentRate,
+        supplyApy: pos.rateUnavailable ? null : pos.currentRate,
         borrowApy: borrowRate !== undefined ? borrowRate : null,
         ltvBps: ltv !== undefined ? ltv : null,
         supplyIndex: index,
@@ -328,10 +329,10 @@ export const CrossTopologyMarketsSection: FC<CrossTopologyMarketsSectionProps> =
                 </span>
               </div>
               <div className="flex items-center gap-3 text-[11px]">
-                <span className={`font-mono tabular-nums ${row.supplyApy > 0 ? "text-success" : "text-base-content/60"}`}>
+                <span className={`font-mono tabular-nums ${row.supplyApy !== null && row.supplyApy > 0 ? "text-success" : "text-base-content/60"}`}>
                   {formatApy(row.supplyApy)}
                 </span>
-                {row.borrowApy !== null && row.borrowApy > 0 ? (
+                {row.borrowApy !== null ? (
                   <span className="font-mono tabular-nums">{formatApy(row.borrowApy)}</span>
                 ) : (
                   <span className="text-base-content/60">{"\u2014"}</span>

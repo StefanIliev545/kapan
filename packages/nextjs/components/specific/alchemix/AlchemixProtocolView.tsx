@@ -63,7 +63,7 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
 
   const hasMarketsOnChain = useMemo(() => getAlchemixMarkets(effectiveChainId).length > 0, [effectiveChainId]);
 
-  const { positions, isLoading, hasLoadedOnce } = useAlchemixLendingPositions(
+  const { positions, isLoading, hasLoadedOnce, balancesComplete } = useAlchemixLendingPositions(
     effectiveChainId,
     connectedAddress,
   );
@@ -71,94 +71,6 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
   // Fetch the underlying Morpho V2 Vault yield for each MYT on this chain.
   // Refreshes every 5 min — APYs don't move fast and Morpho's API has rate limits.
   const { data: vaultYields } = useAlchemixVaultYields(effectiveChainId);
-
-  // Fetch USD prices for the underlying + debt assets across all positions
-  const tokenAddresses = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of positions) {
-      set.add(p.market.underlying.toLowerCase());
-      set.add(p.market.debtToken.toLowerCase());
-    }
-    return Array.from(set);
-  }, [positions]);
-
-  const { pricesRaw } = useTokenPricesByAddress(effectiveChainId, tokenAddresses, {
-    enabled: tokenAddresses.length > 0,
-  });
-
-  const getPriceRaw = useCallback(
-    (address: string): bigint => pricesRaw[address.toLowerCase()] ?? 0n,
-    [pricesRaw],
-  );
-
-  // Resolve a price for a debt token (alUSD / alETH). Many price feeds don't list synthetics;
-  // when missing, fall back to the underlying-token price for the same market — Alchemix V3
-  // synthetics peg 1:1 to their underlying by transmuter design, so this is a faithful proxy.
-  const getDebtPriceRaw = useCallback(
-    (debtAddr: string, underlyingAddr: string): bigint => {
-      const direct = getPriceRaw(debtAddr);
-      if (direct > 0n) return direct;
-      return getPriceRaw(underlyingAddr);
-    },
-    [getPriceRaw],
-  );
-
-  // Convert balance + price into USD value (price has 8 decimals)
-  const usdValue = useCallback((balance: bigint, decimals: number, priceRaw: bigint): number => {
-    if (balance <= 0n || priceRaw <= 0n) return 0;
-    return (Number(balance) / 10 ** decimals) * (Number(priceRaw) / 1e8);
-  }, []);
-
-  // Aggregate metrics across all positions
-  const metrics = useMemo(() => {
-    if (positions.length === 0) {
-      return { netBalance: 0, netYield30d: 0, netApyPercent: null as number | null, positionCount: 0, totalSupplied: 0, totalBorrowed: 0 };
-    }
-
-    // Alchemix V3 specifics:
-    //  - Supply rate = MYT (Morpho V2 Vault) APY pulled live from `vaultYields` per market.
-    //  - Borrow rate = 0% — alAssets are self-repaying via the transmuter, no traditional
-    //    interest. Net APY = (collateralUSD × supplyApy) / equity which calculateNetYieldMetrics
-    //    captures correctly via its supplied/borrowed weighting.
-    const supplied: Array<{ balance: number; currentRate: number }> = [];
-    const borrowed: Array<{ balance: number; currentRate: number }> = [];
-    let totalSupplied = 0;
-    let totalBorrowed = 0;
-
-    for (const p of positions) {
-      const collUsd = usdValue(p.collateralUnderlying, p.market.underlyingDecimals, getPriceRaw(p.market.underlying));
-      const debtUsd = usdValue(p.debt, p.market.debtDecimals, getDebtPriceRaw(p.market.debtToken, p.market.underlying));
-      // Earmarked debt has had its collateral allocated to the transmuter and is being settled
-      // passively from yield — it doesn't act as a leverage burden, so we exclude it from the
-      // APY/equity math here (matches per-row `unearmarkedDebtUsd`).
-      const unearmarkedRaw = p.debt > p.earmarked ? p.debt - p.earmarked : 0n;
-      const unearmarkedUsd = usdValue(unearmarkedRaw, p.market.debtDecimals, getDebtPriceRaw(p.market.debtToken, p.market.underlying));
-      const apy = vaultYields?.[p.market.myt.toLowerCase()]?.netApyPct ?? 0;
-      totalSupplied += collUsd;
-      totalBorrowed += debtUsd;
-      if (collUsd > 0) supplied.push({ balance: collUsd, currentRate: apy });
-      if (unearmarkedUsd > 0) borrowed.push({ balance: unearmarkedUsd, currentRate: 0 });
-    }
-
-    const yieldMetrics = calculateNetYieldMetrics(supplied, borrowed);
-    return {
-      netBalance: totalSupplied - totalBorrowed,
-      netYield30d: yieldMetrics.netYield30d,
-      netApyPercent: yieldMetrics.netApyPercent,
-      positionCount: positions.length,
-      totalSupplied,
-      totalBorrowed,
-    };
-  }, [positions, getPriceRaw, getDebtPriceRaw, usdValue, vaultYields]);
-
-  // Report totals to global dashboard balance
-  const setProtocolTotals = useSetProtocolTotals();
-  useEffect(() => {
-    if (!hasLoadedOnce) return;
-    setProtocolTotals("Alchemix", metrics.totalSupplied, metrics.totalBorrowed);
-  }, [hasLoadedOnce, metrics.totalSupplied, metrics.totalBorrowed, setProtocolTotals, effectiveChainId]);
-
-  const hasPositions = positions.length > 0;
 
   // Probe transmuter positions for both markets at the parent level so auto-collapse can
   // factor them in. React-query dedupes against AlchemixTransmuterSection's identical
@@ -178,6 +90,100 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
     enabled: !!marketsForChain[1] && !!connectedAddress,
   });
   const hasTransmuterPositions = transmuterQ0.positions.length + transmuterQ1.positions.length > 0;
+
+  // Fetch USD prices for the underlying + debt assets across all positions
+  const tokenAddresses = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of positions) {
+      set.add(p.market.underlying.toLowerCase());
+      set.add(p.market.debtToken.toLowerCase());
+    }
+    if (hasTransmuterPositions) for (const market of marketsForChain) {
+      set.add(market.debtToken.toLowerCase());
+      set.add(market.underlying.toLowerCase());
+    }
+    return Array.from(set);
+  }, [positions, hasTransmuterPositions, marketsForChain]);
+
+  const { pricesRaw } = useTokenPricesByAddress(effectiveChainId, tokenAddresses, {
+    enabled: tokenAddresses.length > 0,
+  });
+
+  const getPriceRaw = useCallback(
+    (address: string): bigint => pricesRaw[address.toLowerCase()] ?? 0n,
+    [pricesRaw],
+  );
+
+  // Convert balance + price into USD value (price has 8 decimals)
+  const usdValue = useCallback((balance: bigint, decimals: number, priceRaw: bigint): number => {
+    if (balance <= 0n || priceRaw <= 0n) return 0;
+    return (Number(balance) / 10 ** decimals) * (Number(priceRaw) / 1e8);
+  }, []);
+
+  // Aggregate metrics across all positions
+  const metrics = useMemo(() => {
+    if (positions.length === 0 && !hasTransmuterPositions) {
+      return { netBalance: 0, netYield30d: 0, netApyPercent: null as number | null, positionCount: 0, totalSupplied: 0, totalBorrowed: 0, pricesComplete: true };
+    }
+
+    // Alchemix V3 specifics:
+    //  - Supply rate = MYT (Morpho V2 Vault) APY pulled live from `vaultYields` per market.
+    //  - Borrow rate = 0% — alAssets are self-repaying via the transmuter, no traditional
+    //    interest. Net APY = (collateralUSD × supplyApy) / equity which calculateNetYieldMetrics
+    //    captures correctly via its supplied/borrowed weighting.
+    const supplied: Array<{ balance: number; currentRate: number }> = [];
+    const borrowed: Array<{ balance: number; currentRate: number }> = [];
+    let totalSupplied = 0;
+    let totalBorrowed = 0;
+    let transmuterPricesComplete = true;
+    [transmuterQ0.positions, transmuterQ1.positions].forEach((redemptions, i) => {
+      const market = marketsForChain[i];
+      if (!market) return;
+      const price = getPriceRaw(market.debtToken);
+      for (const redemption of redemptions) {
+        if (redemption.amount > 0n && price <= 0n) transmuterPricesComplete = false;
+        totalSupplied += usdValue(redemption.amount, market.debtDecimals, price);
+      }
+    });
+
+    for (const p of positions) {
+      const collUsd = usdValue(p.collateralUnderlying, p.market.underlyingDecimals, getPriceRaw(p.market.underlying));
+      const debtUsd = usdValue(p.debt, p.market.debtDecimals, getPriceRaw(p.market.debtToken));
+      // Earmarked debt has had its collateral allocated to the transmuter and is being settled
+      // passively from yield — it doesn't act as a leverage burden, so we exclude it from the
+      // APY/equity math here (matches per-row `unearmarkedDebtUsd`).
+      const unearmarkedRaw = p.debt > p.earmarked ? p.debt - p.earmarked : 0n;
+      const unearmarkedUsd = usdValue(unearmarkedRaw, p.market.debtDecimals, getPriceRaw(p.market.debtToken));
+      const apy = vaultYields?.[p.market.myt.toLowerCase()]?.netApyPct ?? 0;
+      totalSupplied += collUsd;
+      totalBorrowed += debtUsd;
+      if (collUsd > 0) supplied.push({ balance: collUsd, currentRate: apy });
+      if (unearmarkedUsd > 0) borrowed.push({ balance: unearmarkedUsd, currentRate: 0 });
+    }
+
+    const yieldMetrics = calculateNetYieldMetrics(supplied, borrowed);
+    const hasMeasuredYields = !hasTransmuterPositions && positions.every(p => vaultYields?.[p.market.myt.toLowerCase()]);
+    return {
+      netBalance: totalSupplied - totalBorrowed,
+      netYield30d: hasMeasuredYields ? yieldMetrics.netYield30d : null,
+      netApyPercent: hasMeasuredYields ? yieldMetrics.netApyPercent : null,
+      pricesComplete: transmuterPricesComplete && positions.every(p =>
+        (p.collateralMyt === 0n || getPriceRaw(p.market.underlying) > 0n) &&
+        (p.debt === 0n || getPriceRaw(p.market.debtToken) > 0n)),
+      positionCount: positions.length + transmuterQ0.positions.length + transmuterQ1.positions.length,
+      totalSupplied,
+      totalBorrowed,
+    };
+  }, [positions, getPriceRaw, usdValue, vaultYields, hasTransmuterPositions, marketsForChain, transmuterQ0.positions, transmuterQ1.positions]);
+
+  // Report totals to global dashboard balance
+  const setProtocolTotals = useSetProtocolTotals();
+  useEffect(() => {
+    if (!hasLoadedOnce) return;
+    setProtocolTotals("Alchemix", metrics.totalSupplied, metrics.totalBorrowed, balancesComplete && transmuterQ0.complete && transmuterQ1.complete && metrics.pricesComplete);
+  }, [hasLoadedOnce, balancesComplete, transmuterQ0.complete, transmuterQ1.complete, metrics, setProtocolTotals]);
+
+  const hasPositions = positions.length > 0;
 
   // Auto-expand when *either* CDP positions or transmuter stakes load. A user can have a
   // transmuter redemption open without an active alchemist NFT (after burning all debt) —
@@ -206,9 +212,9 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
 
   const headerMetrics: HeaderMetric[] = useMemo(
     () => [
-      { label: "Balance", value: metrics.netBalance, type: "currency" },
-      { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-      { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+      { label: "Net value", value: metrics.netBalance, type: "currency" },
+      { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+      { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
       {
         label: "Positions",
         value: metrics.positionCount,
@@ -233,7 +239,7 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
         isMarketsOpen={isMarketsOpen}
         onToggleCollapsed={toggleCollapsed}
         onToggleMarkets={toggleMarketsOpen}
-        hasPositions={hasPositions}
+        hasPositions={hasAnyPositions}
         metrics={headerMetrics}
       />
 
@@ -244,6 +250,9 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
       )}
 
       <CollapsibleSection isOpen={!isCollapsed}>
+        {hasAnyPositions && (!balancesComplete || !metrics.pricesComplete || !transmuterQ0.complete || !transmuterQ1.complete) && (
+          <p role="status" className="p-3 text-sm">Some Alchemix balances or market prices are unavailable.</p>
+        )}
         {isLoading && !hasLoadedOnce ? (
           <div className="flex justify-center py-6">
             <LoadingSpinner />
@@ -251,7 +260,7 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
         ) : !hasPositions ? (
           <div className="space-y-2">
             <div className="text-base-content/50 px-3 py-6 text-center text-xs">
-              No Alchemix positions on this network.
+              {!balancesComplete && connectedAddress ? "Alchemix lending balances are unavailable." : "No Alchemix lending positions on this network."}
             </div>
             {/* Transmuter positions can exist independently of borrow positions — a user
                 can have alAsset staked for redemption without an open alchemist NFT. Render
@@ -265,14 +274,14 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
                 <div className="divide-base-content/10 divide-y space-y-2">
                   {positions.map(p => {
                     const yieldEntry = vaultYields?.[p.market.myt.toLowerCase()];
-                    const vaultApyPct = yieldEntry?.netApyPct ?? 0;
+                    const vaultApyPct = yieldEntry?.netApyPct;
                     return (
                       <AlchemixPositionRow
                         key={`${p.market.alchemist}-${p.tokenId}`}
                         position={p}
                         chainId={chainId}
                         underlyingPriceRaw={getPriceRaw(p.market.underlying)}
-                        debtPriceRaw={getDebtPriceRaw(p.market.debtToken, p.market.underlying)}
+                        debtPriceRaw={getPriceRaw(p.market.debtToken)}
                         vaultApyPct={vaultApyPct}
                       />
                     );
@@ -295,8 +304,8 @@ interface AlchemixPositionRowProps {
   chainId: number;
   underlyingPriceRaw: bigint;
   debtPriceRaw: bigint;
-  /** Net APY of the underlying Morpho V2 Vault (MYT), as a percentage. 0 if unindexed. */
-  vaultApyPct: number;
+  /** Measured APY of the underlying vault, when an archive sample is available. */
+  vaultApyPct?: number;
 }
 
 const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, underlyingPriceRaw, debtPriceRaw, vaultApyPct }) => {
@@ -379,7 +388,7 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
   }, [debt, earmarked, debtPriceRaw, market.debtDecimals]);
 
   const rowMetrics = useMemo(() => {
-    const supplied = collateralUsd > 0 ? [{ balance: collateralUsd, currentRate: vaultApyPct }] : [];
+    const supplied = collateralUsd > 0 ? [{ balance: collateralUsd, currentRate: vaultApyPct ?? 0 }] : [];
     const borrowed = unearmarkedDebtUsd > 0 ? [{ balance: unearmarkedDebtUsd, currentRate: 0 }] : [];
     return calculateNetYieldMetrics(supplied, borrowed);
   }, [collateralUsd, unearmarkedDebtUsd, vaultApyPct]);
@@ -415,26 +424,26 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
             </span>
           )}
           <span className="text-base-content/60">
-            APY:{" "}
+            Net annual rate{" "}
             <span
               className={`font-semibold ${
-                rowMetrics.netApyPercent == null
+                vaultApyPct == null || rowMetrics.netApyPercent == null
                   ? "text-base-content/40"
                   : rowMetrics.netApyPercent >= 0
                     ? TEXT_SUCCESS
                     : TEXT_ERROR
               }`}
             >
-              {rowMetrics.netApyPercent != null ? formatSignedPercent(rowMetrics.netApyPercent) : "—"}
+              {vaultApyPct != null && rowMetrics.netApyPercent != null ? formatSignedPercent(rowMetrics.netApyPercent) : "—"}
             </span>
           </span>
           <span
             className="text-base-content/60 group relative cursor-help"
-            title={`Estimated 30-day yield at the current MYT APY. Annual estimate: ${formatCurrencyCompact(rowMetrics.netAnnualYield)}.`}
+            title={vaultApyPct == null ? "Historical vault yield is unavailable" : `Estimated 30-day yield at the current MYT APY. Annual estimate: ${formatCurrencyCompact(rowMetrics.netAnnualYield)}.`}
           >
-            30D:{" "}
+            Est. net (30d){" "}
             <span className={`font-semibold ${rowMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
-              {formatCurrencyCompact(rowMetrics.netYield30d)}
+              {vaultApyPct == null ? "—" : formatCurrencyCompact(rowMetrics.netYield30d)}
             </span>
           </span>
           <span className="text-base-content/60">
@@ -467,7 +476,8 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
           tokenBalance={collateralUnderlying}
           // Live MYT (Morpho V2 Vault) yield. Leverage on top of this is implicit from the
           // collateral/debt ratio shown elsewhere in the row.
-          currentRate={vaultApyPct}
+          currentRate={vaultApyPct ?? 0}
+          hideRateColumns={vaultApyPct == null}
           tokenAddress={market.underlying}
           tokenDecimals={market.underlyingDecimals}
           tokenPrice={underlyingPriceRaw}
@@ -545,7 +555,7 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
           address: market.debtToken,
           symbol: market.debtSymbol,
           decimals: market.debtDecimals,
-          balance: debt,
+          price: debtPriceRaw,
         }}
         totalCollateralUsd={BigInt(Math.round(collateralUsd * 1e8))}
         totalDebtUsd={BigInt(Math.round(debtUsd * 1e8))}

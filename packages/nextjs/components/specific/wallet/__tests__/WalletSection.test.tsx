@@ -16,7 +16,7 @@ vi.mock("~~/hooks/useWalletTokens", () => ({ useWalletTokens: mocks.wallet }));
 vi.mock("~~/contexts/DashboardTotalsContext", () => ({
   useSetProtocolTotals: () => mocks.setProtocolTotals,
 }));
-vi.mock("~~/hooks/common/useTxCompletedListener", () => ({ useTxCompletedListenerDelayed: () => {} }));
+vi.mock("~~/hooks/common/useTxCompletedListener", () => ({ useTxCompletedListenerDelayed: vi.fn() }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("~~/components/common/TokenDisplay", () => ({ TokenIcon: () => null }));
 vi.mock("~~/components/common/TokenSymbolDisplay", () => ({

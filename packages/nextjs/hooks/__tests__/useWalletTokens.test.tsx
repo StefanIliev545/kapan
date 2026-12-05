@@ -632,7 +632,7 @@ it("reports a failed indexed fetch as incomplete discovery", async () => {
 });
 it("does not report discovery failure while the first indexed request is pending", async () => {
   state.fetchHoldings.mockImplementation(() => {
-    return new Promise(() => {});
+    return new Promise(() => undefined);
   });
   const { result } = setup();
   await waitFor(() => {
@@ -716,7 +716,7 @@ it("refreshes an address price when the price collection size is unchanged", asy
 });
 it("isolates chain changes and rejects malformed discovered addresses", async () => {
   state.markets = [discovered("bad-address")];
-  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { result, rerender } = setup();
   await waitFor(() => {
     return expect(result.current.tokens[0]?.address).toBe(state.held);

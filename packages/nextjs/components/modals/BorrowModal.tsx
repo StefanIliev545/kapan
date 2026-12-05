@@ -30,18 +30,16 @@ export const BorrowModal: FC<BorrowModalProps> = ({
   chainId,
   context,
 }) => {
-  const { buildBorrowFlow } = useKapanRouterV2();
+  const { buildBorrowFlow } = useKapanRouterV2({ chainId });
   const { balance, decimals } = useTokenBalance(token.address, "evm", chainId, token.decimals);
   const normalizedProtocolName = protocolName.toLowerCase();
 
-  if (token.decimals === null || token.decimals === undefined) {
-    token.decimals = decimals;
-  }
+  const resolvedDecimals = token.decimals ?? decimals;
 
   const buildFlow = useCallback(
     (amount: string) =>
-      buildBorrowFlow(normalizedProtocolName, token.address, amount, token.decimals || decimals || 18, context),
-    [buildBorrowFlow, context, decimals, normalizedProtocolName, token.address, token.decimals],
+      buildBorrowFlow(normalizedProtocolName, token.address, amount, resolvedDecimals ?? 18, context),
+    [buildBorrowFlow, context, normalizedProtocolName, token.address, resolvedDecimals],
   );
 
   const { handleConfirm: handleBorrow, batchingPreference } = useEvmTransactionFlow({
@@ -71,7 +69,7 @@ export const BorrowModal: FC<BorrowModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       action="Borrow"
-      token={token}
+      token={{ ...token, decimals: resolvedDecimals }}
       protocolName={protocolName}
       apyLabel="Borrow APY"
       apy={token.currentRate}

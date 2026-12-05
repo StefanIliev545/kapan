@@ -1,3 +1,4 @@
+import { allReadsSucceeded } from "~~/utils/positionReads";
 import { useCallback, useMemo } from "react";
 import { useReadContracts } from "wagmi";
 import { Address } from "viem";
@@ -101,6 +102,7 @@ export interface UseAlchemixLendingPositionsResult {
   positions: AlchemixPosition[];
   isLoading: boolean;
   hasLoadedOnce: boolean;
+  balancesComplete: boolean;
   refetch: () => void;
 }
 
@@ -230,6 +232,7 @@ export function useAlchemixLendingPositions(
   const {
     data: tokenIdResults,
     isLoading: isLoadingTokenIds,
+    refetch: refetchTokenIds,
   } = useReadContracts({
     contracts: tokenIdContracts,
     query: {
@@ -279,6 +282,7 @@ export function useAlchemixLendingPositions(
   const {
     data: cdpResults,
     isLoading: isLoadingCdps,
+    refetch: refetchCdps,
   } = useReadContracts({
     contracts: cdpContracts,
     query: {
@@ -349,7 +353,7 @@ export function useAlchemixLendingPositions(
     return out;
   }, [cdpResults, cdpContracts, markets, chainId]);
 
-  const { data: conversionResults } = useReadContracts({
+  const { data: conversionResults, isLoading: isLoadingConversions, refetch: refetchConversions } = useReadContracts({
     contracts: conversionContracts,
     query: {
       enabled: conversionContracts.length > 0,
@@ -357,21 +361,6 @@ export function useAlchemixLendingPositions(
       refetchOnWindowFocus: false,
     },
   });
-
-  // Diagnostic: surface the per-market balance results so we can debug "no positions showing"
-  // without manual JSON-RPC calls. Logs once per change in balance results.
-  if (typeof window !== "undefined" && balanceResults && userAddress) {
-    // eslint-disable-next-line no-console
-    console.debug(
-      "[Alchemix] balanceOf per market:",
-      markets.map((m, i) => ({
-        market: m.id,
-        positionNft: resolvedPositionNfts[i],
-        balance: balanceResults[i]?.status === "success" ? (balanceResults[i].result as bigint).toString() : `(${balanceResults[i]?.status})`,
-      })),
-      { user: userAddress, chainId },
-    );
-  }
 
   // Stitch results into AlchemixPosition[]
   const positions = useMemo<AlchemixPosition[]>(() => {
@@ -397,12 +386,6 @@ export function useAlchemixLendingPositions(
       const [collateralMyt, debt, earmarked] = r.result as [bigint, bigint, bigint];
       const market = markets[c._meta.marketIndex];
 
-      // collateral expressed in debt-token units (for LTV math)
-      const collateralAsDebt = (collateralMyt * FIXED_POINT_SCALAR) / FIXED_POINT_SCALAR; // placeholder — we use convertYieldTokensToUnderlying for display only
-      // For LTV we compare debt (in alAsset, 1e18) to collateralAsDebt (also 1e18).
-      // alchemist.convertYieldTokensToDebt would be the precise call, but in V3 alAsset and underlying
-      // are 1:1 by mint design, so converting MYT→underlying→debt is the same as MYT→debt for ratio
-      // purposes. We use the underlying conversion result above.
       const underlying = underlyingByCdpIndex.get(i) ?? 0n;
       // Normalize underlying decimals up to 18 so LTV math against 18-decimal `debt` is sound.
       const decimalScale = 10n ** BigInt(18 - market.underlyingDecimals);
@@ -429,20 +412,24 @@ export function useAlchemixLendingPositions(
         currentLtvPct: computeLtvPercent(debt, collateralAsDebtNormalized),
         maxLtvPct,
       });
-      // Silence unused intermediate
-      void collateralAsDebt;
     }
     return out;
   }, [cdpResults, cdpContracts, conversionResults, conversionContracts, constantResults, markets]);
 
-  const isLoading = isLoadingBalances || isLoadingTokenIds || isLoadingCdps;
+  const isLoading = isLoadingBalances || isLoadingTokenIds || isLoadingCdps || isLoadingConversions;
   const hasLoadedOnce = hasLoadedBalances;
+  const balancesComplete = !!userAddress && allReadsSucceeded(markets.length, balanceResults) &&
+    allReadsSucceeded(tokenIdContracts.length, tokenIdResults) && allReadsSucceeded(cdpContracts.length, cdpResults) &&
+    allReadsSucceeded(conversionContracts.length, conversionResults);
 
-  // Stable refetch callback used both externally and by the tx-completion listener.
-  // Refetching `balanceOf` cascades through tokenIds → CDP → conversion via useMemo deps.
+  // Repaying or borrowing changes an existing CDP without changing the ERC-721 balance.
   const refetch = useCallback(() => {
-    void refetchBalances();
-  }, [refetchBalances]);
+    if (balanceContracts.length) void refetchBalances();
+    if (tokenIdContracts.length) void refetchTokenIds();
+    if (cdpContracts.length) void refetchCdps();
+    if (conversionContracts.length) void refetchConversions();
+  }, [balanceContracts.length, tokenIdContracts.length, cdpContracts.length, conversionContracts.length,
+    refetchBalances, refetchTokenIds, refetchCdps, refetchConversions]);
 
   // Refetch shortly after a Kapan transaction completes, in case the user just opened
   // or closed an Alchemix position via the router. 3s delay gives the chain time to settle.
@@ -450,6 +437,7 @@ export function useAlchemixLendingPositions(
 
   return {
     positions,
+    balancesComplete,
     isLoading,
     hasLoadedOnce,
     refetch,

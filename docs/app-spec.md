@@ -53,7 +53,7 @@ Kapan Finance is a DeFi lending aggregator that provides a single dashboard for 
 | `/info` | `app/info/page.tsx` | FAQ page. Explains how the protocol works, safety, cost, and capabilities. |
 | `/privacy` | `app/privacy/page.tsx` | Privacy policy. |
 | `/license` | `app/license/page.tsx` | License information. |
-| `/markets` | `app/markets/page.tsx` | Rate comparison page. Shows lending/borrowing rates across protocols and chains. |
+| `/markets` | `app/(wallet)/markets/page.tsx` | Rate comparison page. Shows lending/borrowing rates across protocols and chains. |
 
 ### 2.2 Application Pages
 
@@ -92,12 +92,18 @@ The main dashboard is the core of the application. Its structure:
 
 Each EVM network also shows a **WalletSection** that displays the user's wallet token balances with swap functionality.
 
-### 2.4 Markets Page (`/markets`) -- Detailed Behavior
+### 2.4 Lending markets (`/markets`)
 
-- **Network Filter**: Same set of networks (Base, Arbitrum, Optimism, Linea, Starknet)
-- **View Controls**: Grid/List toggle, Token/Protocol grouping toggle, Search filter
-- **Data Sources**: Aave markets, Compound markets, Venus markets per EVM chain; Vesu/Nostra markets for Starknet
-- Lazy-loads protocol market components to reduce bundle size
+Visitors can compare markets before connecting a wallet. Search accepts an asset, collateral token, protocol or pool. The `network`, `category` and `q` parameters preserve filters when sharing a link, for example `/markets?network=base&q=USDC`.
+
+| Source | Coverage in the directory |
+| --- | --- |
+| Aave, Compound, Spark and Venus | Deployed gateways on Ethereum, Arbitrum, Base, Optimism and Linea. The directory uses the same server-side snapshot as the public rate pages. |
+| Morpho | Collateral and loan pairs on Ethereum, Arbitrum and Base. The loan asset earns the lending rate. A principal token used as collateral can have a separate implied yield. |
+| Euler | Individual vaults on the five EVM networks. |
+| Nostra and Vesu | Starknet gateway reads, with Vesu V2 pool rates from the pool API. |
+
+The directory ranks matching markets by asset. Each headline identifies the protocol and network offering the displayed rate. APR quotes are converted to indicative APY assuming daily compounding. Missing observations appear as a dash and sort after reported rates. Expand an asset to see individual markets and compare supply APY, borrow APY, utilization and supplied USD where available. Tables mount on expansion and initially show up to 25 rows.
 
 ### 2.5 Orders Pages
 
@@ -750,13 +756,10 @@ Returns `ProtocolPosition[]` arrays directly (same format as Aave):
 
 **Data source**: `NostraGateway.get_user_positions()` Starknet contract call, combined with `useNostraAssets()` for rates and prices.
 
-### 7.6 Compound (`useCompoundMarketData`)
+### 7.6 Compound markets
 
-Returns `MarketData[]` for the markets page. For positions, Compound uses the `AaveLike`-style `ProtocolView` pattern but with compound-specific gateway contracts. The data flow is:
+The server-side rate reader discovers base tokens with `CompoundGatewayView.allActiveBaseTokens()`. It reads each market’s supply and borrow rates with `getCompoundData(baseToken, probe)` and looks up the token symbol at the same block. It converts Compound’s per-second rates to nominal annual percentages. The public rate pages use APR. The interactive markets directory applies its daily compounding convention to compare APY. [Gateway reader](../packages/nextjs/utils/server/protocolRates.server.ts)
 
-1. `CompoundGatewayView.getCompoundData(baseToken, user)` returns supply rate, borrow rate, balances, price
-2. Rates are converted via `compoundRateToAPR(perSecondRate)`
-3. Each base token (USDC, WETH, USDT, etc.) is a separate market with its own collateral set
 
 ---
 
@@ -865,6 +868,7 @@ interface UnifiedPosition {
 
 | Route | Method | Purpose |
 |-------|--------|---------|
+| `GET /api/markets/[chainId]/rates` | GET | Public gateway snapshots for a supported EVM chain. Complete responses have a 60-second shared cache lifetime. |
 | `GET /api/morpho/[chainId]/positions?address=` | GET | Fetch Morpho user positions from GraphQL |
 | `GET /api/morpho/[chainId]/positions-onchain?address=` | GET | Fetch Morpho positions from on-chain |
 | `GET /api/morpho/[chainId]/markets` | GET | Fetch Morpho market data |
@@ -902,16 +906,20 @@ interface UnifiedPosition {
 | `POST /api/orders/sync` | POST | Sync order status |
 | `POST /api/webhooks/order-fill` | POST | Webhook for CoW order fills |
 
+The sync endpoint accepts a wallet address and optional numeric chain ID. It reconciles the 50 newest saved orders with known on-chain hashes over the latest 10,000 finalized blocks. It reads legacy `ChunkExecuted` and conditional `TriggerExecuted` fills and both managers’ completion and cancellation events. Older fills require historical backfill.
+
+For webhook delivery, set `NEXT_ALCHEMY_AUTH_TOKEN` and `ALCHEMY_APP_ID` in the operator environment and run `yarn workspace @se-2/nextjs webhooks:setup`. Set `ORDER_FILL_WEBHOOK_URL` to override the production callback. For each subscription, copy its signing key from Alchemy to the server environment as `ALCHEMY_WEBHOOK_SIGNING_KEY_<chainId>`. The original `ALCHEMY_WEBHOOK_SIGNING_KEY` remains available for a single existing subscription. The handler returns HTTP 503 while the notified block awaits finality or storage is unavailable. Delivery retries and manual sync use the same idempotent write path.
+
 ### 9.5 Referral APIs
 
 | Route | Method | Purpose |
-|-------|--------|---------|
-| `GET /api/referral/code` | GET | Get referral code |
-| `POST /api/referral/register` | POST | Register referral |
-| `POST /api/referral/validate` | POST | Validate referral code |
-| `GET /api/referral/stats` | GET | Get referral statistics |
+| --- | --- | --- |
+| `/api/referral/code` | GET / POST | Look up or create a reusable public code for a wallet. |
+| `/api/referral/register` | POST | Accept a referral with a short-lived, wallet-signed authorization. |
+| `/api/referral/validate` | GET | Check a code and look up its referring wallet. |
+| `/api/referral/stats` | GET | Look up associations and referral counts by wallet address. |
 
----
+A referral link remembers a pending code. The connected user chooses **Accept referral** in the wallet menu to sign a message containing the Kapan service, wallet, code, signing chain and expiry. Registration verifies the signature before it stores the public wallet association. EOAs can sign on supported EVM networks. Deployed smart wallets use ERC-1271 verification on Ethereum mainnet because historical referral identities are keyed only by address. Existing associations remain readable with their original attribution. Retrying an accepted invitation returns the existing result. A conflicting invitation cannot replace it.
 
 ## 10. Network Coverage Matrix
 
@@ -980,7 +988,7 @@ The system automatically selects the provider with the lowest cost and sufficien
 ### Pages
 - `/workspaces/kapan/packages/nextjs/app/page.tsx` -- Landing
 - `/workspaces/kapan/packages/nextjs/app/app/page.tsx` -- Main dashboard
-- `/workspaces/kapan/packages/nextjs/app/markets/page.tsx` -- Markets
+- `/workspaces/kapan/packages/nextjs/app/(wallet)/markets/page.tsx` -- Markets
 - `/workspaces/kapan/packages/nextjs/app/orders/page.tsx` -- Orders list
 - `/workspaces/kapan/packages/nextjs/app/orders/[orderHash]/page.tsx` -- Order detail
 
@@ -1029,11 +1037,13 @@ The system automatically selects the provider with the lowest cost and sufficien
 
 ---
 
-## 11. Markets Page Redesign (Planned)
+## 11. Historical markets redesign proposal
 
-### 11.1 Current Limitations
+This proposal records the earlier design discussion, including a possible Supabase cache. Section 2.4 documents the current directory and its data sources.
 
-The markets page (`/markets`) currently displays rates from **Aave, Compound, Venus, Vesu, and Nostra** but is missing **Euler** and **Morpho**. It also doesn't cover all networks each protocol is deployed on.
+### 11.1 Limitations at the time of the proposal
+
+At the time of this proposal, the markets page displayed rates from Aave, Compound, Venus, Vesu and Nostra. Euler and Morpho coverage and the expanded network filters have since shipped.
 
 Key gaps:
 - **Euler V2**: Not shown. Data available via Goldsky subgraph (`/api/euler/[chainId]/vaults`, 60s revalidation).

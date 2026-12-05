@@ -55,5 +55,5 @@ export const useLendingAuthorizations = () => {
     return authorizations;
   }, [account, routerGateway]);
 
-  return { getAuthorizations, isReady: !!account && !!routerGateway } as const;
+  return { getAuthorizations, routerAddress: routerGateway?.address, isReady: !!account && !!routerGateway } as const;
 }; 

@@ -1,7 +1,9 @@
 import { Abi, ExtractAbiEventNames } from "abitype";
 import { Log } from "viem";
 import { useWatchContractEvent } from "wagmi";
-import { addIndexedArgsToEvent, useDeployedContractInfo, useSelectedNetwork } from "~~/hooks/scaffold-eth";
+import { addIndexedArgsToEvent } from "./useScaffoldEventHistory";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useSelectedNetwork } from "./useSelectedNetwork";
 import { AllowedChainIds } from "~~/utils/scaffold-eth";
 import { ContractAbi, ContractName, UseScaffoldEventConfig } from "~~/utils/scaffold-eth/contract";
 

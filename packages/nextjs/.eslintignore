@@ -1,6 +1,10 @@
 # folders
 .next
 node_modules/
+storybook-static/
+coverage/
+contracts/hardhat/deployedContracts.ts
+contracts/snfoundry/deployedContracts.ts
 # files
 **/*.less
 **/*.css

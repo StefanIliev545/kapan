@@ -1,52 +1,39 @@
 "use client";
-import { useDeployedContractInfo } from "~~/hooks/scaffold-stark";
-import type { ContractName } from "~~/utils/scaffold-stark/contract";
-import { Contract, type Abi } from "starknet";
-import { useProvider } from "@starknet-react/core";
-import { useAccount } from "~~/hooks/useAccount";
+
 import { useMemo } from "react";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useProvider } from "@starknet-react/core";
+import { type Abi, Contract } from "starknet";
+import { useAccount } from "~~/hooks/useAccount";
+import type { ContractName } from "~~/utils/scaffold-stark/contract";
 
 export const useScaffoldContract = <TContractName extends ContractName>({
   contractName,
 }: {
   contractName: TContractName;
 }) => {
-  const { data: deployedContractData, isLoading: deployedContractLoading } =
-    useDeployedContractInfo(contractName);
-
-  const { provider: publicClient } = useProvider();
+  const { data: deployment, isLoading } = useDeployedContractInfo(contractName);
+  const { provider } = useProvider();
   const { account } = useAccount();
 
   const contract = useMemo(() => {
-    if (!deployedContractData) {
-      return undefined;
-    }
-
-    const contractInstance = new Contract({
-      abi: deployedContractData.abi as Abi,
-      address: deployedContractData.address,
-      providerOrAccount: publicClient,
+    if (!deployment) return undefined;
+    const instance = new Contract({
+      abi: deployment.abi as Abi,
+      address: deployment.address,
+      providerOrAccount: account ?? provider,
     });
-
-    if (account) {
-      contractInstance.connect(account);
-    }
-
-    const originalCall = contractInstance.call.bind(contractInstance);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- starknet.js call accepts any[] for dynamic args
-    contractInstance.call = async (method: string, ...args: any[]) => {
+    const call = instance.call.bind(instance);
+    instance.call = async (method, calldata, options) => {
+      if (options?.parseResponse !== undefined) return call(method, calldata, options);
       try {
-        return await originalCall(method, ...args, { parseResponse: false });
+        return await call(method, calldata, { ...options, parseResponse: false });
       } catch {
-        return originalCall(method, ...args);
+        return call(method, calldata, options);
       }
     };
+    return instance;
+  }, [deployment, provider, account]);
 
-    return contractInstance;
-  }, [deployedContractData, publicClient, account]);
-
-  return {
-    data: contract,
-    isLoading: deployedContractLoading,
-  };
+  return { data: contract, isLoading };
 };

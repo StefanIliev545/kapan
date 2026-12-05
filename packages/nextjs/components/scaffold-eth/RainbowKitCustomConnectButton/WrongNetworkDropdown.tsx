@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { NetworkOptions } from "./NetworkOptions";
-import { ArrowLeftOnRectangleIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftOnRectangleIcon, ChevronDownIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { useEvmDisconnect } from "~~/components/wallet/useEvmDisconnect";
 
 export const WrongNetworkDropdown = () => {
@@ -11,10 +11,11 @@ export const WrongNetworkDropdown = () => {
   }, [disconnect]);
 
   return (
-    <div className="dropdown dropdown-end mr-2">
+    <div className="dropdown dropdown-end">
       <label tabIndex={0} className="btn btn-error btn-sm dropdown-toggle gap-1">
-        <span>Wrong network</span>
-        <ChevronDownIcon className="ml-2 h-6 w-4 sm:ml-0" />
+        <ExclamationTriangleIcon aria-hidden="true" className="size-4 sm:hidden" />
+        <span className="sr-only sm:not-sr-only">Wrong network</span>
+        <ChevronDownIcon className="hidden size-4 sm:block" />
       </label>
       <ul
         tabIndex={0}

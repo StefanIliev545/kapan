@@ -10,7 +10,7 @@ import { getEffectiveChainId } from "~~/utils/forkChain";
 export const UniswapProtocolView: FC<{ chainId?: number }> = ({ chainId: propChainId }) => {
   const { address, chainId: walletChainId } = useAccount();
   const effectiveChainId = getEffectiveChainId(propChainId ?? walletChainId ?? 1);
-  const { positions, isLoading, hasLoadedOnce } = useUniswapPositions(effectiveChainId, address);
+  const { positions, isLoading, hasLoadedOnce, unavailable } = useUniswapPositions(effectiveChainId, address);
 
   return (
     <LpProtocolView
@@ -19,6 +19,7 @@ export const UniswapProtocolView: FC<{ chainId?: number }> = ({ chainId: propCha
       protocolUrl="https://app.uniswap.org/positions"
       chainId={effectiveChainId}
       positions={positions}
+      coverageNote={unavailable ? `Uniswap ${unavailable} position data is unavailable.` : undefined}
       isLoading={isLoading}
       hasLoadedOnce={hasLoadedOnce}
     />

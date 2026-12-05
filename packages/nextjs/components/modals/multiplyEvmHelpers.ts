@@ -2,6 +2,7 @@
  * Helper functions for MultiplyEvmModal to reduce cognitive complexity.
  * These functions extract complex logic into reusable, testable units.
  */
+import { calculateNetYieldMetrics } from "~~/utils/netYield";
 import { Address, formatUnits, parseUnits } from "viem";
 import { SwapAsset } from "./SwapModalShell";
 import {
@@ -209,26 +210,24 @@ export function calculateNetApyAndYield(
   debt: SwapAsset | undefined,
   metrics: PositionMetrics,
   supplyApyMap: Record<string, number>,
-  borrowApyMap: Record<string, number>
+  borrowApyMap: Record<string, number>,
+  yieldMaturity?: Date,
 ): { netApy: number | null; netYield30d: number | null } {
   if (!collateral || !debt || metrics.totalCollateralUsd === 0) {
     return { netApy: null, netYield30d: null };
   }
 
-  const supplyApy = supplyApyMap[collateral.address.toLowerCase()] ?? 0;
-  const borrowApy = borrowApyMap[debt.address.toLowerCase()] ?? 0;
+  const supplyApy = supplyApyMap[collateral.address.toLowerCase()];
+  const borrowApy = borrowApyMap[debt.address.toLowerCase()];
+  if (!Number.isFinite(supplyApy) || (metrics.debtUsd > 0 && !Number.isFinite(borrowApy)) || metrics.totalCollateralUsd <= metrics.debtUsd) {
+    return { netApy: null, netYield30d: null };
+  }
 
-  const equity = metrics.totalCollateralUsd - metrics.debtUsd;
-  if (equity <= 0) return { netApy: null, netYield30d: null };
-
-  const earnedYield = (metrics.totalCollateralUsd * supplyApy) / 100;
-  const paidInterest = (metrics.debtUsd * borrowApy) / 100;
-  const netYieldUsd = earnedYield - paidInterest;
-
-  const netApyValue = (netYieldUsd / equity) * 100;
-  const netYield30dValue = netYieldUsd * (30 / 365);
-
-  return { netApy: netApyValue, netYield30d: netYield30dValue };
+  const yieldMetrics = calculateNetYieldMetrics(
+    [{ balance: metrics.totalCollateralUsd, currentRate: supplyApy, yieldMaturity }],
+    [{ balance: metrics.debtUsd, currentRate: borrowApy }],
+  );
+  return { netApy: yieldMetrics.netApyPercent, netYield30d: yieldMetrics.netYield30d };
 }
 
 /**
@@ -639,22 +638,9 @@ const PROTOCOL_DEFAULT_LTV: Record<string, number> = {
   aave: 8000, compound: 7500, venus: 7500, euler: 8500, default: 7500,
 };
 
-export function getProtocolDefaultLtv(protocolName: string): bigint {
-  const key = protocolName.toLowerCase();
-  for (const [protocol, ltv] of Object.entries(PROTOCOL_DEFAULT_LTV)) {
-    if (key.includes(protocol)) return BigInt(ltv);
-  }
-  return BigInt(PROTOCOL_DEFAULT_LTV.default);
-}
 
-export function calculateMaxLeverageFromLtv(ltvBps: bigint, protocolName: string): number {
-  const minReasonableLtv = 5000n;
-  const effectiveLtvBps = ltvBps >= minReasonableLtv ? ltvBps : getProtocolDefaultLtv(protocolName);
-  const effectiveLtv = Number(effectiveLtvBps) / 10000;
-  if (effectiveLtv <= 0) return 1;
-  if (effectiveLtv >= 0.99) return 100;
-  return Math.round((1 / (1 - effectiveLtv)) * 100) / 100;
-}
+
+
 
 /**
  * Adjust the theoretical max leverage downward to account for swap slippage AND any
@@ -692,7 +678,7 @@ export function adjustMaxLeverageForSlippage(
   const adjustedLeverage = (1 + targetLtv * (r - 1 + slippageDecimal)) / denom;
   // Clamp to [1, baseLeverage]: never give the user *more* leverage than the LTV cap allows,
   // and never go below 1 if the formula produces a degenerate value.
-  return Math.round(Math.max(1, Math.min(adjustedLeverage, baseLeverage)) * 100) / 100;
+  return Math.floor(Math.max(1, Math.min(adjustedLeverage, baseLeverage)) * 100) / 100;
 }
 
 export function calculateFlashLoanAmount(
@@ -857,7 +843,7 @@ export function formatApyDisplay(apy: number | null): string {
 
 export function formatYield30dDisplay(yield30d: number | null): string {
   if (yield30d === null) return "-";
-  const sign = yield30d >= 0 ? "+" : "";
+  const sign = yield30d < 0 ? "-" : yield30d > 0 ? "+" : "";
   return `${sign}$${Math.abs(yield30d).toFixed(2)}`;
 }
 
@@ -968,19 +954,7 @@ export function createDefaultChunkParams(flashLoanAmountRaw: bigint, explanation
   };
 }
 
-/**
- * Resolve effective LTV basis points from collateral config, eMode, or default.
- */
-export function resolveEffectiveLtvBps(
-  collateralConfig: { ltv?: string | number } | null | undefined,
-  isEModeActive: boolean,
-  eMode: { ltv: number } | null | undefined,
-  maxLtvBps: bigint,
-): number {
-  if (collateralConfig?.ltv) return Number(collateralConfig.ltv);
-  if (isEModeActive && eMode) return eMode.ltv;
-  return Number(maxLtvBps);
-}
+
 
 // ==================== Limit Order Validation Helper ====================
 
@@ -1103,29 +1077,7 @@ export function mapSwapRouterToFlowParam(swapRouter: string): "oneinch" | "kyber
 
 // ==================== Max Leverage Computation ====================
 
-/**
- * Compute the effective max leverage from predictive data or LTV-based fallback,
- * then adjust for slippage.
- */
-export function computeMaxLeverage(
-  predictiveMaxLeverage: number,
-  collateralConfig: unknown,
-  isEModeActive: boolean,
-  maxLtvBps: bigint,
-  protocolName: string,
-  slippage: number,
-  calculateMaxLeverageFromLtvFn: (maxLtvBps: bigint, protocolName: string) => number,
-  adjustMaxLeverageForSlippageFn: (baseLeverage: number, slippage: number, oracleRatio?: number) => number,
-  oracleRatio = 1,
-): number {
-  let baseLeverage: number;
-  if (predictiveMaxLeverage > 1 && (collateralConfig || isEModeActive)) {
-    baseLeverage = predictiveMaxLeverage;
-  } else {
-    baseLeverage = calculateMaxLeverageFromLtvFn(maxLtvBps, protocolName);
-  }
-  return adjustMaxLeverageForSlippageFn(baseLeverage, slippage, oracleRatio);
-}
+
 
 // ==================== Provider Options Resolution ====================
 
@@ -1167,6 +1119,9 @@ export function computeSubmitFlags(params: {
   debt: unknown;
   marginAmountRaw: bigint;
   leverage: number;
+  maxLeverage: number;
+  walletBalance: bigint;
+  validMarket: boolean;
   isSwapQuoteLoading: boolean;
   conditionalOrderReady: boolean;
   conditionalOrderTriggerParams: unknown;
@@ -1178,7 +1133,8 @@ export function computeSubmitFlags(params: {
       ? !!params.oneInchAdapter
       : !!params.pendleAdapter;
 
-  const baseValid = !!params.collateral && !!params.debt && params.marginAmountRaw > 0n && params.leverage > 1;
+  const baseValid = params.validMarket && !!params.collateral && !!params.debt && params.marginAmountRaw > 0n
+    && params.marginAmountRaw <= params.walletBalance && params.leverage > 1 && params.leverage <= params.maxLeverage;
 
   const canSubmitMarket = baseValid && hasQuote && hasAdapter && !params.isSwapQuoteLoading;
   const canSubmitLimit = baseValid && params.conditionalOrderReady && !!params.conditionalOrderTriggerParams;

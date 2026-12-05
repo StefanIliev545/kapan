@@ -140,10 +140,10 @@ export const use1inchQuote = ({
 
     const anyAggregatorSupported =
         is1inchSupported(chainId) || isKyberSupported(chainId) || isPendleSupported(chainId);
-    const isEnabled = isQueryEnabled(anyAggregatorSupported, enabled, hasValidAmount(debouncedAmount), src, dst, from);
+    const isEnabled = isQueryEnabled(anyAggregatorSupported, enabled, amount === debouncedAmount && hasValidAmount(amount), src, dst, from);
 
-    return useQuery<SwapQuoteResponse, Error>({
-        queryKey: queryKeys.oneInchQuote(chainId, src, dst, debouncedAmount, from, slippage, preferredRouter),
+    return useQuery<SwapQuoteResponse, Error, SwapQuoteResponse | undefined>({
+        queryKey: queryKeys.oneInchQuote(chainId, src, dst, amount, from, slippage, preferredRouter),
         queryFn: async () => {
             const effectiveChainId = getEffectiveChainId(chainId);
 
@@ -158,11 +158,11 @@ export const use1inchQuote = ({
                 const racers: Array<Promise<SwapQuoteResponse>> = [];
                 const racerNames: SwapAggregator[] = [];
                 if (is1inchSupported(chainId) && oneInchAdapter) {
-                    racers.push(fetchOneInchQuote(effectiveChainId, src, dst, debouncedAmount, oneInchAdapter, slippage));
+                    racers.push(fetchOneInchQuote(effectiveChainId, src, dst, amount, oneInchAdapter, slippage));
                     racerNames.push("1inch");
                 }
                 if (isKyberSupported(chainId) && kyberAdapter) {
-                    racers.push(fetchKyberQuote(effectiveChainId, src, dst, debouncedAmount, kyberAdapter, slippage));
+                    racers.push(fetchKyberQuote(effectiveChainId, src, dst, amount, kyberAdapter, slippage));
                     racerNames.push("kyber");
                 }
 
@@ -195,44 +195,22 @@ export const use1inchQuote = ({
                     }
                 }
                 // fall through to Pendle fallback below
-            } else {
-                // Legacy single-router path: try preferred, then the other, then Pendle.
-                let kyberFailed = false;
-
-                if (preferredRouter === "kyber" && isKyberSupported(chainId)) {
-                    try {
-                        return await fetchKyberQuote(effectiveChainId, src, dst, debouncedAmount, from, slippage);
-                    } catch (kyberError) {
-                        logger.warn("Kyber Swap failed, trying 1inch fallback:", kyberError);
-                        kyberFailed = true;
-                    }
-                }
-
-                if ((preferredRouter === "1inch" || kyberFailed || !isKyberSupported(chainId)) && is1inchSupported(chainId)) {
-                    try {
-                        return await fetchOneInchQuote(effectiveChainId, src, dst, debouncedAmount, from, slippage);
-                    } catch (e) {
-                        logger.warn("1inch Swap failed:", e);
-                    }
-                }
+            } else if (preferredRouter === "kyber" && isKyberSupported(chainId)) {
+                return fetchKyberQuote(effectiveChainId, src, dst, amount, from, slippage);
+            } else if (preferredRouter === "1inch" && is1inchSupported(chainId)) {
+                return fetchOneInchQuote(effectiveChainId, src, dst, amount, from, slippage);
             }
 
-            // Pendle last-resort fallback (PT/YT chains). Uses the Pendle adapter as receiver
-            // because Pendle's transaction calldata is decoded by PendleAdapter on-chain.
-            if (isPendleSupported(chainId)) {
-                try {
-                    const pendleReceiver = preferredRouter === "best"
-                        ? (getPendleAdapterAddress(chainId) ?? from)
-                        : from;
-                    return await fetchPendleQuote(effectiveChainId, src, dst, debouncedAmount, pendleReceiver, slippage);
-                } catch (pendleError) {
-                    logger.error("Pendle fallback also failed:", pendleError);
-                }
+            // Only best-route consumers select the adapter from the returned quote.
+            const pendleReceiver = preferredRouter === "best" && getPendleAdapterAddress(chainId);
+            if (pendleReceiver && isPendleSupported(chainId)) {
+                return fetchPendleQuote(effectiveChainId, src, dst, amount, pendleReceiver, slippage);
             }
 
             throw new Error("Failed to fetch swap quote from any aggregator");
         },
         enabled: isEnabled,
+        select: quote => isEnabled ? quote : undefined,
         ...queryOptions.quote,
     });
 };

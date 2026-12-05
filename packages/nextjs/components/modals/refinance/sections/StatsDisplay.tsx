@@ -1,92 +1,42 @@
-import React, { FC, memo, useMemo } from "react";
-import { useStatsState } from "../RefinanceContext";
+import { memo } from "react";
+import { useStatsState, type StatsState } from "../RefinanceContext";
 
-export type StatsDisplayProps = {
-  /** Calculated health factor for the refinance */
-  refiHF: number;
-  /** Color configuration for health factor display */
-  hfColor: { tone: string; badge: string };
-  /** Total collateral value in USD */
-  totalCollateralUsd: number;
-  /** Loan-to-Value ratio as string percentage */
-  ltv: string;
-  /** Debt amount in USD */
-  debtUsd: number;
-};
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-/**
- * StatsDisplay shows the refinance position statistics including
- * health factor, collateral amount, LTV, and debt amount.
- *
- * Can be used in two ways:
- * 1. With props (standalone) - pass all props directly
- * 2. With context - omit props and it will use RefinanceContext
- */
-export const StatsDisplay: FC<Partial<StatsDisplayProps>> = memo((props) => {
-  // Check if we have all required props
-  const hasAllProps = props.refiHF !== undefined &&
-    props.hfColor !== undefined &&
-    props.totalCollateralUsd !== undefined &&
-    props.ltv !== undefined &&
-    props.debtUsd !== undefined;
+export type StatsDisplayProps = { stats: StatsState };
 
-  let statsState: {
-    refiHF: number;
-    hfColor: { tone: string; badge: string };
-    totalCollateralUsd: number;
-    ltv: string;
-    debtUsd: number;
-  };
-
-  if (hasAllProps) {
-    // Use props directly
-    statsState = {
-      refiHF: props.refiHF!,
-      hfColor: props.hfColor!,
-      totalCollateralUsd: props.totalCollateralUsd!,
-      ltv: props.ltv!,
-      debtUsd: props.debtUsd!,
-    };
-  } else {
-    // Use context - this will throw if not in provider
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    statsState = useStatsState();
+export function RefinanceStats({ stats }: StatsDisplayProps) {
+  if (stats === null) {
+    return <p className="text-sm">Destination LTV and health factor are unavailable. Check the destination market’s borrowing limits before signing.</p>;
   }
 
-  const { refiHF, hfColor, totalCollateralUsd, ltv, debtUsd } = statsState;
-
-  // toLocaleString options - memoized to avoid recreating objects
-  const localeOptionsMinMax2 = useMemo(
-    () => ({ minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    [],
-  );
+  const { totalCollateralUsd, debtUsd } = stats;
+  const ratio = totalCollateralUsd !== null && totalCollateralUsd > 0 && debtUsd !== null
+    ? (debtUsd / totalCollateralUsd) * 100
+    : null;
 
   return (
-    <div className="grid grid-cols-4 gap-4 text-center">
-      <div>
-        <div className="text-base-content/70 text-xs">Health Factor</div>
-        <div className={`font-medium ${hfColor.tone}`}>
-          {refiHF >= 999 ? "\u221e" : refiHF.toFixed(2)}
+    <div className="space-y-3">
+      <dl className="grid gap-3 text-center sm:grid-cols-3">
+        <div>
+          <dt className="text-base-content/70 text-xs">Collateral to move</dt>
+          <dd className="font-medium">{totalCollateralUsd === null ? "Unavailable" : usd.format(totalCollateralUsd)}</dd>
         </div>
-      </div>
-      <div>
-        <div className="text-base-content/70 text-xs">Collateral Amount</div>
-        <div className="font-medium">
-          ${totalCollateralUsd.toLocaleString(undefined, localeOptionsMinMax2)}
+        <div>
+          <dt className="text-base-content/70 text-xs">Debt to move</dt>
+          <dd className="font-medium">{debtUsd === null ? "Unavailable" : usd.format(debtUsd)}</dd>
         </div>
-      </div>
-      <div>
-        <div className="text-base-content/70 text-xs">LTV</div>
-        <div className="font-medium">{ltv}%</div>
-      </div>
-      <div>
-        <div className="text-base-content/70 text-xs">Debt Amount</div>
-        <div className="font-medium">
-          ${debtUsd.toLocaleString(undefined, localeOptionsMinMax2)}
+        <div>
+          <dt className="text-base-content/70 text-xs">Debt / collateral being moved</dt>
+          <dd className="font-medium">{ratio === null || !Number.isFinite(ratio) ? "Unavailable" : `${ratio.toFixed(1)}%`}</dd>
         </div>
-      </div>
+      </dl>
+      <p className="text-base-content/70 text-sm">Destination health factor unavailable. These estimates cover the selected amounts.</p>
     </div>
   );
-});
+}
 
-StatsDisplay.displayName = "StatsDisplay";
+export const StatsDisplay = memo(function StatsDisplay() {
+  const stats = useStatsState();
+  return <RefinanceStats stats={stats} />;
+});

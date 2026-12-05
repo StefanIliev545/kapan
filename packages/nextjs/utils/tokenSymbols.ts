@@ -33,7 +33,10 @@ export const TOKEN_ALIASES: Record<string, string> = {
  * Returns the canonical display symbol for a token name. Unknown names pass through unchanged.
  * @example canonicalizeTokenName("WETH") // "ETH"
  */
-export const canonicalizeTokenName = (name: string): string => TOKEN_ALIASES[name.toLowerCase()] || name;
+export function canonicalizeTokenName(name: string): string {
+  const lower = name.toLowerCase();
+  return Object.hasOwn(TOKEN_ALIASES, lower) ? TOKEN_ALIASES[lower] : name;
+}
 
 /**
  * Default token filter for displaying positions when wallet is not connected.

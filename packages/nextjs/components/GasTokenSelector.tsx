@@ -1,21 +1,12 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { usePaymasterGasTokens } from "@starknet-react/core";
 import { useOutsideClick } from "~~/hooks/scaffold-eth";
 import { GasTokenComponent } from "./GasTokenComponent";
 import { useSelectedGasToken } from "~~/contexts/SelectedGasTokenContext";
-
-// Static animation variants - extracted to module level to avoid recreation
-const BUTTON_HOVER = { scale: 1.05 };
-const BUTTON_TAP = { scale: 0.95 };
-const DROPDOWN_INITIAL = { opacity: 0, y: -10, scale: 0.95 };
-const DROPDOWN_ANIMATE = { opacity: 1, y: 0, scale: 1 };
-const DROPDOWN_EXIT = { opacity: 0, y: -10, scale: 0.95 };
-const DROPDOWN_TRANSITION = { duration: 0.2 };
 
 // Static fallback image path
 const FALLBACK_ICON = '/logos/strk.svg';
@@ -59,13 +50,15 @@ interface TokenInfo {
 
 export const GasTokenSelector = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const panelId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { selectedToken } = useSelectedGasToken();
 
   // Fetch available gas tokens from paymaster
   // Note: This may fail if no paymaster is configured, which is expected
   const { data: paymasterTokens, error, isLoading } = usePaymasterGasTokens({
-    enabled: true, // Enable the query
+    enabled: isOpen,
   });
 
   // Memoized close handler for outside click
@@ -104,13 +97,18 @@ export const GasTokenSelector = () => {
   }, []);
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative" ref={dropdownRef} onKeyDown={event => {
+      if (event.key === "Escape" && isOpen) {
+        setIsOpen(false);
+        buttonRef.current?.focus();
+      }
+    }}>
       {/* Gas Token Button */}
-      <motion.button
-        className="hover:bg-base-300/50 flex items-center gap-2 rounded p-1 transition-colors duration-200"
+      <button
+        type="button" ref={buttonRef} aria-expanded={isOpen} aria-controls={panelId}
+        aria-label={`Choose gas token, currently ${selectedToken.symbol}`}
+        className="flex min-h-9 min-w-8 items-center justify-center rounded p-1 hover:bg-base-300/50 sm:gap-2"
         onClick={handleToggle}
-        whileHover={BUTTON_HOVER}
-        whileTap={BUTTON_TAP}
       >
         {/* Gas Icon */}
         <div className="text-base-content/70 size-4">
@@ -120,7 +118,7 @@ export const GasTokenSelector = () => {
         </div>
 
         {/* Selected Token Icon (no text) */}
-        <div className="relative size-4">
+        <div className="relative hidden size-4 sm:block">
           <Image
             src={selectedToken.icon}
             alt={selectedToken.name}
@@ -132,21 +130,16 @@ export const GasTokenSelector = () => {
 
         {/* Dropdown Arrow */}
         <ChevronDownIcon
-          className={`text-base-content/50 size-4 transition-transform duration-200${
+          className={`hidden size-4 text-base-content/50 transition-transform duration-200 sm:block ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
-      </motion.button>
+      </button>
 
       {/* Dropdown */}
-      <AnimatePresence>
         {isOpen && (
-          <motion.div
-            initial={DROPDOWN_INITIAL}
-            animate={DROPDOWN_ANIMATE}
-            exit={DROPDOWN_EXIT}
-            transition={DROPDOWN_TRANSITION}
-            className="bg-base-100 border-base-300/50 absolute right-0 top-full z-50 mt-2 max-h-[400px] min-w-[360px] overflow-auto rounded-lg border shadow-xl"
+          <div id={panelId}
+            className="bg-base-100 border-base-300/50 absolute right-0 top-full z-50 mt-2 max-h-[400px] w-[min(22.5rem,calc(100vw-2rem))] overflow-auto rounded-lg border shadow-xl"
           >
             <div className="p-3">
               <div className="text-base-content/70 mb-3 px-2 text-sm font-medium">
@@ -175,7 +168,7 @@ export const GasTokenSelector = () => {
                     key={`${tokenInfo.address}-${index}`}
                     address={tokenInfo.address}
                     decimals={tokenInfo.decimals}
-                    isSelected={selectedToken.address === tokenInfo.address}
+                    isSelected={normalizeAddress(selectedToken.address) === normalizeAddress(tokenInfo.address)}
                     onSelect={handleTokenSelect}
                   />
                 ))}
@@ -188,9 +181,8 @@ export const GasTokenSelector = () => {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </div>
   );
 };

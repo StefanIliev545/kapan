@@ -1139,8 +1139,13 @@ export const useTransactionBuilder = (options?: UseKapanRouterV2Options) => {
       buildMoveCollateral: ({ fromProtocol, toProtocol, collateralToken, withdraw, collateralDecimals = 18, fromContext = "0x", toContext = "0x" }) => {
         const from = normalizeProtocolName(fromProtocol);
         const to = normalizeProtocolName(toProtocol);
-        const fromCtx = from === "compound" ? getContext(from, encodeCompoundMarket(collateralToken)) : getContext(from, fromContext as `0x${string}`);
-        const toCtx = to === "compound" && compoundMarket ? getContext(to, encodeCompoundMarket(compoundMarket)) : getContext(to, toContext as `0x${string}`);
+        // A Compound collateral can belong to a Comet whose base asset differs from the collateral.
+        const fromCtx = from === "compound" && fromContext === "0x"
+          ? encodeCompoundMarket(compoundMarket ?? collateralToken)
+          : fromContext;
+        const toCtx = to === "compound" && toContext === "0x" && compoundMarket
+          ? encodeCompoundMarket(compoundMarket)
+          : toContext;
 
         let utxoIndexForGetSupply: number | undefined;
         if ("max" in withdraw && withdraw.max) {

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import { feltToString } from "~~/utils/protocols";
 import { useScaffoldReadContract } from "./scaffold-stark";
@@ -14,7 +14,7 @@ export type NostraRates = {
   supplyAPY: number;
 };
 
-const parseAssetInfos = (assets: unknown): NostraAsset[] => {
+export const parseNostraAssetInfos = (assets: unknown): NostraAsset[] => {
   if (!assets) return [];
 
   const entries = Array.isArray(assets)
@@ -65,7 +65,7 @@ const parseTokenDecimals = (decimals: unknown, addresses: string[]): Record<stri
     const value = entries[index];
     if (typeof value === "bigint" || typeof value === "number") {
       const normalized = Number(value);
-      if (Number.isFinite(normalized)) {
+      if (Number.isInteger(normalized) && normalized >= 0 && normalized <= 255) {
         acc[address] = normalized;
       }
     }
@@ -73,7 +73,7 @@ const parseTokenDecimals = (decimals: unknown, addresses: string[]): Record<stri
   }, {});
 };
 
-const parseInterestRates = (rates: unknown, addresses: string[]): Record<string, NostraRates> => {
+export const parseNostraInterestRates = (rates: unknown, addresses: string[]): Record<string, NostraRates> => {
   if (!rates || addresses.length === 0) return {};
 
   const entries = Array.isArray(rates)
@@ -132,13 +132,14 @@ export const useNostraAssets = () => {
     args: ["0x0"],
   });
 
-  const assets = useMemo(() => parseAssetInfos(assetInfoQuery.data), [assetInfoQuery.data]);
+  const assets = useMemo(() => parseNostraAssetInfos(assetInfoQuery.data), [assetInfoQuery.data]);
   const tokenAddresses = useMemo(() => assets.map(asset => asset.address), [assets]);
 
   const interestRatesQuery = useScaffoldReadContract({
     contractName: "NostraGateway",
     functionName: "get_interest_rates",
     args: [tokenAddresses],
+    enabled: tokenAddresses.length > 0,
     refetchInterval: 0,
   });
 
@@ -146,16 +147,18 @@ export const useNostraAssets = () => {
     contractName: "UiHelper",
     functionName: "get_asset_prices",
     args: [tokenAddresses],
+    enabled: tokenAddresses.length > 0,
   });
 
   const tokenDecimalsQuery = useScaffoldReadContract({
     contractName: "UiHelper",
     functionName: "get_token_decimals",
     args: [tokenAddresses],
+    enabled: tokenAddresses.length > 0,
   });
 
   const rateMap = useMemo(
-    () => parseInterestRates(interestRatesQuery.data, tokenAddresses),
+    () => parseNostraInterestRates(interestRatesQuery.data, tokenAddresses),
     [interestRatesQuery.data, tokenAddresses],
   );
 
@@ -175,8 +178,24 @@ export const useNostraAssets = () => {
     tokenPricesQuery.isLoading ||
     tokenDecimalsQuery.isLoading;
 
+  const error = assetInfoQuery.error ?? tokenDecimalsQuery.error ?? tokenPricesQuery.error ?? interestRatesQuery.error;
+  const { refetch: refetchAssets } = assetInfoQuery;
+  const { refetch: refetchDecimals } = tokenDecimalsQuery;
+  const { refetch: refetchPrices } = tokenPricesQuery;
+  const { refetch: refetchRates } = interestRatesQuery;
+  const retry = useCallback(() => {
+    void refetchAssets();
+    if (tokenAddresses.length > 0) {
+      void refetchDecimals();
+      void refetchPrices();
+      void refetchRates();
+    }
+  }, [refetchAssets, refetchDecimals, refetchPrices, refetchRates, tokenAddresses.length]);
   return {
     assets,
+    error,
+    retry,
+    assetInfoLoaded: Array.isArray(assetInfoQuery.data) && assets.length === assetInfoQuery.data.length,
     tokenAddresses,
     rateMap,
     priceMap,

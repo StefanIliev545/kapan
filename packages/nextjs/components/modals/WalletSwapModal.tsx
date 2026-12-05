@@ -5,5 +5,4 @@
  * This file maintains the old import paths while using the new implementation.
  */
 
-export { WalletSwapModalV2 as WalletSwapModal } from "./WalletSwapModalV2";
-export type { default } from "./WalletSwapModalV2";
+export { default, WalletSwapModalV2 as WalletSwapModal } from "./WalletSwapModalV2";

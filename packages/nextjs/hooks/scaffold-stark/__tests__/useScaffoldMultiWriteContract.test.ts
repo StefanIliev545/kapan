@@ -1,268 +1,38 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createContractCall, useScaffoldMultiWriteContract } from "../useScaffoldMultiWriteContract";
 
-import { vi, describe, it, expect, beforeEach, type Mock } from "vitest";
-
-import {
-  useScaffoldMultiWriteContract,
-  createContractCall,
-} from "../useScaffoldMultiWriteContract";
-
-import { useTargetNetwork } from "../useTargetNetwork";
-
-import { useNetwork, useSendTransaction } from "@starknet-react/core";
-
-import { useTransactor } from "../useTransactor";
-
-import { useDeployedContractInfo } from "~~/hooks/scaffold-stark";
-
-import { Contract } from "starknet";
-
-// Mock the external dependencies
-
-vi.mock("~~/hooks/scaffold-stark/useTargetNetwork", () => ({
-  useTargetNetwork: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  network: vi.fn(),
+  send: vi.fn(),
+  populate: vi.fn(),
 }));
+vi.mock("../useSmartTransactor", () => ({ useSmartTransactor: () => mocks.send }));
+vi.mock("../useTargetNetwork", () => ({ useTargetNetwork: () => ({ targetNetwork: { network: "mainnet", id: 1n } }) }));
+vi.mock("@starknet-react/core", () => ({ useNetwork: mocks.network, useSendTransaction: () => ({}) }));
+vi.mock("~~/utils/scaffold-stark/contract", () => ({ contracts: { mainnet: { Strk: { address: "0x1", abi: [] } } } }));
+vi.mock("starknet", () => ({ Contract: class { populate = mocks.populate; } }));
 
-vi.mock("@starknet-react/core", () => ({
-  useSendTransaction: vi.fn(),
-
-  useNetwork: vi.fn().mockReturnValue({ chain: { id: 1 } }),
-}));
-
-vi.mock("starknet", () => {
-  const actualStarknet = vi.importActual("starknet");
-
-  return {
-    ...actualStarknet,
-
-    Contract: vi.fn(),
-
-    RpcProvider: vi.fn(),
-  };
+const transfer = { contractAddress: "0x1", entrypoint: "transfer", calldata: ["123", "100", "0"] };
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.network.mockReturnValue({ chain: { id: 1n } });
+  mocks.send.mockResolvedValue("0x123");
+  mocks.populate.mockReturnValue(transfer);
 });
 
-vi.mock("../useTransactor");
-
-vi.mock("~~/hooks/scaffold-stark", () => ({
-  useDeployedContractInfo: vi.fn(),
-
-  useTransactor: vi.fn(),
-}));
-
-const mockSendTransaction = vi.fn();
-
-const mockTransactor = vi.fn((fn) => fn());
-
-const mockedUseNetwork = useNetwork as Mock;
-
-const useTargetNetworkMock = useTargetNetwork as Mock;
-const useSendTransactionMock = useSendTransaction as Mock;
-const useTransactorMock = useTransactor as Mock;
-const useDeployedContractInfoMock = useDeployedContractInfo as Mock;
-const ContractMock = Contract as unknown as Mock;
-const useNetworkMock = useNetwork as Mock;
-
-// TODO: unskip (and rewrite if required) when we determine direction of this hook
-describe.skip("useScaffoldMultiWriteContract Hook", () => {
-  const mockAbi = [
-    { type: "function", name: "mockFunction", inputs: [], outputs: [] },
-  ];
-
-  const mockAddress = "0x12345";
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-
-    useTargetNetworkMock.mockReturnValue({
-      targetNetwork: { network: "testNetwork", id: 1 },
-    });
-
-    mockedUseNetwork.mockReturnValue({ chain: { id: 1 } });
-
-    useSendTransactionMock.mockReturnValue({
-      sendAsync: mockSendTransaction,
-    });
-
-    useTransactorMock.mockReturnValue(mockTransactor);
-
-    useDeployedContractInfoMock.mockReturnValue({
-      data: {
-        address: "0x123",
-
-        abi: [{ name: "testFunction" }],
-      },
-    });
-
-    ContractMock.mockImplementation(() => ({
-      address: mockAddress,
-
-      abi: mockAbi,
-    }));
-  });
-
-  it("should correctly parse contract calls", () => {
-    // Mock contract and ABI
-
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    expect(result.current.sendAsync).toBeInstanceOf(Function);
-
-    expect(mockSendTransaction).not.toHaveBeenCalled();
-  });
-
-  it("should return error if wallet is not connected", async () => {
-    useNetworkMock.mockReturnValueOnce({ chain: null });
-
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    vi.spyOn(result.current, "sendAsync").mockRejectedValue(
-      new Error("Please connect your wallet"),
-    );
-
-    await expect(result.current.sendAsync).rejects.toThrowError(
-      "Please connect your wallet",
-    );
-  });
-
-  it("should handle wrong network", async () => {
-    useNetworkMock.mockReturnValueOnce({ chain: { id: 2 } });
-
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    vi.spyOn(result.current, "sendAsync").mockRejectedValue(
-      new Error("You are on the wrong network"),
-    );
-
-    await expect(result.current.sendAsync).rejects.toThrowError(
-      "You are on the wrong network",
-    );
-  });
-
-  it("should show error if contract ABI is missing", async () => {
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    vi.spyOn(result.current, "sendAsync").mockRejectedValue(
-      new Error("Function myFunction not found in contract ABI"),
-    );
-
-    await expect(result.current.sendAsync).rejects.toThrowError(
-      "Function myFunction not found in contract ABI",
-    );
-  });
-
-  it("should send contract write transaction", async () => {
-    useTransactorMock.mockReturnValue((fn: any) => fn());
-
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    expect(mockSendTransaction).toHaveBeenCalled();
-  });
-
-  it("should show error notification if sendAsync is not available", async () => {
-    useSendTransactionMock.mockReturnValueOnce({ sendAsync: null });
-
-    const { result } = renderHook(() =>
-      useScaffoldMultiWriteContract({
-        calls: [
-          {
-            contractName: "Strk",
-            functionName: "transfer",
-            args: ["arg1", 1],
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    vi.spyOn(result.current, "sendAsync").mockRejectedValue(
-      new Error("Contract writer error. Try again."),
-    );
-
-    await expect(result.current.sendAsync).rejects.toThrowError(
-      "Contract writer error. Try again.",
-    );
-  });
+it("submits raw and populated calls in their original order", async () => {
+  const descriptor = createContractCall("Strk", "transfer", ["0xabc", 100]);
+  const raw = { ...transfer, entrypoint: "approve" };
+  const { result } = renderHook(() => useScaffoldMultiWriteContract({ calls: [raw, descriptor] }));
+  await expect(result.current.sendAsync()).resolves.toBe("0x123");
+  expect(mocks.populate).toHaveBeenCalledWith("transfer", ["0xabc", 100]);
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith([raw, transfer]);
 });
 
-describe("createContractCall Function", () => {
-  it("should create a contract call object", () => {
-    const contractCall = createContractCall("Strk", "transfer", ["arg1", 1]);
-
-    expect(contractCall).toEqual({
-      contractName: "Strk",
-
-      functionName: "transfer",
-
-      args: ["arg1", 1],
-    });
-  });
+it.each([{ chain: null }, { chain: { id: 2n } }])("requires a wallet on the target network", async network => {
+  mocks.network.mockReturnValue(network);
+  const { result } = renderHook(() => useScaffoldMultiWriteContract({ calls: [transfer] }));
+  await expect(result.current.sendAsync()).rejects.toThrow();
+  expect(mocks.send).not.toHaveBeenCalled();
 });

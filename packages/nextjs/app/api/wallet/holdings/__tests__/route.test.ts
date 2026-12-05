@@ -7,13 +7,6 @@ const mocks = vi.hoisted(() => {
     scan: vi.fn(),
   };
 });
-vi.mock("~~/scaffold.config", () => {
-  return {
-    default: {
-      alchemyApiKey: "server-fixture-key",
-    },
-  };
-});
 vi.mock("~~/utils/wallet/holdings.server", () => {
   return {
     scanHoldings: mocks.scan,
@@ -24,9 +17,12 @@ function request(query = `chainId=42161&owner=${owner}`) {
   return new NextRequest(`http://localhost/api/wallet/holdings?${query}`);
 }
 beforeEach(() => {
+  vi.stubEnv("ALCHEMY_API_KEY", "server-fixture-key");
+  vi.stubEnv("NEXT_PUBLIC_ALCHEMY_API_KEY", "");
   mocks.scan.mockReset();
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 it.each([

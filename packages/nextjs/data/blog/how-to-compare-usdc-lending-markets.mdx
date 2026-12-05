@@ -1,0 +1,28 @@
+---
+title: "How to compare USDC lending markets on Base"
+excerpt: "Read a timestamped USDC rate, compare individual pools, and see why two screens can show different percentages for the same market."
+coverImage:
+  src: "/blog/interest-rates.webp"
+  alt: ""
+  width: 1792
+  height: 1024
+date: "December 5, 2026"
+readTime: "2 min read"
+category: "Market Analysis"
+---
+
+Suppose someone sends you a screenshot of a USDC rate on Base. Can you tell which pool it came from, whether USDC earns or costs that rate, and when it was observed? A percentage alone leaves all three questions open.
+
+# Read the public snapshot
+
+Open the comparison without connecting a wallet. Each row names the protocol and token. If you hold USDC and want to compare what deposits earn, read **Supply APR** down the table. If you intend to borrow USDC, read **Borrow APR**. A dash in that column means the reader received no positive borrow rate. [Compare USDC lending rates on Base](/rates/base/usdc)
+
+The timestamp above the table is in UTC. APR expresses the observed interest rate over a year without compounding. The snapshot excludes fees, token incentives and external staking yields. If the page says some market data is unavailable, additional markets may be missing from the comparison.
+
+# Compare individual pools
+
+In the interactive directory, expand **USDC** to see the individual markets. The highest supply and lowest borrow figures can belong to different pools. On a Morpho row, check the collateral label. Two markets can both lend USDC while accepting different collateral from borrowers. [Explore Base markets filtered to USDC](/markets?network=base&q=USDC)
+
+This screen shows **APY**, which accounts for compounding. Kapan converts the snapshot's APRs using daily compounding and displays the APYs reported by Morpho and Euler for their markets. Even at the same moment, APR and APY can differ. Later, a change in how much of a pool's supply is borrowed can change its rate again.
+
+When you share a comparison, include the pool name, the column heading and the UTC time alongside the link. Someone opening it tomorrow will know which observation you meant, even if the number has moved.

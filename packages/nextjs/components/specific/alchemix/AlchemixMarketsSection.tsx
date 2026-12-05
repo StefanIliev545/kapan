@@ -39,7 +39,7 @@ export const AlchemixMarketsSection: FC<AlchemixMarketsSectionProps> = ({ chainI
 
   // Pull the underlying Morpho V2 Vault APY for each MYT — same hook the position rows use,
   // tanstack-query dedupes the request so this is free.
-  const { data: vaultYields } = useAlchemixVaultYields(chainId);
+  const { data: vaultYields, isError } = useAlchemixVaultYields(chainId);
 
   const handleOpenSupply = useCallback(
     (market: AlchemixMarket) => {
@@ -65,6 +65,7 @@ export const AlchemixMarketsSection: FC<AlchemixMarketsSectionProps> = ({ chainI
   return (
     <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
       <div className="card-body p-3 sm:p-4">
+        {isError && <p role="status" className="text-xs text-base-content/70">Historical vault yields are unavailable.</p>}
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {markets.map(m => (
             <MarketCard

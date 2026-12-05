@@ -440,15 +440,15 @@ export const EulerBorrowModal: FC<EulerBorrowModalProps> = ({
         const tokenAddress = col.tokenAddress || colVault?.asset.address || "";
         // Filter out collaterals with unresolvable token addresses
         if (!tokenAddress) return null;
-        // Use on-chain LTV data if available, fall back to defaults
+        // The two thresholds come from the selected collateral vault.
         const ltvData = collateralLtvMap.get(col.vaultAddress.toLowerCase());
         return {
           vaultAddress: col.vaultAddress,
           tokenSymbol: col.tokenSymbol || colVault?.asset.symbol || "???",
           tokenAddress,
           tokenDecimals: colVault?.asset.decimals ?? 18,
-          ltvBps: ltvData?.borrowLtvBps ?? 7500,
-          lltvBps: ltvData?.liquidationLtvBps ?? 8500,
+          ltvBps: ltvData?.borrowLtvBps,
+          lltvBps: ltvData?.liquidationLtvBps,
         };
       })
       .filter((col): col is NonNullable<typeof col> => col !== null);
@@ -577,7 +577,7 @@ export const EulerBorrowModal: FC<EulerBorrowModalProps> = ({
                 key={col.vaultAddress}
                 name={col.tokenSymbol}
                 icon={tokenNameToLogo(col.tokenSymbol.toLowerCase())}
-                rate={col.ltvBps / 100}
+                rate={col.ltvBps === undefined ? undefined : col.ltvBps / 100}
                 rateLabel="Max LTV"
                 rateDecimals={1}
                 rateIsRaw={false}

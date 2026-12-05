@@ -4,15 +4,15 @@ import { type PropsWithChildren, Suspense, lazy } from "react";
 import { EvmWalletSessionContext } from "./EvmWalletSession";
 import { ExternalWalletProvider } from "./ExternalWalletProvider";
 
-const PrivyWalletProvider = lazy(() => import("./PrivyWalletProvider"));
-const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim();
+const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
+const PrivyWalletProvider = process.env.NEXT_PUBLIC_PRIVY_APP_ID ? lazy(() => import("./PrivyWalletProvider")) : null;
 const loadingSession = {
   kind: "external",
   ready: false,
 } as const;
 
 export function EvmWalletProvider({ children }: PropsWithChildren) {
-  if (!appId) {
+  if (!appId || !PrivyWalletProvider) {
     return <ExternalWalletProvider>{children}</ExternalWalletProvider>;
   }
 

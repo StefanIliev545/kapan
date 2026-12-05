@@ -1,116 +1,56 @@
-import { NextRequest, NextResponse } from "next/server";
-import { COW_API_URLS } from "~~/utils/constants";
+import type { NextRequest } from "next/server";
+import { type Params, failure, forward, hash, orderbook } from "../../orderbook.server";
+import { keccak256, stringToHex } from "viem";
+import { z } from "zod";
 
-/**
- * Proxy for CoW Protocol appData API
- * This bypasses browser-level interference (extensions, CORS, etc.)
- */
+const document = z.record(z.unknown());
+const envelope = z.object({ fullAppData: z.string() });
+const contentHash = (text: string) => keccak256(stringToHex(text));
 
-/**
- * GET /api/cow/[chainId]/app-data?hash=0x...
- * Fetches appData document from CoW API by hash
- */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ chainId: string }> }
-) {
-  try {
-    const { chainId: chainIdStr } = await params;
-    const chainId = parseInt(chainIdStr, 10);
-
-    const apiUrl = COW_API_URLS[chainId];
-    if (!apiUrl) {
-      return NextResponse.json(
-        { error: `Chain ${chainId} not supported` },
-        { status: 400 }
-      );
-    }
-
-    const hash = request.nextUrl.searchParams.get("hash");
-    if (!hash) {
-      return NextResponse.json(
-        { error: "Missing hash parameter" },
-        { status: 400 }
-      );
-    }
-
-    const response = await fetch(`${apiUrl}/api/v1/app_data/${hash}`, {
-      method: "GET",
-      headers: {
-        "Accept": "application/json",
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        return NextResponse.json(
-          { error: "AppData not found" },
-          { status: 404 }
-        );
-      }
-      return NextResponse.json(
-        { error: `CoW API error: ${response.status}` },
-        { status: response.status }
-      );
-    }
-
-    const responseData = await response.json();
-    return NextResponse.json(responseData, { status: 200 });
-  } catch (error) {
-    console.error("[cow/app-data] GET error:", error);
-    return NextResponse.json(
-      { error: `Fetch error: ${error}` },
-      { status: 500 }
-    );
-  }
+function readDocument(data: unknown, expected: string) {
+  const result = envelope.safeParse(data);
+  if (!result.success || contentHash(result.data.fullAppData) !== expected.toLowerCase()) return undefined;
+  const parsed = document.safeParse(JSON.parse(result.data.fullAppData));
+  return parsed.success ? { fullAppData: parsed.data } : undefined;
 }
 
-/**
- * PUT /api/cow/[chainId]/app-data
- * Registers appData with CoW API
- */
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ chainId: string }> }
-) {
+export async function GET(request: NextRequest, { params }: Params) {
+  const api = orderbook((await params).chainId);
+  const id = hash.safeParse(request.nextUrl.searchParams.get("hash"));
+  if (!api || !id.success) return failure("A supported chain and app-data hash are required");
+  return forward(`${api}/api/v1/app_data/${id.data}`, request, data => readDocument(data, id.data));
+}
+
+export async function PUT(request: NextRequest, { params }: Params) {
+  const api = orderbook((await params).chainId);
+  if (!api) return failure("Unsupported chain");
+  const parsed = envelope.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return failure("A fullAppData JSON string is required");
   try {
-    const { chainId: chainIdStr } = await params;
-    const chainId = parseInt(chainIdStr, 10);
-    
-    const apiUrl = COW_API_URLS[chainId];
-    if (!apiUrl) {
-      return NextResponse.json(
-        { error: `Chain ${chainId} not supported` },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json();
-    
-    const response = await fetch(`${apiUrl}/api/v1/app_data`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-    const responseText = await response.text();
-    
-    // Try to parse as JSON
-    let responseData;
-    try {
-      responseData = JSON.parse(responseText);
-    } catch {
-      responseData = { raw: responseText };
-    }
-
-    return NextResponse.json(responseData, { status: response.status });
-  } catch (error) {
-    console.error("[cow/app-data] Proxy error:", error);
-    return NextResponse.json(
-      { error: `Proxy error: ${error}` },
-      { status: 500 }
-    );
+    if (!document.safeParse(JSON.parse(parsed.data.fullAppData)).success) return failure("Invalid app-data document");
+  } catch {
+    return failure("Invalid app-data document");
   }
+  const expected = contentHash(parsed.data.fullAppData);
+  const response = await forward(
+    `${api}/api/v1/app_data`,
+    request,
+    data => {
+      const provided = hash.safeParse(
+        typeof data === "string" ? data : z.object({ appDataHash: hash }).safeParse(data).data?.appDataHash,
+      );
+      return provided.success && provided.data.toLowerCase() === expected ? expected : undefined;
+    },
+    parsed.data,
+  );
+  if (response.status !== 409) return response;
+  // A conflict alone does not establish that the exact document is available for settlement.
+  const check = await forward(
+    `${api}/api/v1/app_data/${expected}`,
+    request,
+    data => readDocument(data, expected),
+    undefined,
+    "GET",
+  );
+  return check.ok ? Response.json(expected) : failure("Could not verify the conflicting app-data registration", 502);
 }

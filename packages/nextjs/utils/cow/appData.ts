@@ -595,15 +595,6 @@ export function buildKapanAppData(
     const flashLoanAmount = options.flashLoan.amount;
     const flashLoanToken = options.flashLoan.token;
     
-    console.log("[buildKapanAppData] Flash loan metadata:", {
-      liquidityProvider: options.flashLoan.lender,
-      protocolAdapter: protocolAdapter,
-      receiver: protocolAdapter, // ProtocolAdapter or OrderManager .. both seem to work
-      token: flashLoanToken,
-      amount: flashLoanAmount.toString(),
-      usingKapanAdapter: !!kapanAdapter,
-    });
-    
     // Flash loan metadata for CoW API:
     // - protocolAdapter: The borrower contract that handles flash loan mechanics (KapanCowAdapter)
     // - receiver: OrderManager (balance override here, fundOrder pre-hook transfers tokens)
@@ -667,30 +658,16 @@ export async function registerAppData(
     return { success: false, error: `Chain ${chainId} not supported by CoW Protocol` };
   }
 
-  console.log("[registerAppData] Chain ID:", chainId);
-
   // Use deterministic stringify for consistent serialization
   const fullAppDataJson = stringify(appDataDoc);
-  console.log("[registerAppData] Registering appData:");
-  console.log("[registerAppData] Full JSON:", fullAppDataJson);
-  if (appDataDoc.metadata.flashloan) {
-    console.log("[registerAppData] Flash loan config:", JSON.stringify(appDataDoc.metadata.flashloan, null, 2));
-  }
-  if (appDataDoc.metadata.hooks) {
-    console.log("[registerAppData] Pre-hooks:", appDataDoc.metadata.hooks.pre?.length || 0);
-    console.log("[registerAppData] Post-hooks:", appDataDoc.metadata.hooks.post?.length || 0);
-  }
-
   // Build request body - fullAppData should be a JSON string
   const requestBody = JSON.stringify({
     fullAppData: fullAppDataJson,
   });
-  console.log("[registerAppData] Request body:", requestBody);
 
   // Use our Next.js API proxy to bypass browser-level interference
   // (ad blockers, VPNs, corporate proxies can block direct CoW API calls)
   const proxyUrl = `/api/cow/${chainId}/app-data`;
-  console.log("[registerAppData] Using proxy:", proxyUrl);
 
   try {
     return await withRetry(
@@ -712,7 +689,6 @@ export async function registerAppData(
           // The API returns the computed appDataHash
           const result = await response.json();
           const computedHash = result.appDataHash || result;
-          console.log("[registerAppData] Success! Computed hash:", computedHash);
           return { success: true, computedHash: typeof computedHash === 'string' ? computedHash : undefined };
         }
 
@@ -722,9 +698,6 @@ export async function registerAppData(
         }
 
         const errorText = await response.text();
-        console.error("[registerAppData] API error response:", errorText);
-        console.error("[registerAppData] Request body was:", fullAppDataJson);
-        console.error("[registerAppData] Full appData document:", JSON.stringify(appDataDoc, null, 2));
 
         // Try to parse error for more details
         let parsedError = errorText;
@@ -761,13 +734,12 @@ export async function registerAppData(
           }
           return false;
         },
-        onRetry: (attempt, error, delay) => {
-          console.warn(`[registerAppData] Retry ${attempt}, waiting ${delay}ms`, error);
+        onRetry: (attempt, _error, delay) => {
+          console.warn(`[registerAppData] Retry ${attempt}, waiting ${delay}ms`);
         },
       }
     );
   } catch (error) {
-    console.error("[registerAppData] All retries failed:", error);
     return { success: false, error: `Network error: ${error}` };
   }
 }
@@ -804,18 +776,6 @@ export async function buildAndRegisterAppData(
   
   // Use the hash computed by the API if available, otherwise fall back to local computation
   const appDataHash = result.computedHash || computeAppDataHash(appDataDoc);
-
-  if (result.success) {
-    console.log("[buildAndRegisterAppData] ✅ AppData REGISTERED successfully!");
-    console.log("[buildAndRegisterAppData] Hash:", appDataHash);
-    if (result.computedHash) {
-      console.log("[buildAndRegisterAppData] (API-computed hash)");
-    }
-  } else {
-    console.error("[buildAndRegisterAppData] ❌ AppData registration FAILED!");
-    console.error("[buildAndRegisterAppData] Error:", result.error);
-    console.error("[buildAndRegisterAppData] Local hash:", appDataHash);
-  }
 
   return {
     appDataDoc,

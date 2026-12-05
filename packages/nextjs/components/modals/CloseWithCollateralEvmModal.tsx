@@ -5,5 +5,4 @@
  * This file maintains the old import paths while using the new implementation.
  */
 
-export { ClosePositionModalV2 as CloseWithCollateralEvmModal } from "./ClosePositionModalV2";
-export type { default } from "./ClosePositionModalV2";
+export { default, ClosePositionModalV2 as CloseWithCollateralEvmModal } from "./ClosePositionModalV2";

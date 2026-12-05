@@ -1,7 +1,8 @@
 import { Account, Address, Chain, Client, Transport, getContract } from "viem";
 import { usePublicClient } from "wagmi";
 import type { GetWalletClientReturnType } from "wagmi/actions";
-import { useDeployedContractInfo, useSelectedNetwork } from "~~/hooks/scaffold-eth";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useSelectedNetwork } from "./useSelectedNetwork";
 import { AllowedChainIds } from "~~/utils/scaffold-eth";
 import { Contract, ContractName } from "~~/utils/scaffold-eth/contract";
 

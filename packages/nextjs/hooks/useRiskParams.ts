@@ -38,6 +38,10 @@ export function useRiskParams(options: {
               args: [marketOrToken, user],
               chainId,
             },
+            {
+              address: gateway, abi: gatewayAbi, functionName: "getLtv",
+              args: [marketOrToken, user], chainId,
+            },
           ]
         : [],
   });
@@ -45,5 +49,7 @@ export function useRiskParams(options: {
   const ltvBps = (data?.[0]?.result as bigint | undefined) ?? 0n;
   const lltvBps = (data?.[1]?.result as bigint | undefined) ?? 0n;
 
-  return { ltvBps, lltvBps, isLoading, error };
+  const maxBorrowLtvBps = (data?.[2]?.result as bigint | undefined) ?? 0n;
+  const hasRiskData = data?.[0]?.status === "success" && data?.[1]?.status === "success";
+  return { ltvBps, lltvBps, maxBorrowLtvBps, hasRiskData, isLoading, error };
 }

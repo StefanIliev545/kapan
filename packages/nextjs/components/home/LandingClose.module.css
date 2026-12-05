@@ -1,0 +1,157 @@
+.chapter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(4.5rem, 9vw, 8rem) max(1.25rem, env(safe-area-inset-left));
+  background: #0a0a0a;
+  color: #e5e5e5;
+  text-align: center;
+}
+
+.tag {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin: 0 0 1.1rem;
+  color: #acacb0;
+  font: 500 .65rem/1.5 var(--font-geist-mono), ui-monospace, monospace;
+  letter-spacing: .36em;
+  text-transform: uppercase;
+}
+
+.tag span { color: #74a8ff; }
+
+.title {
+  margin: 0;
+  font-size: clamp(2.75rem, 6vw, 5rem);
+  font-weight: 900;
+  letter-spacing: -.052em;
+  line-height: .96;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.intro {
+  max-width: 39rem;
+  margin: 1.1rem 0 0;
+  color: #b7b7bb;
+  font-size: clamp(1rem, 1.5vw, 1.18rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+  width: min(100%, 48rem);
+  margin-top: 2rem;
+  text-align: left;
+}
+
+.card {
+  padding: 1.25rem;
+  border: 1px solid #2c2c2e;
+  border-radius: .9rem;
+  background: linear-gradient(145deg, #191919, #101010 85%);
+}
+
+.icon {
+  box-sizing: content-box;
+  width: 1.12rem;
+  height: 1.12rem;
+  margin-bottom: .85rem;
+  padding: .55rem;
+  border: 1px solid #38383c;
+  border-radius: .65rem;
+  color: #d3d3d6;
+}
+
+.card h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.card p { margin: .35rem 0 0; color: #b5b5ba; font-size: .9rem; line-height: 1.55; }
+
+.resources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1.4rem;
+  margin: .7rem 0 1.25rem;
+}
+
+.resources a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: #c6c6ca;
+  font-size: .85rem;
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+.resources a:hover { color: white; }
+.chapter a:focus-visible { outline: 2px solid #93b9ff; outline-offset: 4px; }
+
+.support {
+  width: min(100%, 48rem);
+  padding-top: 1.25rem;
+  border-top: 1px solid #2a2a2a;
+}
+
+.logoRow + .logoRow { margin-top: 1rem; }
+.logoRow h3 { margin: 0 0 .45rem; color: #a8a8ad; font-size: .68rem; font-weight: 600; letter-spacing: .13em; text-transform: uppercase; }
+.logoRow ul { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1rem; margin: 0; padding: 0; list-style: none; }
+.logoRow li { display: flex; align-items: center; gap: .35rem; color: #c7c7cb; font-size: .84rem; }
+.logoRow img { width: 1.1rem; height: 1.1rem; object-fit: contain; }
+
+.start {
+  min-height: min(85svh, 52rem);
+  justify-content: center;
+  border-top: 1px solid #202022;
+}
+
+.lockup { display: grid; justify-items: center; gap: .55rem; margin: clamp(2rem, 5vw, 3rem) 0 1.75rem; }
+.lockup img { width: clamp(4rem, 8vw, 5rem); height: auto; }
+.lockup span { padding-left: .3em; color: #f2f2f2; font-size: clamp(2rem, 5vw, 3rem); font-weight: 900; line-height: 1; letter-spacing: .3em; text-transform: uppercase; }
+
+.cta {
+  display: inline-flex;
+  min-height: 3.4rem;
+  align-items: center;
+  justify-content: center;
+  gap: .9rem;
+  padding: 0 2rem;
+  border-radius: 999px;
+  background: #fff;
+  color: #0a0a0a;
+  font-size: .72rem;
+  font-weight: 750;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+.cta svg { width: 1rem; height: 1rem; }
+.cta:hover { background: #e9effb; }
+.community { display: flex; flex-wrap: wrap; justify-content: center; gap: .1rem 1.15rem; margin-top: .8rem; }
+.community a { display: inline-flex; min-height: 2.75rem; align-items: center; color: #aaaab0; font-size: .79rem; }
+.community a:hover { color: white; text-decoration: underline; }
+
+@keyframes sealLightUp {
+  from { opacity: .8; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .lockup {
+      animation: sealLightUp linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+
+@media (max-width: 38rem) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 1rem; }
+  .icon { margin-bottom: .5rem; }
+}

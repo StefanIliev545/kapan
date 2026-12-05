@@ -1,6 +1,7 @@
 import { FC, ReactNode, useCallback, useMemo } from "react";
+import { isHex } from "viem";
 import { PlusIcon, MinusIcon, ArrowPathIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
-import { ProtocolPosition } from "./ProtocolView";
+import type { ProtocolPosition } from "./protocol-view/protocolView.types";
 import { DepositModal } from "./modals/DepositModal";
 import { WithdrawModal } from "./modals/WithdrawModal";
 import { MoveSupplyModal } from "./modals/MoveSupplyModal";
@@ -22,6 +23,9 @@ type ExtraStat = {
 const EMPTY_EXTRA_STATS: ExtraStat[] = [];
 
 export type SupplyPositionProps = ProtocolPosition & {
+  /** Render these same wallet actions in a shared market control while keeping the position modals mounted. */
+  yieldMaturity?: Date;
+  renderPosition?: (actions: SegmentedAction[]) => React.ReactNode;
   protocolName: string;
   afterInfoContent?: ReactNode;
   renderName?: (name: string) => ReactNode;
@@ -33,6 +37,7 @@ export type SupplyPositionProps = ProtocolPosition & {
   /** ADL protection status - lights up left border when active */
   adlActive?: boolean;
   hideBalanceColumn?: boolean;
+  hideRateColumns?: boolean;
   subtitle?: ReactNode;
   infoButton?: ReactNode;
   availableActions?: {
@@ -61,6 +66,9 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   name,
   tokenBalance,
   currentRate,
+  rateUnavailable = false,
+  yieldMaturity,
+  rateLabel,
   protocolName,
   tokenAddress,
   tokenPrice,
@@ -77,8 +85,10 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   actionsDisabledReason,
   containerClassName,
   hideBalanceColumn = false,
+  hideRateColumns = false,
   subtitle,
   infoButton,
+  renderPosition,
   availableActions,
   onDeposit,
   onWithdraw,
@@ -161,7 +171,9 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
 
   const showDepositButton = actionConfig.deposit;
   const showWithdrawButton = actionConfig.withdraw;
-  const showMoveButton = actionConfig.move && !disableMove;
+  const moveContext = isHex(protocolContext) ? protocolContext : undefined;
+  const canOpenGenericMove = networkType === "evm" && (protocolContext == null || moveContext !== undefined);
+  const showMoveButton = actionConfig.move && !disableMove && (Boolean(onMove) || canOpenGenericMove);
   const showSwapButton = Boolean(onSwap) && actionConfig.swap;
 
   const handleDepositClick = onDeposit ?? depositModal.open;
@@ -296,49 +308,54 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
 
   return (
     <>
-      <BasePosition
-        // Token info
-        icon={icon}
-        name={name}
-        tokenAddress={tokenAddress}
-        tokenPrice={effectiveTokenPrice}
-        tokenDecimals={tokenDecimals}
-        tokenBalance={normalizedBalance}
-        // Protocol info
-        protocolName={protocolName}
-        networkType={networkType}
-        currentRate={currentRate}
-        // Position type
-        positionType="supply"
-        rateLabel="APY"
-        // UI customization
-        containerClassName={containerClassName}
-        hideBalanceColumn={hideBalanceColumn}
-        subtitle={subtitle}
-        infoButton={infoButton}
-        afterInfoContent={afterInfoContent}
-        renderName={renderName}
-        showInfoDropdown={showInfoDropdown}
-        showExpandIndicator={showExpandIndicator}
-        defaultExpanded={defaultExpanded}
-        suppressDisabledMessage={suppressDisabledMessage}
-        // Actions
-        actionsDisabled={actionsDisabled}
-        actionsDisabledReason={actionsDisabledReason}
-        extraActions={extraActions}
-        // Controlled expansion
-        controlledExpanded={controlledExpanded}
-        onToggleExpanded={onToggleExpanded}
-        // Action bar
-        actions={actions}
-        // Extra stats
-        extraStats={extraStats}
-        // Balance display
-        balanceClassName="text-success"
-        isNegativeBalance={false}
-        // ADL status
-        adlActive={adlActive}
-      />
+      {renderPosition ? renderPosition(actions) : (
+        <BasePosition
+          // Token info
+          icon={icon}
+          name={name}
+          tokenAddress={tokenAddress}
+          tokenPrice={effectiveTokenPrice}
+          tokenDecimals={tokenDecimals}
+          tokenBalance={normalizedBalance}
+          // Protocol info
+          protocolName={protocolName}
+          networkType={networkType}
+          currentRate={currentRate}
+          rateUnavailable={rateUnavailable}
+          yieldMaturity={yieldMaturity}
+          // Position type
+          positionType="supply"
+          rateLabel={rateLabel ?? "APY"}
+          // UI customization
+          containerClassName={containerClassName}
+          hideBalanceColumn={hideBalanceColumn}
+          hideRateColumns={hideRateColumns}
+          subtitle={subtitle}
+          infoButton={infoButton}
+          afterInfoContent={afterInfoContent}
+          renderName={renderName}
+          showInfoDropdown={showInfoDropdown}
+          showExpandIndicator={showExpandIndicator}
+          defaultExpanded={defaultExpanded}
+          suppressDisabledMessage={suppressDisabledMessage}
+          // Actions
+          actionsDisabled={actionsDisabled}
+          actionsDisabledReason={actionsDisabledReason}
+          extraActions={extraActions}
+          // Controlled expansion
+          controlledExpanded={controlledExpanded}
+          onToggleExpanded={onToggleExpanded}
+          // Action bar
+          actions={actions}
+          // Extra stats
+          extraStats={extraStats}
+          // Balance display
+          balanceClassName="text-success"
+          isNegativeBalance={false}
+          // ADL status
+          adlActive={adlActive}
+        />
+      )}
 
       {quickDepositButton}
 
@@ -387,12 +404,14 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
         </>
       )}
 
-      {!disableMove && (
+      {showMoveButton && canOpenGenericMove && moveModal.isOpen && (
         <MoveSupplyModal
+          key={`${chainId}:${protocolName}:${tokenAddress}:${moveContext ?? ""}`}
           isOpen={moveModal.isOpen}
           onClose={moveModal.close}
           token={moveSupplyToken}
           fromProtocol={protocolName}
+          fromContext={moveContext}
           chainId={chainId}
         />
       )}

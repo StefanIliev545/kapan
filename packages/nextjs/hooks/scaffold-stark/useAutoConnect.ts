@@ -1,62 +1,44 @@
-import { useReadLocalStorage } from "usehooks-ts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useConnect } from "@starknet-react/core";
 import scaffoldConfig from "~~/scaffold.config";
 import { LAST_CONNECTED_TIME_LOCALSTORAGE_KEY } from "~~/utils/starkConstants";
 
-/**
- * Automatically connect to a wallet/connector based on config and prior wallet
- */
+function readConnectorId(raw: string): string | undefined {
+  try {
+    const stored = JSON.parse(raw);
+    return typeof stored === "string" ? stored : stored?.id;
+  } catch {
+    return raw;
+  }
+}
+
+/** Restore a recent Starknet connection once its connector becomes available. */
 export const useAutoConnect = (): void => {
-  /**
-   * The `useReadLocalStorage` hook from `usehooks-ts` attempts `JSON.parse` on the stored
-   * value which throws when the value is a plain string like `braavos`.
-   * To avoid crashing the entire React tree we read the value manually and parse it in a
-   * try/catch, falling back to the raw string when it is not valid JSON.
-   */
-  const [savedConnector, setSavedConnector] = useState<{ id: string; ix?: number } | string | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const raw = window.localStorage.getItem("lastUsedConnector");
-    if (!raw) return;
-
-    try {
-      setSavedConnector(JSON.parse(raw));
-    } catch {
-      // Value is not JSON encoded, use it as-is.
-      setSavedConnector(raw);
-    }
-  }, []);
-
-  const lastConnectionTime = useReadLocalStorage<number>(
-    LAST_CONNECTED_TIME_LOCALSTORAGE_KEY,
-  );
-
   const { connect, connectors } = useConnect();
+  const attempted = useRef(false);
 
   useEffect(() => {
-    if (scaffoldConfig.walletAutoConnect) {
-      const currentTime = Date.now();
-      const ttlExpired =
-        currentTime - (lastConnectionTime || 0) > scaffoldConfig.autoConnectTTL;
-      if (!ttlExpired) {
-        const connectorId = typeof savedConnector === 'string' ? savedConnector : savedConnector?.id;
-        const connector = connectors.find(
-          (conn) => conn.id === connectorId,
-        );
+    if (!scaffoldConfig.walletAutoConnect || attempted.current) return;
 
-        if (connector) {
-          connect({ connector });
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem(
-              LAST_CONNECTED_TIME_LOCALSTORAGE_KEY,
-              currentTime.toString(),
-            );
-          }
-        }
+    let connectorId: string | undefined;
+    try {
+      const saved = window.localStorage.getItem("lastUsedConnector");
+      const time = Number(window.localStorage.getItem(LAST_CONNECTED_TIME_LOCALSTORAGE_KEY));
+      if (!saved || !Number.isFinite(time) || time <= 0 || Date.now() - time > scaffoldConfig.autoConnectTTL) return;
+      connectorId = readConnectorId(saved);
+    } catch {
+      return;
+    }
+
+    const connector = connectors.find(candidate => candidate.id === connectorId);
+    if (connector) {
+      attempted.current = true;
+      connect({ connector });
+      try {
+        window.localStorage.setItem(LAST_CONNECTED_TIME_LOCALSTORAGE_KEY, Date.now().toString());
+      } catch {
+        // Reconnecting also works when the browser permits storage reads only.
       }
     }
-  }, [connect, connectors, lastConnectionTime, savedConnector]);
+  }, [connect, connectors]);
 };

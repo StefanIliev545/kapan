@@ -124,11 +124,13 @@ export const Compact: Story = {
 };
 
 // Loading state
+const emptyProtocols: ProtocolOption[] = [];
+
 export const Loading: Story = {
   render: () => (
     <div className="w-80">
       <ProtocolSelector
-        protocols={[]}
+        protocols={emptyProtocols}
         selectedProtocol=""
         onSelect={noop}
         label="Select Protocol"

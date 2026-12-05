@@ -1,22 +1,10 @@
-import { MetadataRoute } from "next";
-
-const baseUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : `http://localhost:${process.env.PORT || 3000}`;
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "~~/utils/scaffold-eth/getMetadata";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: [
-      {
-        userAgent: "*",
-        allow: "/",
-        // Keep crawlers on the public content surface. `/app` and `/orders` are wallet-gated
-        // client routes that render an empty shell (no SEO value, soft-404 risk); `/api` and
-        // `/_next/data` are internal.
-        disallow: ["/api/", "/app", "/orders", "/_next/data/"],
-      },
-    ],
-    sitemap: `${baseUrl}/sitemap.xml`,
-    host: baseUrl,
+    // Let crawlers see the noindex directive on wallet and order pages.
+    rules: { userAgent: "*", allow: "/", disallow: "/api/" },
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

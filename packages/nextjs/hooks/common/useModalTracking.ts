@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { track } from "@vercel/analytics";
+import { type AnalyticsEvent, track } from "~~/utils/analytics";
 
 /**
  * Hook to track modal open events via analytics.
@@ -20,7 +20,7 @@ import { track } from "@vercel/analytics";
  */
 export function useModalTracking(
   isOpen: boolean,
-  eventName: string,
+  eventName: AnalyticsEvent,
   eventProps: Record<string, string | number | boolean | null>,
   onOpen?: () => void
 ): void {

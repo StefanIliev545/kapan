@@ -1,6 +1,9 @@
 import { useMemo } from "react";
+import { zeroAddress } from "viem";
 import { useAccount } from "wagmi";
 import { useScaffoldReadContract } from "~~/hooks/scaffold-eth/useScaffoldReadContract";
+import { isolatedMarketRisk } from "~~/utils/position";
+import { getMorphoGatewayHealthFactor, getMorphoMarketRisk } from "~~/utils/morpho/positionRisk";
 import type { AllowedChainIds } from "~~/utils/scaffold-eth";
 import type { MorphoMarket, MorphoPositionRow } from "./useMorphoLendingPositions";
 import { createMorphoContext } from "./useMorphoLendingPositions";
@@ -40,6 +43,7 @@ export function useMorphoPositionsRefresh(
   refetch: () => void;
   isLoading: boolean;
   isFetching: boolean;
+  hasSnapshot: boolean;
 } {
   const { address: userAddress } = useAccount();
 
@@ -49,8 +53,8 @@ export function useMorphoPositionsRefresh(
     
     return markets.map((market) => ({
       loanToken: market.loanAsset.address as `0x${string}`,
-      collateralToken: (market.collateralAsset?.address || "0x") as `0x${string}`,
-      oracle: (market.oracle?.address || "0x") as `0x${string}`,
+      collateralToken: (market.collateralAsset?.address || zeroAddress) as `0x${string}`,
+      oracle: (market.oracle?.address || zeroAddress) as `0x${string}`,
       irm: market.irmAddress as `0x${string}`,
       lltv: BigInt(market.lltv),
     }));
@@ -85,7 +89,7 @@ export function useMorphoPositionsRefresh(
         }
 
         const context = createMorphoContext(market);
-        const collateralDecimals = market.collateralAsset?.decimals || 18;
+        const collateralDecimals = market.collateralAsset?.decimals ?? 18;
         const loanDecimals = market.loanAsset.decimals;
 
         const collateralBalance = pos.collateralBalance;
@@ -101,16 +105,13 @@ export function useMorphoPositionsRefresh(
         const collateralBalanceUsd = collateralBalanceNum * collateralPriceUsd;
         const borrowBalanceUsd = borrowBalanceNum * loanPriceUsd;
 
-        // LTV calculation
-        const lltv = Number(market.lltv) / 1e18;
-        const currentLtv: number | null = (collateralBalanceUsd > 0 && borrowBalanceUsd > 0)
-          ? (borrowBalanceUsd / collateralBalanceUsd) * 100
-          : null;
-
-        // Health factor from contract (in 18 decimals, 1e18 = 1.0)
-        const healthFactor = pos.healthFactor === BigInt("0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
-          ? null
-          : Number(pos.healthFactor) / 1e18;
+        const marketRisk = getMorphoMarketRisk({
+          collateralBalance, collateralDecimals, borrowBalance, borrowDecimals: loanDecimals,
+          lltv: context.lltv,
+          collateralValueInLoanUnits: pos.collateralValueUsd,
+          healthFactor: getMorphoGatewayHealthFactor(pos),
+        });
+        const { ltv: currentLtv, healthFactor } = isolatedMarketRisk(marketRisk);
 
         return {
           key: market.uniqueKey,
@@ -121,12 +122,15 @@ export function useMorphoPositionsRefresh(
           collateralBalance,
           collateralBalanceUsd,
           collateralDecimals,
+          supplyBalance: pos.supplyBalance,
+          supplyBalanceUsd: (Number(pos.supplyBalance) / 10 ** loanDecimals) * loanPriceUsd,
           borrowBalance,
           borrowBalanceUsd,
           borrowDecimals: loanDecimals,
           supplyApy: market.state.supplyApy * 100, // Keep from market data
           borrowApy: market.state.borrowApy * 100, // Keep from market data
-          lltv: lltv * 100,
+          marketRisk,
+          lltv: marketRisk.liquidationLtv * 100,
           currentLtv,
           healthFactor,
           isHealthy: pos.isHealthy,
@@ -139,6 +143,7 @@ export function useMorphoPositionsRefresh(
 
   return {
     rows,
+    hasSnapshot: positions !== undefined && positions.length === markets.length,
     refetch,
     isLoading,
     isFetching,

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { formatUnits } from "viem";
 
 /* ------------------------------ Types ------------------------------ */
@@ -52,19 +52,23 @@ export function usePreselectedCollateralsEffect({
   setTempAmount,
   setTempIsMax,
 }: UsePreselectedCollateralsEffectOptions): void {
+  const initializedToken = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen || !preSelectedCollaterals || preSelectedCollaterals.length === 0 || collaterals.length === 0) {
+    if (!isOpen) {
+      initializedToken.current = null;
       return;
     }
+    if (!preSelectedCollaterals?.length || !collaterals.length) return;
 
     const firstPreselected = preSelectedCollaterals[0];
     const firstPreselectedKey = addrKey(firstPreselected.token);
     const meta = collaterals.find(col => addrKey(col.address) === firstPreselectedKey);
 
-    if (!meta || expandedCollateral) {
+    if (!meta || expandedCollateral || initializedToken.current === firstPreselectedKey) {
       return;
     }
 
+    initializedToken.current = firstPreselectedKey;
     setExpandedCollateral(firstPreselectedKey);
 
     if (firstPreselected.amount) {

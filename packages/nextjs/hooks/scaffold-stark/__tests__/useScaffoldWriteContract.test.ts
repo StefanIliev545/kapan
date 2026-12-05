@@ -1,147 +1,65 @@
-import { renderHook, act } from "@testing-library/react";
-import { useScaffoldWriteContract } from "~~/hooks/scaffold-stark/useScaffoldWriteContract";
-import {
-  useDeployedContractInfo,
-  useTransactor,
-} from "~~/hooks/scaffold-stark";
-import { useTargetNetwork } from "~~/hooks/scaffold-stark/useTargetNetwork";
-import { useSendTransaction } from "@starknet-react/core";
-import { vi, describe, beforeEach, afterAll, it, expect } from "vitest";
-import { Mock } from "vitest";
+import { useScaffoldWriteContract } from "../useScaffoldWriteContract";
+import { renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock dependencies
-vi.mock("~~/hooks/scaffold-stark", () => ({
-  useDeployedContractInfo: vi.fn(),
-  useTransactor: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ deployment: vi.fn(), chain: vi.fn(), transactor: vi.fn() }));
+vi.mock("../useDeployedContractInfo", () => ({ useDeployedContractInfo: mocks.deployment }));
+vi.mock("../useTargetNetwork", () => ({ useTargetNetwork: () => ({ targetNetwork: { id: 1n } }) }));
+vi.mock("@starknet-react/core", () => ({ useNetwork: mocks.chain }));
+vi.mock("../useSmartTransactor", () => ({ useSmartTransactor: () => mocks.transactor }));
 
-vi.mock("~~/hooks/scaffold-stark/useTargetNetwork", () => ({
-  useTargetNetwork: vi.fn(),
-}));
+const config = { contractName: "Eth", functionName: "transfer", args: ["0x1234", 1000] } as const;
+const abi = [
+  {
+    type: "function",
+    name: "transfer",
+    inputs: [
+      { name: "to", type: "core::felt252" },
+      { name: "amount", type: "core::integer::u128" },
+    ],
+    outputs: [],
+    state_mutability: "external",
+  },
+];
 
-vi.mock("@starknet-react/core", () => ({
-  useSendTransaction: vi.fn(),
-  useNetwork: vi.fn().mockReturnValue({ chain: { id: 1 } }),
-}));
-
-// TODO: unskip (and rewrite if required) when we determine direction of this hook
-describe.skip("useScaffoldWriteContract", () => {
-  const contractName = "Eth";
-  const functionName = "transfer";
-  const args: readonly [string, number] = ["0x1234", 1000];
-
-  const mockUseDeployedContractInfo =
-    useDeployedContractInfo as unknown as Mock;
-  const mochUseSendTransaction = useSendTransaction as unknown as Mock;
-  const mockUseTransactor = useTransactor as unknown as Mock;
-  const mockUseTargetNetwork = useTargetNetwork as unknown as Mock;
-
+describe("useScaffoldWriteContract", () => {
   beforeEach(() => {
-    // Reset all mocks before each test
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    mocks.chain.mockReturnValue({ chain: { id: 1n } });
+    mocks.deployment.mockReturnValue({ data: { address: "0xabc", abi } });
+    mocks.transactor.mockResolvedValue("0xtransaction");
   });
-
-  afterAll(() => {
+  afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("should handle case where contract is not deployed", async () => {
-    mockUseDeployedContractInfo.mockReturnValue({ data: undefined });
-    const mockSendTransaction = { sendAsync: vi.fn() };
-    mochUseSendTransaction.mockReturnValue(mockSendTransaction);
-    mockUseTransactor.mockReturnValue(vi.fn());
-    mockUseTargetNetwork.mockReturnValue({
-      targetNetwork: { id: 1 },
-    });
-
-    const { result } = renderHook(() =>
-      useScaffoldWriteContract({
-        contractName,
-        functionName,
-        args,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    expect(mockSendTransaction.sendAsync).not.toHaveBeenCalled();
-  });
-
-  it("should handle case where user is on the wrong network", async () => {
-    mockUseDeployedContractInfo.mockReturnValue({
-      data: {
-        address: "0x123",
-        abi: [{ name: "testFunction" }],
-      },
-    });
-    const mockSendTransaction = { sendAsync: vi.fn() };
-    mochUseSendTransaction.mockReturnValue(mockSendTransaction);
-    mockUseTransactor.mockReturnValue(vi.fn());
-    mockUseTargetNetwork.mockReturnValue({
-      targetNetwork: { id: 2 }, // Different network ID
-    });
-
-    const { result } = renderHook(() =>
-      useScaffoldWriteContract({
-        contractName,
-        functionName,
-        args,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    expect(mockSendTransaction.sendAsync).not.toHaveBeenCalled();
-  });
-
-  it("should send transaction when contract is deployed and user is on correct network", async () => {
-    mockUseDeployedContractInfo.mockReturnValue({
-      data: {
-        address: "0x123",
-        abi: [{ name: "testFunction" }],
-      },
-    });
-    const mockSendTransaction = { sendAsync: vi.fn() };
-    mochUseSendTransaction.mockReturnValue(mockSendTransaction);
-    mockUseTransactor.mockReturnValue(vi.fn((fn) => fn()));
-    mockUseTargetNetwork.mockReturnValue({
-      targetNetwork: { id: 1 },
-    });
-
-    const { result } = renderHook(() =>
-      useScaffoldWriteContract({
-        contractName,
-        functionName,
-        args,
-      }),
-    );
-
-    await act(async () => {
-      await result.current.sendAsync();
-    });
-
-    expect(mockSendTransaction.sendAsync).toHaveBeenCalledWith([
-      {
-        contractAddress: "0x123",
-        entrypoint: functionName,
-        calldata: expect.any(Array),
-      },
+  it("populates a call using the deployed ABI and returns the smart transactor's result", async () => {
+    const { result } = renderHook(() => useScaffoldWriteContract(config));
+    await expect(result.current.sendAsync()).resolves.toBe("0xtransaction");
+    expect(mocks.deployment).toHaveBeenCalledWith("Eth");
+    expect(mocks.transactor).toHaveBeenCalledWith([
+      { contractAddress: "0xabc", entrypoint: "transfer", calldata: ["4660", "1000"] },
     ]);
   });
 
-  it("should call useDeployedContractInfo with the correct contract name", () => {
-    renderHook(() =>
-      useScaffoldWriteContract({
-        contractName,
-        functionName,
-        args,
-      }),
-    );
-
-    expect(useDeployedContractInfo).toHaveBeenCalledWith(contractName);
+  it("uses the values supplied when the user confirms an updated amount", async () => {
+    const { result } = renderHook(() => useScaffoldWriteContract(config));
+    await result.current.sendAsync({ args: ["0x2", 45] });
+    expect(mocks.transactor).toHaveBeenCalledWith([
+      { contractAddress: "0xabc", entrypoint: "transfer", calldata: ["2", "45"] },
+    ]);
   });
+
+  it.each(["unavailable deployment", "disconnected wallet", "network mismatch"])(
+    "does not submit with %s",
+    async scenario => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      if (scenario === "unavailable deployment") mocks.deployment.mockReturnValue({ data: undefined });
+      if (scenario === "disconnected wallet") mocks.chain.mockReturnValue({ chain: undefined });
+      if (scenario === "network mismatch") mocks.chain.mockReturnValue({ chain: { id: 2n } });
+      const { result } = renderHook(() => useScaffoldWriteContract(config));
+      await expect(result.current.sendAsync()).resolves.toBeUndefined();
+      expect(mocks.transactor).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -62,17 +62,18 @@ export const useKapanRouterV2 = (options?: UseKapanRouterV2Options) => {
     setSuppressBatchNotifications,
     chainId,
     isBatchError,
+    batchStatusUnavailable,
     suppressBatchNotifications,
   } = useTransactionExecutor(options);
 
   // Transaction notifications
   useTransactionNotifications({
     chainId,
-    isConfirmed,
+    confirmedHash: isConfirmed ? hash : undefined,
     isBatchConfirmed,
     isBatchError,
     batchId,
-    batchStatus,
+    batchStatusUnavailable,
     suppressBatchNotifications,
   });
 

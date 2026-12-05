@@ -104,13 +104,13 @@ export const useVesuAssets = (poolId: bigint) => {
   });
 
   // Fetch explicit allowlists for collateral and debt to correctly mark supply/borrow capability
-  const { data: supportedCollaterals, refetch: refetchSupportedCollaterals } = useScaffoldReadContract({
+  const { data: supportedCollaterals, refetch: refetchSupportedCollaterals, error: collateralsError } = useScaffoldReadContract({
     contractName: "VesuGateway",
     functionName: "get_supported_collateral_assets",
     args: [poolId],
     refetchInterval: 0,
   });
-  const { data: supportedDebts, refetch: refetchSupportedDebts } = useScaffoldReadContract({
+  const { data: supportedDebts, refetch: refetchSupportedDebts, error: debtsError } = useScaffoldReadContract({
     contractName: "VesuGateway",
     functionName: "get_supported_debt_assets",
     args: [poolId],
@@ -181,9 +181,10 @@ export const useVesuAssets = (poolId: bigint) => {
     assetsWithRates,
     assetMap,
     collateralSet,
+    collateralCount: Array.isArray(supportedCollaterals) ? supportedCollaterals.length : undefined,
     debtSet,
-    isLoading: supportedAssets == null,
-    assetsError,
+    isLoading: (!assetsError && supportedAssets == null) || (!collateralsError && supportedCollaterals == null) || (!debtsError && supportedDebts == null),
+    assetsError: assetsError ?? collateralsError ?? debtsError,
     refetchAssets,
   };
 };

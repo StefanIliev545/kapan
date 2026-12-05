@@ -10,9 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { qk } from "~~/lib/queryKeys";
-// Re-export types from the main positions hook
-import type { MorphoMarket } from "~~/hooks/useMorphoLendingPositions";
-import { sortMarketsByLiquidityDesc } from "~~/hooks/useMorphoLendingPositions";
+import { type MorphoMarket, sortMarketsByLiquidityDesc } from "./markets";
 
 export type { MorphoMarket };
 export { sortMarketsByLiquidityDesc };

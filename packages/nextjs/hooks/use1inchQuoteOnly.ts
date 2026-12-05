@@ -32,10 +32,10 @@ export const use1inchQuoteOnly = ({
 
     // Check if any aggregator is supported on this chain
     const anyAggregatorSupported = is1inchSupported(chainId) || isKyberSupported(chainId) || isPendleSupported(chainId);
-    const isEnabled = isQueryEnabled(anyAggregatorSupported, enabled, hasValidAmount(debouncedAmount), src, dst);
+    const isEnabled = isQueryEnabled(anyAggregatorSupported, enabled, amount === debouncedAmount && hasValidAmount(amount), src, dst);
 
-    return useQuery<OneInchQuoteResponse, Error>({
-        queryKey: queryKeys.oneInchQuoteOnly(chainId, src, dst, debouncedAmount),
+    return useQuery<OneInchQuoteResponse, Error, OneInchQuoteResponse | undefined>({
+        queryKey: queryKeys.oneInchQuoteOnly(chainId, src, dst, amount),
         queryFn: async () => {
             const effectiveChainId = getEffectiveChainId(chainId);
 
@@ -45,7 +45,7 @@ export const use1inchQuoteOnly = ({
                     const kyberResponse = await fetchKyberQuote(effectiveChainId, {
                         tokenIn: src,
                         tokenOut: dst,
-                        amountIn: debouncedAmount,
+                        amountIn: amount,
                     });
 
                     // Convert Kyber response to 1inch-compatible format
@@ -65,7 +65,7 @@ export const use1inchQuoteOnly = ({
                     return await fetch1inchQuote(effectiveChainId, {
                         src,
                         dst,
-                        amount: debouncedAmount,
+                        amount: amount,
                     });
                 } catch (e) {
                     logger.warn("1inch Quote failed, trying Pendle fallback:", e);
@@ -80,7 +80,7 @@ export const use1inchQuoteOnly = ({
                         receiver: "0x0000000000000000000000000000000000000001",
                         tokensIn: src,
                         tokensOut: dst,
-                        amountsIn: debouncedAmount,
+                        amountsIn: amount,
                         slippage: 0.01,
                         enableAggregator: true,
                     });
@@ -98,6 +98,7 @@ export const use1inchQuoteOnly = ({
             throw new Error("Failed to fetch quote from any aggregator");
         },
         enabled: isEnabled,
+        select: quote => isEnabled ? quote : undefined,
         ...queryOptions.quote,
         // Override refetch interval to be slightly longer for quote-only (no tx data needed)
         refetchInterval: 15000,

@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { createDashboardTotalsStore } from "~~/services/store/dashboardTotals";
 
 const DashboardTotalsContext = createContext<ReturnType<typeof createDashboardTotalsStore> | null>(null);
-const ignoreProtocolTotals = () => {};
+const ignoreProtocolTotals = () => undefined;
 
 interface DashboardTotalsProviderProps extends PropsWithChildren {
   scope: string;

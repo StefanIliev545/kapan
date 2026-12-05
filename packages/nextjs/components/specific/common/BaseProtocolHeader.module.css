@@ -1,0 +1,150 @@
+.frame {
+  container-type: inline-size;
+  min-width: 0;
+  color: #e5e5e5;
+  border: 1px solid #2b2b30;
+  border-radius: 0.75rem;
+  background: #141416;
+  cursor: pointer;
+}
+
+.layout {
+  display: grid;
+  grid-template-areas: "identity controls" "stats stats";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.625rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.identity {
+  grid-area: identity;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.protocolTile {
+  display: grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 1px solid #303033;
+  border-radius: 0.5rem;
+  background: #202023;
+}
+
+.protocolTile img { width: 70%; height: 70%; object-fit: contain; }
+.protocolLabel { display: none; }
+.protocolName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.controls { grid-area: controls; }
+
+.marketsButton {
+  display: inline-flex;
+  min-height: 2.125rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid #424247;
+  border-radius: 0.375rem;
+  color: #d3d3d8;
+  font-size: 0.8125rem;
+  line-height: 1.1;
+}
+.marketsButton:hover, .marketsButton:focus-visible { background: #242428; color: white; }
+
+.overview {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.overview[data-reported="false"], .primary[data-reported="false"], .secondary { display: none; }
+.primary > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.375rem; }
+.metricLabel { color: #a8a8b0; font-size: 0.8125rem; line-height: 1.35; }
+.metricValue {
+  margin: 0;
+  font-family: var(--font-geist-mono, ui-monospace), SFMono-Regular, Consolas, monospace;
+  font-size: 0.875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.detailsToggle {
+  grid-column: 2;
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.375rem;
+  color: #c3c3ca;
+  font-size: 0.75rem;
+}
+.secondary[data-open="true"] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+  gap: 0.5rem;
+  padding: 0.375rem 0 0.25rem;
+}
+
+@container (min-width: 40rem) {
+  .layout { padding: 0.7rem 1rem; row-gap: 0.5rem; }
+  .protocolTile { width: 2.5rem; height: 2.5rem; }
+  .protocolLabel, .metricLabel {
+    display: block;
+    margin: 0;
+    color: #aaaab2;
+    font-size: 0.6875rem;
+    font-weight: 650;
+    letter-spacing: 0.065em;
+    line-height: 1.45;
+    text-transform: uppercase;
+  }
+  .protocolName { font-size: 1.0625rem; }
+  .overview, .overview[data-reported="false"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: 0.5rem;
+    align-items: start;
+  }
+  .primary[data-reported="false"], .primary > div { display: block; }
+  .metricValue {
+    display: flex;
+    justify-content: center;
+    margin: 0.15rem 0 0;
+    font-size: 1rem;
+  }
+  .overview { text-align: center; }
+  .detailsToggle { display: none; }
+  .overview[data-has-primary="false"] .secondary { grid-column: 1 / -1; }
+  .secondary, .secondary[data-open="true"] {
+    grid-column: 2;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    gap: 0.5rem;
+    padding: 0;
+  }
+}
+
+@container (min-width: 54rem) {
+  .layout {
+    grid-template-areas: "identity stats controls";
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, 2.7fr) auto;
+    gap: 1rem;
+    padding: 0.8rem 1rem;
+  }
+}

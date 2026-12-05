@@ -5,5 +5,4 @@
  * This file maintains the old import paths while using the new implementation.
  */
 
-export { CollateralSwapModalV2 as CollateralSwapModal } from "./CollateralSwapModalV2";
-export type { default } from "./CollateralSwapModalV2";
+export { default, CollateralSwapModalV2 as CollateralSwapModal } from "./CollateralSwapModalV2";

@@ -55,14 +55,13 @@ function compoundDebtToToken(market: CompoundMarketPosition): TokenPosition {
 
 function compoundHealthData(market: CompoundMarketPosition): HealthData | null {
   if (market.borrowBalance <= 0n) return null;
-  if (market.totalCollateralUsd <= 0) return null;
+  if (market.totalCollateralUsd <= 0 || market.borrowBalanceUsd <= 0 || market.weightedLltvBps <= 0n ||
+      market.collaterals.some(c => c.balance > 0n && c.usdValue <= 0)) return null;
 
   const currentLtv = (market.borrowBalanceUsd / market.totalCollateralUsd) * 100;
   const lltvPercent = Number(market.weightedLltvBps) / 100;
-  // maxLtv: use a reasonable fraction of LLTV (Compound doesn't have a separate maxLtv like Aave)
-  // The borrow collateral factor is already in ltvBps on each collateral, but weighted LLTV
-  // is the liquidation threshold. We'll use a conservative estimate.
-  const maxLtv = lltvPercent * 0.9; // ~90% of liquidation threshold
+  const maxLtv = market.collaterals.reduce((sum, c) =>
+    sum + c.usdValue * Number(c.ltvBps) / 100, 0) / market.totalCollateralUsd;
   const healthFactor = market.borrowBalanceUsd > 0
     ? (market.totalCollateralUsd * (lltvPercent / 100)) / market.borrowBalanceUsd
     : null;

@@ -1,142 +1,83 @@
+import { ConfirmationUnavailableError } from "~~/utils/waitForSuccessfulReceipt";
+import type { AccountInterface, Call, InvokeFunctionResponse } from "starknet";
 import { useTargetNetwork } from "./useTargetNetwork";
-import type { AccountInterface, InvokeFunctionResponse } from "starknet";
-import { useAccount } from "~~/hooks/useAccount";
-import { getBlockExplorerTxLink, notification } from "~~/utils/scaffold-stark";
-import providerFactory from "~~/services/web3/provider";
 import { TransactionToast } from "~~/components/TransactionToast";
+import { useAccount } from "~~/hooks/useAccount";
+import providerFactory from "~~/services/web3/provider";
+import { getBlockExplorerTxLink, notification } from "~~/utils/scaffold-stark";
 
-type TransactionFunc = (
-  tx: () => Promise<InvokeFunctionResponse> | Promise<string>,
-  // | SendTransactionParameters,
-) => Promise<string | undefined>;
+type Calls = Call | Call[];
+type SubmittedTransaction = InvokeFunctionResponse | string;
+type Transaction = Calls | (() => Calls | SubmittedTransaction | Promise<Calls | SubmittedTransaction>);
 
-const REJECTION_KEYWORDS = ["user rejected", "user denied", "user cancelled", "rejected", "denied", "cancelled"];
-const REJECTION_CODES: (number | string)[] = [4001, "ACTION_REJECTED", "USER_REJECTED"];
-
-/** Check whether the error represents a user rejection in the wallet. */
-function isUserRejection(error: unknown): boolean {
-  const errorObj = error as Error & { code?: number | string };
-  const lowerMessage = (errorObj?.message || "").toLowerCase();
-  if (REJECTION_KEYWORDS.some(kw => lowerMessage.includes(kw))) return true;
-  if (errorObj?.code !== undefined && REJECTION_CODES.includes(errorObj.code)) return true;
-  return false;
+interface GasPayment {
+  sendCalls: (calls: Call[]) => Promise<InvokeFunctionResponse>;
+  symbol?: string;
 }
 
-/** Extract a user-facing error message from a transaction error. */
-function extractTransactorErrorMessage(error: unknown): string {
-  if (isUserRejection(error)) return "User rejected the request";
-  const errorMessage = (error as Error)?.message || "";
-  const errorPattern = /Contract (.*?)"}/;
-  const match = errorPattern.exec(errorMessage);
-  return match ? match[1] : errorMessage;
-}
-
-/** Resolve the transaction hash from a tx function or raw transaction object. */
-async function resolveHash(
-  tx: (() => Promise<InvokeFunctionResponse> | Promise<string>) | unknown,
-  walletClient: AccountInterface,
-): Promise<string> {
-  if (typeof tx === "function") {
-    const result = await tx();
-    return typeof result === "string" ? result : result.transaction_hash;
-  }
-  if (tx != null) {
-    return (await walletClient.execute(tx as any)).transaction_hash;
-  }
-  throw new Error("Incorrect transaction passed to transactor");
-}
-
-/**
- * Runs Transaction passed in to returned function showing UI feedback.
- * @param _walletClient - Optional wallet client to use. If not provided, will use the one from useWalletClient.
- * @returns function that takes in transaction function as callback, shows UI feedback for transaction and returns a promise of the transaction hash
- */
-export const useTransactor = (_walletClient?: AccountInterface): TransactionFunc => {
-  let walletClient = _walletClient;
+export const useTransactor = (connectedAccount?: AccountInterface, gasPayment?: GasPayment) => {
   const { account } = useAccount();
+  const wallet = connectedAccount ?? account;
   const { targetNetwork } = useTargetNetwork();
-  if (walletClient === undefined && account) {
-    walletClient = account;
-  }
 
-  const provider = providerFactory(targetNetwork);
-
-  return async tx => {
-    if (!walletClient) {
-      notification.error("Cannot access account");
-      console.error("⚡️ ~ file: useTransactor.tsx ~ error");
-      return;
-    }
-
-    let notificationId: string | number | null = null;
-    let transactionHash: string | undefined = undefined;
+  return async (tx: Transaction): Promise<string> => {
+    let notice: string | number | undefined;
+    let hash: string | undefined;
+    let explorerLink: string | undefined;
+    let waitingForReceipt = false;
 
     try {
-      const networkId = await walletClient.getChainId();
-      notificationId = notification.loading(
-        <TransactionToast step="pending" message="Waiting for approval..." />
-      );
-
-      const pendingTimeout = setTimeout(() => {
-        if (notificationId) notification.remove(notificationId);
-      }, 10000);
-
-      try {
-        transactionHash = await resolveHash(tx, walletClient);
-        clearTimeout(pendingTimeout);
-      } catch (error) {
-        clearTimeout(pendingTimeout);
-        throw error;
+      if (!wallet) throw new Error("Connect a Starknet wallet to continue.");
+      if (BigInt(await wallet.getChainId()) !== targetNetwork.id) {
+        throw new Error(`Switch your wallet to ${targetNetwork.name} to continue.`);
       }
+      const provider = providerFactory(targetNetwork);
+      if (!provider) throw new Error("The selected network is unavailable.");
 
-      const blockExplorerTxURL = networkId ? getBlockExplorerTxLink(targetNetwork.network, transactionHash) : "";
-
-      notification.remove(notificationId);
-      notificationId = notification.loading(
-        <TransactionToast
-          step="sent"
-          txHash={transactionHash}
-          message="Waiting for transaction to complete."
-          blockExplorerLink={blockExplorerTxURL}
-        />
+      notice = notification.loading(
+        <TransactionToast step="pending" message={gasPayment?.symbol ? `Approve in your wallet. Gas is paid in ${gasPayment.symbol}.` : "Approve in your wallet."} />,
       );
-
-      try {
-        await provider?.waitForTransaction(transactionHash);
-        console.log("Transaction confirmed:", transactionHash);
-      } catch (waitError) {
-        console.warn("Error waiting for transaction:", waitError);
+      const result = typeof tx === "function" ? await tx() : tx;
+      if (typeof result === "string") {
+        hash = result;
+      } else if (result && "transaction_hash" in result) {
+        hash = result.transaction_hash;
+      } else {
+        const calls = Array.isArray(result) ? result : [result];
+        if (!calls.length || calls.some(call => !call?.entrypoint)) throw new Error("No transaction calls to submit.");
+        const submitted = gasPayment ? await gasPayment.sendCalls(calls) : await wallet.execute(calls);
+        hash = submitted.transaction_hash;
       }
+      if (!hash) throw new Error("The wallet did not return a transaction hash.");
 
-      notification.remove(notificationId);
-
-      notification.success(
-        <TransactionToast
-          step="confirmed"
-          txHash={transactionHash}
-          message="Transaction completed successfully!"
-          blockExplorerLink={blockExplorerTxURL}
-        />
-      );
-
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("txCompleted"));
+      explorerLink = getBlockExplorerTxLink(targetNetwork.network, hash);
+      notification.remove(notice);
+      notice = notification.loading(<TransactionToast step="sent" txHash={hash} blockExplorerLink={explorerLink} />);
+      waitingForReceipt = true;
+      const receipt = await provider.waitForTransaction(hash);
+      if (receipt.isReverted()) {
+        waitingForReceipt = false;
+        throw new Error(receipt.revert_reason || "Transaction reverted.");
       }
-    } catch (error: unknown) {
-      if (notificationId) notification.remove(notificationId);
+      if (!receipt.isSuccess()) throw new Error("The network returned an unknown transaction status.");
+      waitingForReceipt = false;
 
-      const message = extractTransactorErrorMessage(error);
-      console.error("⚡️ ~ file: useTransactor.ts ~ error", message);
-
-      const blockExplorerTxURL = transactionHash
-        ? getBlockExplorerTxLink(targetNetwork.network, transactionHash)
-        : "";
-      notification.error(
-        <TransactionToast step="failed" txHash={transactionHash} message={message} blockExplorerLink={blockExplorerTxURL} />
-      );
+      notification.success(<TransactionToast step="confirmed" txHash={hash} blockExplorerLink={explorerLink} />);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("txCompleted"));
+      return hash;
+    } catch (error) {
+      if (waitingForReceipt) {
+        notification.warning(<TransactionToast step="unconfirmed" txHash={hash} blockExplorerLink={explorerLink} />);
+        throw new ConfirmationUnavailableError(error);
+      } else {
+        notification.error(
+          <TransactionToast step="failed" txHash={hash} blockExplorerLink={explorerLink}
+            message={error instanceof Error ? error.message : "The wallet could not complete this request."} />,
+        );
+      }
       throw error;
+    } finally {
+      if (notice !== undefined) notification.remove(notice);
     }
-
-    return transactionHash;
   };
 };

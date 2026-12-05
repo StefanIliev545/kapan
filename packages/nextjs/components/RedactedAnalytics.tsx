@@ -1,21 +1,26 @@
 "use client";
 
-import { useCallback } from "react";
-import { Analytics, type BeforeSendEvent } from "@vercel/analytics/next";
+import { Suspense, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
+import { redactAnalyticsUrl } from "~~/utils/analytics";
+import { rememberCampaign } from "~~/utils/campaign";
+
+function CampaignAttribution() {
+  const params = useSearchParams();
+  useEffect(() => rememberCampaign(params.toString()), [params]);
+  return null;
+}
 
 export function RedactedAnalytics() {
-  const beforeSend = useCallback((event: BeforeSendEvent) => {
-    if (
-      "data" in event &&
-      event.data &&
-      typeof event.data === "object" &&
-      "address" in event.data
-    ) {
-      delete (event.data as Record<string, unknown>).address;
-    }
-
-    return event;
-  }, []);
-
-  return <Analytics beforeSend={beforeSend} />;
+  return (
+    <>
+      <Analytics beforeSend={redactAnalyticsUrl} />
+      <SpeedInsights beforeSend={redactAnalyticsUrl} />
+      <Suspense fallback={null}>
+        <CampaignAttribution />
+      </Suspense>
+    </>
+  );
 }

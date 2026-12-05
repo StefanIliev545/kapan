@@ -1,0 +1,58 @@
+name: Frontend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn3-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn next:lint
+      - run: yarn quality:circular
+      - run: yarn quality:duplicates
+      - run: yarn next:test --maxWorkers=2
+      - run: yarn build
+      - run: yarn next:size
+      - name: Install Chromium for browser verification
+        run: yarn workspace @se-2/nextjs exec playwright install --with-deps --only-shell chromium
+      - name: Prepare visual comparison tools
+        if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') }}
+        run: |
+          command -v montage >/dev/null || sudo apt-get install -y --no-install-recommends imagemagick
+          if ! command -v ffprobe >/dev/null || ! ffmpeg -hide_banner -encoders 2>/dev/null | grep -w libx264 >/dev/null; then
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Smoke-test the production frontend
+        env:
+          COMPARE_LIVE_HOMEPAGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') && '1' || '0' }}
+        run: yarn workspace @se-2/nextjs test:browser
+      - name: Upload the deployed and PR homepage comparison
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: homepage-comparison-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          path: packages/nextjs/.next/homepage-comparison/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

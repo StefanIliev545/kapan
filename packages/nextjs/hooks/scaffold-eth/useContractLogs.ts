@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTargetNetwork } from "./useTargetNetwork";
 import { Address, Log } from "viem";
 import { usePublicClient } from "wagmi";
-import { useBlockNumberContext } from "~~/hooks/scaffold-eth";
+import { useBlockNumberContext } from "./useBlockNumberContext";
 
 // Cache logs per address so multiple components share results and avoid refetching
 const logsCache = new Map<string, { logs: Log[]; lastBlock?: bigint }>();

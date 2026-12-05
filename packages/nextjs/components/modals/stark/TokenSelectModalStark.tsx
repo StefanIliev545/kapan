@@ -1,22 +1,18 @@
 import { FC, useCallback, useMemo } from "react";
+import { TokenListContainer, TokenListItem, TokenSelectModalShell } from "../common/TokenListItem";
+import { useTokenSelectModal } from "../common/useTokenSelectModal";
 import { BorrowModalStark } from "./BorrowModalStark";
 import { DepositModalStark } from "./DepositModalStark";
-import {
-  TokenListItem,
-  TokenListContainer,
-  TokenSelectModalShell,
-} from "../common/TokenListItem";
-import { useTokenSelectModal } from "../common/useTokenSelectModal";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
 import { resolveTokenDisplayName } from "~~/contracts/tokenNameFallbacks";
-import type { VesuContext } from "~~/utils/vesu";
-import { getDisplayRate } from "~~/utils/protocol";
+import { useWalletTokenBalances } from "~~/hooks/useWalletTokenBalances";
 import { PositionManager } from "~~/utils/position";
+import { getDisplayRate } from "~~/utils/protocol";
 import { TokenMetadata } from "~~/utils/protocols";
 import { feltToString } from "~~/utils/protocols";
 import { formatTokenAmount } from "~~/utils/protocols";
-import { useWalletTokenBalances } from "~~/hooks/useWalletTokenBalances";
 import { sortByBalance } from "~~/utils/tokenSymbols";
+import type { VesuContext } from "~~/utils/vesu";
 
 export type TokenWithRates = TokenMetadata & {
   borrowAPR: number;
@@ -63,17 +59,12 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
   onSelectToken,
   suppressActionModals = false,
 }) => {
-  const {
-    selectedToken,
-    isActionModalOpen,
-    handleSelectToken,
-    handleActionModalClose,
-    handleDone,
-  } = useTokenSelectModal<TokenWithRates>({
-    onClose,
-    onSelectToken,
-    suppressActionModals,
-  });
+  const { selectedToken, isActionModalOpen, handleSelectToken, handleActionModalClose, handleDone } =
+    useTokenSelectModal<TokenWithRates>({
+      onClose,
+      onSelectToken,
+      suppressActionModals,
+    });
 
   const starkTokens = useMemo(
     () =>
@@ -87,10 +78,7 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
 
   // Filter out the collateral asset from available tokens if provided
   const availableTokens = useMemo(
-    () =>
-      tokens.filter(
-        asset => !collateralAsset || normalizeStarkAddress(asset.address) !== collateralAsset,
-      ),
+    () => tokens.filter(asset => !collateralAsset || normalizeStarkAddress(asset.address) !== collateralAsset),
     [tokens, collateralAsset],
   );
 
@@ -122,6 +110,11 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
   const selectedSymbol = selectedToken ? getTokenSymbol(selectedToken, selectedAddress) : "";
 
   // Memoized token objects for modals to avoid react-perf warnings
+  // The generic Nostra position adapter supplies USD prices with eight decimals
+  // and rates in percent. Both Vesu versions supply 18-decimal prices and fractional yields.
+  const isVesu = ["vesu", "vesu_v2"].includes(protocolName.toLowerCase());
+  const priceScale = isVesu ? 1e18 : 1e8;
+  const rateProtocol = isVesu ? "vesu" : protocolName;
   const borrowTokenProps = useMemo(() => {
     if (!selectedToken) {
       return null;
@@ -130,13 +123,12 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
       name: selectedSymbol,
       icon: tokenNameToLogo(selectedSymbol.toLowerCase()),
       address: selectedAddress,
-      currentRate: selectedToken.borrowAPR ?? 0,
+      decimals: selectedToken.decimals,
+      currentRate: getDisplayRate(rateProtocol, selectedToken.borrowAPR ?? 0),
       usdPrice:
-        selectedToken.price && selectedToken.price.is_valid
-          ? Number(selectedToken.price.value) / 1e18
-          : 0,
+        selectedToken.price && selectedToken.price.is_valid ? Number(selectedToken.price.value) / priceScale : 0,
     };
-  }, [selectedToken, selectedSymbol, selectedAddress]);
+  }, [selectedToken, selectedSymbol, selectedAddress, rateProtocol, priceScale]);
 
   const depositTokenProps = useMemo(() => {
     if (!selectedToken) {
@@ -146,20 +138,12 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
       name: selectedSymbol,
       icon: tokenNameToLogo(selectedSymbol.toLowerCase()),
       address: selectedAddress,
-      currentRate: selectedToken.supplyAPY ?? 0,
+      decimals: selectedToken.decimals,
+      currentRate: getDisplayRate(rateProtocol, selectedToken.supplyAPY ?? 0),
       usdPrice:
-        selectedToken.price && selectedToken.price.is_valid
-          ? Number(selectedToken.price.value) / 1e18
-          : 0,
+        selectedToken.price && selectedToken.price.is_valid ? Number(selectedToken.price.value) / priceScale : 0,
     };
-  }, [selectedToken, selectedSymbol, selectedAddress]);
-
-  const vesuContextWithCollateral = useMemo(() => {
-    if (protocolName === "vesu_v2" && vesuContext) {
-      return { ...vesuContext, collateralToken: collateralAsset, isVtoken: true };
-    }
-    return vesuContext;
-  }, [protocolName, vesuContext, collateralAsset]);
+  }, [selectedToken, selectedSymbol, selectedAddress, rateProtocol, priceScale]);
 
   // Memoized token click handlers
   const createTokenClickHandler = useCallback(
@@ -179,8 +163,8 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
           {sortedTokens.map(({ token, address, balanceLabel }) => {
             const symbol = getTokenSymbol(token, address);
             const rate = getDisplayRate(
-              protocolName,
-              action === "borrow" ? token.borrowAPR ?? 0 : token.supplyAPY ?? 0,
+              rateProtocol,
+              action === "borrow" ? (token.borrowAPR ?? 0) : (token.supplyAPY ?? 0),
             );
             return (
               <TokenListItem
@@ -205,7 +189,7 @@ export const TokenSelectModalStark: FC<TokenSelectModalStarkProps> = ({
           token={borrowTokenProps}
           protocolName={protocolName}
           currentDebt={0}
-          vesuContext={vesuContextWithCollateral}
+          vesuContext={vesuContext}
           position={position}
         />
       )}

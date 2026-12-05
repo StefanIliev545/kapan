@@ -1,16 +1,10 @@
-import fs from 'fs';
-import path from 'path';
-import matter from 'gray-matter';
+import { cache } from "react";
+import matter from "gray-matter";
+import fs from "node:fs";
+import path from "node:path";
 
-// Make sure this file is only executed on the server
-if (typeof window !== 'undefined') {
-  throw new Error('This file should only be imported on the server');
-}
+const postsDirectory = path.join(process.cwd(), "data/blog");
 
-// Fix the path to avoid duplication of packages/nextjs
-const postsDirectory = path.join(process.cwd(), 'data/blog');
-
-// Type for cover image with flexible options
 export type CoverImage = {
   src: string;
   alt: string;
@@ -22,65 +16,42 @@ export type BlogPost = {
   slug: string;
   title: string;
   excerpt: string;
-  coverImage: string | CoverImage;  // Support both string and object formats for backward compatibility
+  coverImage: string | CoverImage;
   date: string;
+  updated?: string;
   readTime: string;
   category: string;
   featured?: boolean;
   content?: string;
 };
 
-export function getSortedPostsData(): BlogPost[] {
-  // Get file names under /data/blog
-  const fileNames = fs.readdirSync(postsDirectory);
-  const allPostsData = fileNames.map(fileName => {
-    // Remove ".mdx" from file name to get slug
-    const slug = fileName.replace(/\.mdx$/, '');
-
-    // Read MDX file as string
-    const fullPath = path.join(postsDirectory, fileName);
-    const fileContents = fs.readFileSync(fullPath, 'utf8');
-
-    // Use gray-matter to parse the post metadata section
-    const { data } = matter(fileContents);
-
-    // Combine the data with the slug
-    return {
-      slug,
-      ...(data as Omit<BlogPost, 'slug'>)
-    };
-  });
-
-  // Sort posts by date
-  return allPostsData.sort((a, b) => {
-    const dateA = new Date(a.date);
-    const dateB = new Date(b.date);
-    return dateB.getTime() - dateA.getTime();
-  });
+// Human-readable front matter dates are calendar days. Interpret them in UTC even on regional build hosts.
+export function publicationDate(date: string): string {
+  const utc = /^\d{4}-\d{2}-\d{2}/.test(date) ? date : `${date} UTC`;
+  return new Date(utc).toISOString().slice(0, 10);
 }
 
-export function getAllPostSlugs() {
-  const fileNames = fs.readdirSync(postsDirectory);
-  return fileNames.map(fileName => {
-    return {
-      params: {
-        slug: fileName.replace(/\.mdx$/, '')
-      }
-    };
-  });
+export function getAllPostSlugs(): string[] {
+  return fs
+    .readdirSync(postsDirectory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith(".mdx"))
+    .map(entry => entry.name.slice(0, -4));
 }
 
-export function getPostData(slug: string): BlogPost {
-  const fullPath = path.join(postsDirectory, `${slug}.mdx`);
-  const fileContents = fs.readFileSync(fullPath, 'utf8');
+const readPost = cache((slug: string) => {
+  const { data, content } = matter(fs.readFileSync(path.join(postsDirectory, `${slug}.mdx`), "utf8"));
+  const summary: BlogPost = { ...(data as Omit<BlogPost, "slug" | "content">), slug };
+  return { summary, content };
+});
 
-  // Use gray-matter to parse the post metadata section
-  const { data, content } = matter(fileContents);
+export const getSortedPostsData = cache((): BlogPost[] =>
+  getAllPostSlugs()
+    .map(slug => readPost(slug).summary)
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
+);
 
-  // Combine the data with the id and content
-  return {
-    slug,
-    ...(data as Omit<BlogPost, 'slug'>),
-    content
-  };
-} 
+export const getPostData = cache((slug: string): BlogPost | undefined => {
+  if (!getAllPostSlugs().includes(slug)) return undefined;
+  const { summary, content } = readPost(slug);
+  return { ...summary, content };
+});

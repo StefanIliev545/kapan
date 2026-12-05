@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useChainId } from "wagmi";
+import { isNetworkError, RetryableHttpError } from "~~/utils/retry";
 
 export type OrderType = "collateral_swap" | "debt_swap" | "leverage_up" | "close_position" | "unknown";
 export type OrderStatus = "pending" | "open" | "partially_filled" | "filled" | "cancelled" | "expired";
@@ -64,7 +65,7 @@ export function useOrderHistory(options?: { chainId?: number; enabled?: boolean 
   const chainId = options?.chainId ?? currentChainId;
 
   return useQuery({
-    queryKey: ["orders", address, chainId],
+    queryKey: ["orders", address?.toLowerCase(), chainId],
     queryFn: async (): Promise<Order[]> => {
       if (!address) return [];
 
@@ -120,60 +121,22 @@ export function useSaveOrder() {
       });
 
       if (!response.ok) {
+        if (response.status === 404 || response.status === 503) {
+          throw new RetryableHttpError(response.status, response.statusText, "/api/orders");
+        }
         const error = await response.json();
         throw new Error(error.error || "Failed to save order");
       }
 
       return response.json();
     },
+    retry: (count, error) => count < 3 && (error instanceof RetryableHttpError || isNetworkError(error)),
+    retryDelay: attempt => 1000 * 2 ** attempt,
     onSuccess: (_, variables) => {
       // Invalidate order history cache
       queryClient.invalidateQueries({
         queryKey: ["orders", variables.userAddress.toLowerCase()],
       });
-    },
-  });
-}
-
-/**
- * Hook for updating order status
- */
-export function useUpdateOrder() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      orderUid,
-      ...updates
-    }: {
-      orderUid: string;
-      status?: OrderStatus;
-      filledSellAmount?: string;
-      filledBuyAmount?: string;
-      fill?: {
-        txHash: string;
-        fillSellAmount: string;
-        fillBuyAmount: string;
-        executionPrice?: string;
-      };
-    }) => {
-      const response = await fetch(`/api/orders/${orderUid}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updates),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to update order");
-      }
-
-      return response.json();
-    },
-    onSuccess: (_, variables) => {
-      // Invalidate caches
-      queryClient.invalidateQueries({ queryKey: ["order", variables.orderUid] });
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
 }

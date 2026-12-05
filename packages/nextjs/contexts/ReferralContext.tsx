@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useCallback, useMemo, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
-import { useAccount as useWagmiAccount } from "wagmi";
-import { useReferralCode, useReferralStats, useRegisterReferral, useCreateReferralCode } from "~~/hooks/useReferral";
-import { isValidReferralCode, formatReferralCode, normalizeAddress } from "~~/utils/referral";
-
-const REFERRAL_CODE_STORAGE_KEY = "kapan_referral_code";
+import { type ReactNode, Suspense, createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { getAccount } from "@wagmi/core";
+import { useConfig, useAccount as useWagmiAccount } from "wagmi";
+import { QueryParamEffect } from "~~/components/QueryParamEffect";
+import { useCreateReferralCode, useReferralCode, useReferralStats, useRegisterReferral } from "~~/hooks/useReferral";
+import { formatReferralCode, isValidReferralCode } from "~~/utils/referral";
+import { REFERRAL_CODE_STORAGE_KEY } from "~~/utils/referralCode";
+import { isReferralChain } from "~~/utils/referralConsent";
 
 interface ReferralContextValue {
   /** The current user's referral code (if they have one) */
@@ -23,6 +24,9 @@ interface ReferralContextValue {
   pendingReferralCode: string | null;
   /** Whether a referral registration is in progress */
   isRegistering: boolean;
+  canAcceptReferral: boolean;
+  registrationError: string | null;
+  acceptPendingCode: () => void;
   /** Generate a referral code for the current user */
   generateMyCode: () => void;
   /** Whether code generation is in progress */
@@ -34,112 +38,88 @@ interface ReferralContextValue {
 const ReferralContext = createContext<ReferralContextValue | null>(null);
 
 export function ReferralProvider({ children }: { children: ReactNode }) {
-  const searchParams = useSearchParams();
-  const { address: evmAddress, isConnected: isEvmConnected } = useWagmiAccount();
-
-  // Use EVM address for now (can extend to support Starknet later)
-  const walletAddress = evmAddress;
-  const isConnected = isEvmConnected;
-
-  // State for pending referral code (from URL or localStorage)
+  const { address: walletAddress, isConnected, chainId } = useWagmiAccount();
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(null);
-  const [hasAttemptedRegistration, setHasAttemptedRegistration] = useState(false);
+  const registering = useRef(false);
+  const config = useConfig();
 
-  // Hooks for referral data
   const { code: myReferralCode, isLoading: isLoadingMyCode, refetch: refetchCode } = useReferralCode(walletAddress);
-  const { totalReferrals, referredBy, refetch: refetchStats } = useReferralStats(walletAddress);
-  const { register, isLoading: isRegistering } = useRegisterReferral();
-  const { createCode, isLoading: isGeneratingCode } = useCreateReferralCode();
-
-  // Read referral code from URL on mount
-  useEffect(() => {
-    const refParam = searchParams?.get("ref");
-    if (refParam && isValidReferralCode(refParam)) {
-      const formattedCode = formatReferralCode(refParam);
-      setPendingReferralCode(formattedCode);
-      // Store in localStorage for persistence
-      try {
-        localStorage.setItem(REFERRAL_CODE_STORAGE_KEY, formattedCode);
-      } catch {
-        // localStorage might not be available
-      }
-    }
-  }, [searchParams]);
-
-  // Load pending code from localStorage on mount (if not already set from URL)
-  useEffect(() => {
-    if (!pendingReferralCode) {
-      try {
-        const storedCode = localStorage.getItem(REFERRAL_CODE_STORAGE_KEY);
-        if (storedCode && isValidReferralCode(storedCode)) {
-          setPendingReferralCode(formatReferralCode(storedCode));
-        }
-      } catch {
-        // localStorage might not be available
-      }
-    }
-  }, [pendingReferralCode]);
-
-  // Auto-register when wallet connects (if we have a pending code and not already referred)
-  useEffect(() => {
-    if (
-      isConnected &&
-      walletAddress &&
-      pendingReferralCode &&
-      !referredBy &&
-      !isRegistering &&
-      !hasAttemptedRegistration
-    ) {
-      // Don't try to register with own code
-      const normalizedWallet = normalizeAddress(walletAddress);
-
-      setHasAttemptedRegistration(true);
-
-      register(
-        { refereeWallet: normalizedWallet, referralCode: pendingReferralCode },
-        {
-          onSuccess: (result) => {
-            if (result.registered) {
-              // Clear the pending code from localStorage
-              try {
-                localStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
-              } catch {
-                // ignore
-              }
-              setPendingReferralCode(null);
-              // Refresh stats to show the new referrer
-              refetchStats();
-            } else if (result.reason?.includes("Already registered")) {
-              // Already has a referrer, clear pending code
-              try {
-                localStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
-              } catch {
-                // ignore
-              }
-              setPendingReferralCode(null);
-            }
-          },
-          onError: () => {
-            // Registration failed, but don't clear - might want to retry
-          },
-        }
-      );
-    }
-  }, [
-    isConnected,
-    walletAddress,
-    pendingReferralCode,
+  const {
+    totalReferrals,
     referredBy,
-    isRegistering,
-    hasAttemptedRegistration,
-    register,
-    refetchStats,
-  ]);
+    refetch: refetchStats,
+    isLoading: isLoadingStats,
+  } = useReferralStats(walletAddress);
+  const { register, isLoading: isRegistering, error, request } = useRegisterReferral();
+  const { createCode, isLoading: isGeneratingCode } = useCreateReferralCode();
+  const canAcceptReferral = !!(
+    isConnected &&
+    walletAddress &&
+    chainId &&
+    isReferralChain(chainId) &&
+    !isLoadingStats &&
+    !referredBy
+  );
 
-  // Reset registration attempt flag when wallet changes
-  useEffect(() => {
-    setHasAttemptedRegistration(false);
-  }, [walletAddress]);
+  const updatePendingCode = useCallback((refParam: string | null) => {
+    try {
+      if (refParam && isValidReferralCode(refParam)) {
+        const code = formatReferralCode(refParam);
+        setPendingReferralCode(code);
+        localStorage.setItem(REFERRAL_CODE_STORAGE_KEY, code);
+      } else {
+        const stored = localStorage.getItem(REFERRAL_CODE_STORAGE_KEY);
+        setPendingReferralCode(stored && isValidReferralCode(stored) ? formatReferralCode(stored) : null);
+      }
+    } catch {
+      // Storage may be disabled. A referral supplied in the URL is still in memory.
+    }
+  }, []);
+
+  const discardCode = useCallback((code: string) => {
+    setPendingReferralCode(current => (current === code ? null : current));
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("ref")?.toUpperCase() === code) {
+      url.searchParams.delete("ref");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    try {
+      if (localStorage.getItem(REFERRAL_CODE_STORAGE_KEY)?.toUpperCase() === code) {
+        localStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
+      }
+    } catch {
+      // The in-memory dismissal still works when storage is disabled.
+    }
+  }, []);
+
+  const clearPendingCode = useCallback(() => {
+    if (pendingReferralCode) discardCode(pendingReferralCode);
+  }, [discardCode, pendingReferralCode]);
+
+  const acceptPendingCode = useCallback(() => {
+    if (!canAcceptReferral || !walletAddress || !chainId || !pendingReferralCode || registering.current) return;
+    registering.current = true;
+    register(
+      { refereeWallet: walletAddress, referralCode: pendingReferralCode, chainId },
+      {
+        onSuccess: () => {
+          if (getAccount(config).address === walletAddress) discardCode(pendingReferralCode);
+        },
+        onSettled: () => {
+          registering.current = false;
+        },
+      },
+    );
+  }, [canAcceptReferral, walletAddress, chainId, pendingReferralCode, register, discardCode, config]);
+
+  const currentError =
+    request?.refereeWallet === walletAddress &&
+    request?.chainId === chainId &&
+    request?.referralCode === pendingReferralCode
+      ? error
+      : null;
+  const registrationError =
+    chainId && !isReferralChain(chainId) ? "Choose a supported EVM network to accept this referral." : currentError;
 
   // Generate referral link
   const referralLink = useMemo(() => {
@@ -160,16 +140,6 @@ export function ReferralProvider({ children }: { children: ReactNode }) {
     });
   }, [walletAddress, isGeneratingCode, createCode, refetchCode, refetchStats]);
 
-  // Clear pending code
-  const clearPendingCode = useCallback(() => {
-    setPendingReferralCode(null);
-    try {
-      localStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
-
   const value = useMemo<ReferralContextValue>(
     () => ({
       myReferralCode,
@@ -179,6 +149,9 @@ export function ReferralProvider({ children }: { children: ReactNode }) {
       referredBy,
       pendingReferralCode,
       isRegistering,
+      canAcceptReferral,
+      registrationError,
+      acceptPendingCode,
       generateMyCode,
       isGeneratingCode,
       clearPendingCode,
@@ -191,13 +164,23 @@ export function ReferralProvider({ children }: { children: ReactNode }) {
       referredBy,
       pendingReferralCode,
       isRegistering,
+      canAcceptReferral,
+      registrationError,
+      acceptPendingCode,
       generateMyCode,
       isGeneratingCode,
       clearPendingCode,
-    ]
+    ],
   );
 
-  return <ReferralContext.Provider value={value}>{children}</ReferralContext.Provider>;
+  return (
+    <ReferralContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <QueryParamEffect name="ref" onChange={updatePendingCode} />
+      </Suspense>
+      {children}
+    </ReferralContext.Provider>
+  );
 }
 
 export function useReferral(): ReferralContextValue {

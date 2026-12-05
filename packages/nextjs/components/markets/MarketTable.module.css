@@ -1,0 +1,75 @@
+.container {
+  container-type: inline-size;
+}
+
+.table {
+  width: 100%;
+}
+
+.mobileNetwork,
+.metricLabel,
+.mobileOrder {
+  display: none;
+}
+
+.venue {
+  overflow-wrap: anywhere;
+}
+
+/* Reflow the same paginated rows when the market panel is too narrow for six columns. */
+@container (max-width: 44rem) {
+  .mobileOrder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.8125rem;
+  }
+
+  .table,
+  .body {
+    display: block;
+    min-width: 0;
+  }
+
+  .header,
+  .network,
+  .missingDetail {
+    display: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .row > th,
+  .row > td {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .venue {
+    grid-column: 1 / -1;
+  }
+
+  .mobileNetwork {
+    display: inline;
+    margin-inline-start: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+
+  .metricLabel {
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+}

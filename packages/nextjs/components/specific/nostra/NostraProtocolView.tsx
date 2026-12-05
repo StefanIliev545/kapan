@@ -1,17 +1,16 @@
 import { FC, useEffect } from "react";
-
 import { ProtocolView } from "../../ProtocolView";
+import { useSetProtocolTotals } from "~~/contexts/DashboardTotalsContext";
 import { useAccount } from "~~/hooks/useAccount";
 import { useNostraLendingPositions } from "~~/hooks/useNostraLendingPositions";
-import { useSetProtocolTotals } from "~~/contexts/DashboardTotalsContext";
 
 export const NostraProtocolView: FC = () => {
   const { viewingAddress, isViewingOtherAddress } = useAccount();
-  const { suppliedPositions, borrowedPositions, isLoading, hasLoadedOnce } = useNostraLendingPositions();
+  const { suppliedPositions, borrowedPositions, hasLoadedOnce, error, retry } = useNostraLendingPositions();
   const setProtocolTotals = useSetProtocolTotals();
 
   useEffect(() => {
-    if (isLoading) {
+    if (!hasLoadedOnce) {
       return;
     }
 
@@ -22,22 +21,32 @@ export const NostraProtocolView: FC = () => {
     );
 
     setProtocolTotals("Nostra", totalSupplied, totalBorrowed);
-  }, [borrowedPositions, isLoading, setProtocolTotals, suppliedPositions]);
+  }, [borrowedPositions, hasLoadedOnce, setProtocolTotals, suppliedPositions]);
 
   return (
-    <ProtocolView
-      protocolName="Nostra"
-      protocolIcon="/logos/nostra.svg"
-      suppliedPositions={suppliedPositions}
-      borrowedPositions={borrowedPositions}
-      forceShowAll={!viewingAddress}
-      networkType="starknet"
-      disableMoveSupply
-      disableLoop
-      readOnly={isViewingOtherAddress}
-      autoExpandOnPositions
-      hasLoadedOnce={hasLoadedOnce}
-    />
+    <>
+      {error && (
+        <div role="alert" className="p-3 text-sm">
+          Some Nostra data is unavailable.{" "}
+          <button className="btn btn-sm" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
+      <ProtocolView
+        protocolName="Nostra"
+        protocolIcon="/logos/nostra.svg"
+        suppliedPositions={suppliedPositions}
+        borrowedPositions={borrowedPositions}
+        forceShowAll={!viewingAddress}
+        networkType="starknet"
+        disableMoveSupply
+        disableLoop
+        readOnly={isViewingOtherAddress}
+        autoExpandOnPositions
+        hasLoadedOnce={hasLoadedOnce}
+      />
+    </>
   );
 };
 

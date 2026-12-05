@@ -1,6 +1,8 @@
 import { useMemo } from "react";
-import { Address } from "viem";
-import { useReadContract } from "wagmi";
+import { type Address, parseAbi } from "viem";
+import { useQuery } from "@tanstack/react-query";
+import { getContractAddress } from "~~/utils/constants/contracts";
+import { usePublicClient, useReadContract } from "wagmi";
 import { useDeployedContractInfo } from "~~/hooks/scaffold-eth/useDeployedContractInfo";
 
 /**
@@ -13,6 +15,9 @@ export interface ReserveConfig {
   ltv: bigint;             // Loan-to-value in basis points (0-10000)
   liquidationThreshold: bigint; // Liquidation threshold in basis points
   decimals: number;
+  usageAsCollateralEnabled?: boolean;
+  borrowingEnabled?: boolean;
+  isListed?: boolean;
 }
 
 /**
@@ -98,14 +103,16 @@ export function calculatePredictedPosition(
 export function useAaveReserveConfigs(
   tokens: Address[],
   chainId?: number,
-  enabled = true
+  enabled = true,
+  contractName: "AaveGatewayView" | "SparkGatewayView" | "ZeroLendGatewayView" = "AaveGatewayView",
 ) {
   const { data: gatewayInfo } = useDeployedContractInfo({
-    contractName: "AaveGatewayView",
+    contractName,
     chainId: chainId,
   } as any);
 
   const { data, isLoading, error } = useReadContract({
+    chainId,
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
     functionName: "getReserveConfigs",
@@ -122,7 +129,9 @@ export function useAaveReserveConfigs(
       price: BigInt(c.price || 0),
       ltv: BigInt(c.ltv || 0),
       liquidationThreshold: BigInt(c.liquidationThreshold || 0),
-      decimals: Number(c.decimals || 18),
+      decimals: Number(c.decimals ?? 18),
+      usageAsCollateralEnabled: c.usageAsCollateralEnabled,
+      borrowingEnabled: c.borrowingEnabled,
     }));
   }, [data]);
 
@@ -143,6 +152,7 @@ export function useCompoundReserveConfigs(
   } as any);
 
   const { data, isLoading, error } = useReadContract({
+    chainId,
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
     functionName: "getReserveConfigs",
@@ -159,7 +169,7 @@ export function useCompoundReserveConfigs(
       price: BigInt(c.price || 0),
       ltv: BigInt(c.ltv || 0),
       liquidationThreshold: BigInt(c.liquidationThreshold || 0),
-      decimals: Number(c.decimals || 18),
+      decimals: Number(c.decimals ?? 18),
     }));
   }, [data]);
 
@@ -179,6 +189,7 @@ export function useVenusReserveConfigs(
   } as any);
 
   const { data, isLoading, error } = useReadContract({
+    chainId,
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
     functionName: "getReserveConfigs",
@@ -195,7 +206,8 @@ export function useVenusReserveConfigs(
       price: BigInt(c.price || 0),
       ltv: BigInt(c.ltv || 0),
       liquidationThreshold: BigInt(c.liquidationThreshold || 0),
-      decimals: Number(c.decimals || 18),
+      decimals: Number(c.decimals ?? 18),
+      isListed: c.isListed,
     }));
   }, [data]);
 
@@ -215,11 +227,12 @@ export function useReserveConfigs(
   const protocolLower = protocol.toLowerCase();
 
   // Determine which protocol hook to use
-  const isAave = protocolLower.includes("aave");
+  const isAave = protocolLower.includes("aave") || protocolLower === "spark" || protocolLower === "zerolend";
   const isCompound = protocolLower.includes("compound");
   const isVenus = protocolLower.includes("venus");
 
-  const aaveResult = useAaveReserveConfigs(tokens, chainId, enabled && isAave);
+  const view = protocolLower === "spark" ? "SparkGatewayView" : protocolLower === "zerolend" ? "ZeroLendGatewayView" : "AaveGatewayView";
+  const aaveResult = useAaveReserveConfigs(tokens, chainId, enabled && isAave, view);
   const compoundResult = useCompoundReserveConfigs(market, chainId, enabled && isCompound);
   const venusResult = useVenusReserveConfigs(chainId, enabled && isVenus);
 
@@ -240,105 +253,85 @@ export interface EModeCategory {
   liquidationThreshold: number; // in basis points
   liquidationBonus: number; // in basis points
   label: string;
+  collateralBitmap?: bigint;
+  borrowableBitmap?: bigint;
 }
 
-/**
- * Hook for predictive LTV in multiply/leverage modals
- * Returns the max leverage based on the specific collateral's LTV
- * 
- * @param protocol - Protocol name (e.g., "aave")
- * @param collateralToken - Collateral token address
- * @param debtToken - Debt token address
- * @param market - Market address (for Compound)
- * @param chainId - Chain ID
- * @param safetyBuffer - Safety buffer for max leverage calculation (default 0.90)
- * @param eMode - Optional E-Mode category that overrides LTV/liquidation threshold
- */
-export function usePredictiveMaxLeverage(
+const poolAbi = parseAbi([
+  "function getPool() view returns (address)",
+  "function getUserEMode(address user) view returns (uint8)",
+  // Reserve ID is the seventh static return word in the Aave V3 Pool's getReserveData struct.
+  "function getReserveData(address asset) view returns (uint256,uint128,uint128,uint128,uint128,uint40,uint16)",
+]);
+
+type MultiplyEMode = { id: number; collateralEligible: boolean; debtEligible: boolean };
+type CandidateLimits = { borrowBps: bigint; liquidationBps: bigint };
+
+export function selectedReserveLimits(
   protocol: string,
-  collateralToken: Address | undefined,
-  debtToken: Address | undefined,
-  market?: Address,
-  chainId?: number,
-  safetyBuffer = 0.90,
-  eMode?: EModeCategory | null
+  collateral: ReserveConfig | undefined,
+  debt: ReserveConfig | undefined,
+  mode: MultiplyEMode | undefined,
+  category?: EModeCategory | null,
+): CandidateLimits | undefined {
+  if (!collateral || collateral.price <= 0n) return;
+  let borrowBps = collateral.ltv;
+  let liquidationBps = collateral.liquidationThreshold;
+  if (protocol.includes("aave") || protocol === "spark" || protocol === "zerolend") {
+    if (!mode || !debt?.borrowingEnabled || debt.price <= 0n) return;
+    if (mode.id > 0) {
+      if (!category || category.id !== mode.id || !mode.debtEligible) return;
+      if (mode.collateralEligible) {
+        borrowBps = BigInt(category.ltv);
+        liquidationBps = BigInt(category.liquidationThreshold);
+      }
+    }
+    if (!mode.collateralEligible && !collateral.usageAsCollateralEnabled) return;
+  } else if (protocol.includes("venus") && (!collateral.isListed || !debt?.isListed || debt.price <= 0n)) return;
+  if (borrowBps <= 0n || borrowBps > liquidationBps || liquidationBps > 10000n || borrowBps >= 10000n) return;
+  return { borrowBps, liquidationBps };
+}
+
+export function useMultiplyReserveLimits(
+  protocolName: string,
+  collateral: Address | undefined,
+  debt: Address | undefined,
+  chainId: number,
+  user: Address | undefined,
+  enabled: boolean,
+  category?: EModeCategory | null,
 ) {
-  const tokens = useMemo(() => {
-    const result: Address[] = [];
-    if (collateralToken) result.push(collateralToken);
-    if (debtToken && debtToken !== collateralToken) result.push(debtToken);
-    return result;
-  }, [collateralToken, debtToken]);
-
-  const { configs, isLoading, error } = useReserveConfigs(
-    protocol,
-    tokens,
-    market,
-    chainId,
-    tokens.length > 0
-  );
-
-  const result = useMemo(() => {
-    // Find collateral config
-    const collateralConfig = configs.find(
-      c => c.token.toLowerCase() === collateralToken?.toLowerCase()
-    );
-
-    // Check if E-Mode is active
-    const isEModeActive = eMode && eMode.id > 0;
-
-    // If no collateral config AND no E-Mode, return safe defaults
-    if (!collateralConfig && !isEModeActive) {
+  const protocol = protocolName.toLowerCase();
+  const aave = protocol.includes("aave") || protocol === "spark" || protocol === "zerolend";
+  const tokens = useMemo(() => [...new Set([collateral, debt].filter((token): token is Address => !!token))], [collateral, debt]);
+  // The Compound gateway accepts the base (borrowed) token as its market identifier.
+  const reserve = useReserveConfigs(protocol, tokens, debt, chainId, enabled);
+  const client = usePublicClient({ chainId });
+  const gateway = getContractAddress(chainId, protocol === "spark" ? "SparkGatewayWrite" : protocol === "zerolend" ? "ZeroLendGatewayWrite" : "AaveGatewayWrite");
+  const mode = useQuery({
+    queryKey: ["multiply-emode", chainId, gateway, user, collateral, debt, category?.id, String(category?.collateralBitmap), String(category?.borrowableBitmap)],
+    enabled: enabled && aave && !!user && !!gateway && !!client && !!collateral && !!debt,
+    staleTime: 0,
+    refetchOnMount: true,
+    queryFn: async (): Promise<MultiplyEMode> => {
+      if (!client || !gateway || !user || !collateral || !debt) throw new Error("Missing lending market details.");
+      const pool = await client.readContract({ address: gateway, abi: poolAbi, functionName: "getPool" });
+      const id = Number(await client.readContract({ address: pool, abi: poolAbi, functionName: "getUserEMode", args: [user] }));
+      if (id === 0 || !category || id !== category.id || category.collateralBitmap == null || category.borrowableBitmap == null)
+        return { id, collateralEligible: false, debtEligible: false };
+      const [collateralReserve, debtReserve] = await Promise.all([collateral, debt].map(token =>
+        client.readContract({ address: pool, abi: poolAbi, functionName: "getReserveData", args: [token] }),
+      ));
       return {
-        maxLtv: 0,
-        liquidationThreshold: 0,
-        maxLeverage: 2, // Safe default
-        collateralConfig: undefined,
-        debtConfig: undefined,
-        isEModeActive: false,
+        id,
+        collateralEligible: (category.collateralBitmap & (1n << BigInt(collateralReserve[6]))) !== 0n,
+        debtEligible: (category.borrowableBitmap & (1n << BigInt(debtReserve[6]))) !== 0n,
       };
-    }
-
-    // Use E-Mode LTV/liquidation threshold if active, otherwise use asset's standard values
-    // E-Mode takes priority since it overrides asset-specific values
-    const maxLtvBps = isEModeActive ? eMode.ltv : Number(collateralConfig?.ltv || 0);
-    const liqThresholdBps = isEModeActive ? eMode.liquidationThreshold : Number(collateralConfig?.liquidationThreshold || 0);
-
-    // Convert from basis points to percentage
-    const maxLtvPercent = maxLtvBps / 100; // bps to % (e.g., 9300 -> 93)
-    const liqThresholdPercent = liqThresholdBps / 100;
-    
-    // Calculate max leverage: 1 / (1 - LTV)
-    // The protocol's LTV vs liquidation threshold gap is the safety margin
-    const effectiveLtv = (maxLtvPercent / 100) * safetyBuffer;
-    
-    let maxLeverage: number;
-    if (effectiveLtv <= 0) {
-      maxLeverage = 1; // No leverage if LTV is 0
-    } else if (effectiveLtv >= 0.99) {
-      maxLeverage = 100; // Cap at 100x for extremely high LTV
-    } else {
-      maxLeverage = 1 / (1 - effectiveLtv);
-    }
-
-    const debtConfig = configs.find(
-      c => c.token.toLowerCase() === debtToken?.toLowerCase()
-    );
-
-    return {
-      maxLtv: maxLtvPercent,
-      liquidationThreshold: liqThresholdPercent,
-      maxLeverage: Math.round(maxLeverage * 100) / 100,
-      collateralConfig,
-      debtConfig,
-      isEModeActive: !!isEModeActive,
-    };
-  }, [configs, collateralToken, debtToken, safetyBuffer, eMode]);
-
+    },
+  });
+  const match = (token?: Address) => reserve.configs.find(c => c.token.toLowerCase() === token?.toLowerCase());
   return {
-    ...result,
-    isLoading,
-    error,
-    configs,
+    limits: reserve.error || (aave && (mode.isError || mode.isFetching)) ? undefined : selectedReserveLimits(protocol, match(collateral), match(debt), mode.data, category),
+    isLoading: reserve.isLoading || (aave && mode.isLoading),
   };
 }

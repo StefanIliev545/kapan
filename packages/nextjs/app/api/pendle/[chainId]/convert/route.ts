@@ -1,55 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
+import { addressPattern, pendleResponse, validChain } from "../../proxy.server";
 
-export async function GET(
-    request: NextRequest,
-    { params }: { params: Promise<{ chainId: string }> }
-) {
-    const { chainId } = await params;
-    const searchParams = request.nextUrl.searchParams;
+// The same router accepted by the deployed Kapan Pendle gateways and wallet approval flow.
+const PENDLE_ROUTER = "0x888888888889758f76e7103c6cbf23abbf58f946";
+const positiveAmount = (value: unknown) => typeof value === "string" && /^[1-9]\d{0,77}$/.test(value);
 
-    const url = `https://api-v2.pendle.finance/core/v2/sdk/${chainId}/convert?${searchParams.toString()}`;
+export async function GET(request: Request, { params }: { params: Promise<{ chainId: string }> }) {
+  const { chainId } = await params;
+  const { searchParams } = new URL(request.url);
+  const list = (name: string) => searchParams.getAll(name).flatMap(value => value.split(","));
+  const inputs = list("tokensIn");
+  const outputs = list("tokensOut");
+  const amounts = list("amountsIn");
+  if (
+    !validChain(chainId) ||
+    !addressPattern.test(searchParams.get("receiver") ?? "") ||
+    !inputs.length ||
+    !outputs.length ||
+    inputs.length !== amounts.length ||
+    ![...inputs, ...outputs].every(token => addressPattern.test(token)) ||
+    !amounts.every(positiveAmount)
+  ) {
+    return Response.json({ error: "Invalid Pendle convert request" }, { status: 400 });
+  }
 
-    try {
-        const response = await fetch(url, {
-            headers: {
-                Accept: "application/json",
-            },
-        });
-
-        const text = await response.text();
-        let data: unknown;
-
-        try {
-            data = JSON.parse(text);
-        } catch (error) {
-            console.error("Pendle convert returned non-JSON", error, text);
-            return NextResponse.json(
-                { error: "Pendle API returned invalid response", details: text },
-                { status: 500 }
-            );
-        }
-
-        const parsed = data as { error?: string; message?: string };
-
-        if (!response.ok || parsed.error) {
-            const errorMessage = parsed.error || parsed.message || "Pendle API error";
-            console.error("Pendle API error", errorMessage, data);
-            return NextResponse.json(
-                {
-                    error: errorMessage,
-                    description: parsed.message || text,
-                    statusCode: response.status,
-                },
-                { status: response.status }
-            );
-        }
-
-        return NextResponse.json(data);
-    } catch (error) {
-        console.error("Pendle proxy error", error);
-        return NextResponse.json(
-            { error: "Failed to fetch from Pendle API" },
-            { status: 500 }
-        );
-    }
+  for (const name of ["tokensIn", "tokensOut", "amountsIn", "aggregators"]) {
+    if (searchParams.has(name)) searchParams.set(name, list(name).join(","));
+  }
+  return pendleResponse(request, `/core/v2/sdk/${chainId}/convert?${searchParams}`, data => {
+    const route = data.routes?.[0];
+    const tx = route?.tx;
+    return (
+      Array.isArray(data.inputs) &&
+      data.inputs.length === inputs.length &&
+      inputs.every(
+        (token, i) =>
+          data.inputs[i]?.token?.toLowerCase() === token.toLowerCase() && data.inputs[i].amount === amounts[i],
+      ) &&
+      typeof tx?.to === "string" &&
+      tx.to.toLowerCase() === PENDLE_ROUTER &&
+      typeof tx.data === "string" &&
+      /^0x(?:[\da-f]{2}){4,}$/i.test(tx.data) &&
+      Array.isArray(route.outputs) &&
+      route.outputs.length === outputs.length &&
+      outputs.every(
+        (token, i) =>
+          route.outputs[i]?.token?.toLowerCase() === token.toLowerCase() && positiveAmount(route.outputs[i].amount),
+      )
+    );
+  });
 }

@@ -1,155 +1,60 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useScaffoldStarkProfile } from "../useScaffoldStarkProfile";
-import scaffoldConfig from "~~/scaffold.config";
 
-const createMockResponse = (data: any): Response => {
-  return {
-    ok: true,
-    json: () => Promise.resolve(data),
-    headers: new Headers(),
-    redirected: false,
-    status: 200,
-    statusText: "OK",
-    type: "basic",
-    url: "",
-    clone: () => createMockResponse(data),
-    body: null,
-    bodyUsed: false,
-    arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-    blob: () => Promise.resolve(new Blob()),
-    formData: () => Promise.resolve(new FormData()),
-    text: () => Promise.resolve(JSON.stringify(data)),
-  } as Response;
-};
+const { network } = vi.hoisted(() => ({ network: { network: "mainnet" } }));
+vi.mock("~~/scaffold.config", () => ({ default: { targetSNNetworks: [network] } }));
 
-global.fetch = vi.fn((url) => {
-  if (url.includes("addr_to_domain")) {
-    return Promise.resolve(createMockResponse({ domain: "testuser" }));
-  } else if (url.includes("domain_to_data")) {
-    return Promise.resolve(
-      createMockResponse({ id: "123", domain: { domain: "Test User" } }),
-    );
-  } else if (url.includes("/uri")) {
-    return Promise.resolve(createMockResponse({ image: "test.jpg" }));
-  }
-  return Promise.reject(new Error("Unknown URL"));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  network.network = "mainnet";
 });
-
-//Mock the fetchProfileFromApi function
-vi.mock("../useScaffoldStarkProfile", async () => {
-  const actual = await import("../useScaffoldStarkProfile");
-  return {
-    ...(typeof actual === "object" ? actual : {}),
-    fetchProfileFromApi: vi.fn().mockResolvedValue({
-      name: "Test User",
-      profilePicture: "test.jpg",
-    }),
-    shouldUseProfile: vi.fn().mockReturnValue(true),
-  };
-});
-
-// Mock the scaffoldConfig
-vi.mock(
-  "~~/scaffold.config",
-  async (importOriginal: () => Promise<{ default: any }>) => {
-    const actual = await importOriginal();
-    return {
-      ...(typeof actual === "object" ? actual : {}),
-      default: {
-        targetNetworks: [
-          {
-            network: "mainnet",
-          },
-        ],
-      },
-    };
-  },
-);
 
 describe("useScaffoldStarkProfile", () => {
-  it("should fetch and return profile data successfully", async () => {
-    const testAddress = "0x123";
-
-    // Render the hook
-    const { result } = renderHook(() => useScaffoldStarkProfile(testAddress));
-
-    // Wait for the hook to fetch and resolve the data
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    // Validate that the data matches the mock profile
-    expect(result.current.data).toEqual({
-      name: "Test User",
-      profilePicture: "test.jpg",
-    });
-  });
-  it("should handle undefined address", async () => {
-    const { result } = renderHook(() => useScaffoldStarkProfile(undefined));
-
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    // Since address is undefined, data should be undefined
-    expect(result.current.data).toEqual({
-      name: "",
-      profilePicture: "",
-    });
-  });
-  it("should handle invalid address", async () => {
-    const invalidAddress = "";
-
-    // Render the hook
-    const { result } = renderHook(() =>
-      // @ts-ignore
-      useScaffoldStarkProfile(invalidAddress),
-    );
-
-    // Wait for the hook to fetch and resolve the data
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    // Validate that the data is undefined due to invalid address
-    expect(result.current.data).toEqual({
-      name: "",
-      profilePicture: "",
-    });
-  });
-  it("should skip profile fetch if shouldUseProfile returns false", async () => {
-    // Override the network to a non-supported network for this test
-    vi.spyOn(scaffoldConfig, "targetSNNetworks", "get").mockReturnValue([
-      {
-        // @ts-ignore
-        network: "testnet",
-      },
-    ]);
-
-    const testAddress = "0x123";
-
-    const { result } = renderHook(() => useScaffoldStarkProfile(testAddress));
-
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    // Since the network is not supported, no profile should be fetched
-    expect(result.current.data).toEqual({
-      name: "",
-      profilePicture: "",
-    });
+  it("resolves the name and avatar from the three profile endpoints", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ domain: "alice.stark" }))
+      .mockResolvedValueOnce(Response.json({ id: "0x7b", domain: { domain: "alice.stark" } }))
+      .mockResolvedValueOnce(Response.json({ image: "avatar.jpg" }));
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useScaffoldStarkProfile("0x123"));
+    await waitFor(() => expect(result.current.data).toEqual({ name: "alice.stark", profilePicture: "avatar.jpg" }));
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(["/addr_to_domain", "/domain_to_data", "/uri"]);
+    expect(fetch.mock.calls[2][0]).toContain("id=123");
   });
 
-  it("should handle API failure and return empty profile data", async () => {
-    // Mocking the fetch function to simulate a failed API call
-    global.fetch = vi.fn().mockRejectedValue(new Error("API error"));
+  it.each([undefined, "" as `0x${string}`])("handles empty address %s without a network request", address => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useScaffoldStarkProfile(address));
+    expect(result.current).toEqual({ data: { name: "", profilePicture: "" }, isLoading: false });
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
-    const testAddress = "0x123";
+  it("skips unsupported networks", () => {
+    network.network = "testnet";
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useScaffoldStarkProfile("0x123"));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result.current.isLoading).toBe(false);
+  });
 
-    // Render the hook
-    const { result } = renderHook(() => useScaffoldStarkProfile(testAddress));
+  it("clears the loading state after an API failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+    const { result } = renderHook(() => useScaffoldStarkProfile("0x123"));
+    await waitFor(() => expect(result.current).toEqual({ data: { name: "", profilePicture: "" }, isLoading: false }));
+  });
 
-    // Wait for the hook to resolve
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    // Validate that the profile data is empty due to API failure
-    expect(result.current.data).toEqual({
-      name: "",
-      profilePicture: "",
+  it("cancels the previous wallet's request on disconnect", () => {
+    const fetch = vi.fn().mockReturnValue(new Promise(() => undefined));
+    vi.stubGlobal("fetch", fetch);
+    const view = renderHook(({ address }: { address?: `0x${string}` }) => useScaffoldStarkProfile(address), {
+      initialProps: { address: "0x123" },
     });
+    const signal = fetch.mock.calls[0][1].signal;
+    view.rerender({ address: undefined });
+    expect(signal.aborted).toBe(true);
+    expect(view.result.current.isLoading).toBe(false);
   });
 });

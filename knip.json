@@ -4,13 +4,16 @@
     "packages/nextjs": {
       "entry": [
         "app/**/*.{ts,tsx}",
-        "pages/**/*.{ts,tsx}"
+        "components/**/*.stories.{ts,tsx}",
+        ".storybook/mocks/next-image.tsx",
+        "scripts/**/*.{ts,mjs}"
       ],
-      "project": ["**/*.{ts,tsx}"],
+      "project": ["**/*.{ts,tsx,mjs}"],
       "ignore": [
         "**/*.test.{ts,tsx}",
         "contracts/**",
-        ".next/**"
+        ".next/**",
+        "storybook-static/**"
       ],
       "ignoreDependencies": [
         "autoprefixer",

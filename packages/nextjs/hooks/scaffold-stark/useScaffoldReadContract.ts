@@ -4,7 +4,7 @@ import { useNetwork, useReadContract } from "@starknet-react/core";
 import type { PlaceholderDataFunction, UseQueryOptions } from "@tanstack/react-query";
 import type { BlockNumber } from "starknet";
 import { BlockTag } from "starknet";
-import { useDeployedContractInfo } from "~~/hooks/scaffold-stark";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
 import { useStarkBlockNumber } from "./useBlockNumberContext";
 import { replacer } from "~~/utils/scaffold-stark/common";
 import type {

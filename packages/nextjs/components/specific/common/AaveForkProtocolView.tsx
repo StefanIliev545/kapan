@@ -2,7 +2,7 @@
 
 import { FC, useCallback, useEffect, useMemo, useState } from "react";
 import { Cog6ToothIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
-import type { ProtocolPosition } from "../../ProtocolView";
+import type { ProtocolPosition } from "../../protocol-view/protocolView.types";
 import { SupplyPosition } from "../../SupplyPosition";
 import { BorrowPosition } from "../../BorrowPosition";
 import { EModeToggle } from "../aave/EModeToggle";
@@ -13,11 +13,10 @@ import { CollateralSwapModal } from "../../modals/CollateralSwapModal";
 import { CollapsibleSection } from "~~/components/common/CollapsibleSection";
 import { BaseProtocolHeader, type HeaderMetric } from "./BaseProtocolHeader";
 import { CrossTopologyMarketsSection } from "./CrossTopologyMarketsSection";
-import { CrossPositionLayout } from "~~/components/positions/CrossPositionLayout";
+import { CrossPositionActions, CrossPositionLayout } from "~~/components/positions/CrossPositionLayout";
 import {
   UtilizationWithTooltip,
   UtilizationMobile,
-  calculateUtilizationMetrics,
   type CollateralBreakdownItem,
 } from "./UtilizationTooltip";
 import type { SwapAsset } from "../../modals/SwapModalShell";
@@ -36,7 +35,6 @@ import { useModal } from "~~/hooks/useModal";
 import { useADLContracts } from "~~/hooks/useADLOrder";
 import { useActiveADL, formatLtvPercent } from "~~/hooks/useConditionalOrders";
 import { LoadingSpinner } from "~~/components/common/Loading";
-import { AddButton } from "~~/components/common/AddButton";
 import { PositionManager } from "~~/utils/position";
 import type { Address } from "viem";
 
@@ -64,13 +62,13 @@ function positionToSwapAsset(pos: ProtocolPosition): SwapAsset {
   return {
     symbol: pos.name,
     address: pos.tokenAddress as `0x${string}`,
-    decimals: pos.tokenDecimals || 18,
+    decimals: pos.tokenDecimals ?? 18,
     rawBalance: pos.tokenBalance || 0n,
-    balance: Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals || 18),
+    balance: Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals ?? 18),
     icon: pos.icon,
     price: pos.tokenPrice,
     usdValue: pos.tokenPrice
-      ? (Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals || 18)) * (Number(pos.tokenPrice) / 1e8)
+      ? (Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals ?? 18)) * (Number(pos.tokenPrice) / 1e8)
       : undefined,
   };
 }
@@ -124,13 +122,13 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
   }, [chainId]);
 
   // ── Data fetching ──────────────────────────────────────────────
-  const { suppliedPositions, borrowedPositions, hasLoadedOnce } = useAaveLikeLendingPositions(
+  const { suppliedPositions, borrowedPositions, hasLoadedOnce, readError, balancesComplete } = useAaveLikeLendingPositions(
     viewContractName,
     chainId,
   );
 
   // ── Risk parameters ────────────────────────────────────────────
-  const { ltvBps, effectiveLltvBps } = useGatewayWithRiskParams(viewContractName as ViewGatewayContractName, chainId);
+  const { ltvBps, lltvBps, effectiveLltvBps, maxBorrowLtvBps, hasRiskData } = useGatewayWithRiskParams(viewContractName as ViewGatewayContractName, chainId);
 
   // ── E-Mode ─────────────────────────────────────────────────────
   const { userEMode, userEModeId } = useAaveLikeEMode(chainId, viewContractName, writeContractName);
@@ -230,7 +228,7 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
   );
   const totalDebtUsd = useMemo(
     () => activeDebt.reduce((sum, d) => {
-      const balance = Number(d.tokenBalance || 0n) / 10 ** (d.tokenDecimals || 18);
+      const balance = Number(d.tokenBalance || 0n) / 10 ** (d.tokenDecimals ?? 18);
       const price = d.tokenPrice ? Number(d.tokenPrice) / 1e8 : 0;
       return sum + BigInt(Math.round(balance * price * 1e8));
     }, 0n),
@@ -244,10 +242,7 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
   const selectedDebt = activeDebt[0]; // First debt for ADL modal
 
   // ── Utilization & collateral breakdown ────────────────────────
-  const { utilizationPercentage } = useMemo(
-    () => calculateUtilizationMetrics(metrics.totalSupplied, metrics.totalBorrowed, ltvBps, effectiveLltvBps),
-    [metrics.totalSupplied, metrics.totalBorrowed, ltvBps, effectiveLltvBps],
-  );
+  const utilizationPercentage = hasRiskData && lltvBps > 0n ? Number(ltvBps) * 100 / Number(lltvBps) : null;
 
   // Fetch per-token reserve configs for ALL supply positions (needed for both tooltip and loop filtering)
   const allSupplyTokenAddresses = useMemo(
@@ -258,6 +253,7 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
     allSupplyTokenAddresses,
     chainId,
     allSupplyTokenAddresses.length > 0,
+    viewContractName,
   );
 
   const collateralBreakdown = useMemo((): CollateralBreakdownItem[] => {
@@ -299,13 +295,13 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
 
   // ── Position manager for borrow/deposit modals (correct LTV display) ──
   const borrowPosition = useMemo(() => {
-    if (metrics.totalSupplied <= 0) return undefined;
+    if (metrics.totalSupplied <= 0 || maxBorrowLtvBps <= 0n) return undefined;
     return new PositionManager(
       metrics.totalSupplied,
       metrics.totalBorrowed,
-      Number(ltvBps > 0n ? ltvBps : 7500n),
+      Number(maxBorrowLtvBps),
     );
-  }, [metrics.totalSupplied, metrics.totalBorrowed, ltvBps]);
+  }, [metrics.totalSupplied, metrics.totalBorrowed, maxBorrowLtvBps]);
 
   // ── Auto-expand on positions ───────────────────────────────────
   useEffect(() => {
@@ -337,15 +333,15 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
 
   // ── Header metrics ─────────────────────────────────────────────
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: balancesComplete ? metrics.netBalance : null, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: balancesComplete ? metrics.netYield30d : null, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: balancesComplete ? metrics.netApyPercent : null, type: "apy" },
     {
       label: "Utilization",
       value: null,
       type: "custom",
       customRender: (hasData: boolean) => {
-        if (!hasData || !hasDebt) {
+        if (!hasData || !hasDebt || utilizationPercentage === null) {
           return <span className={`font-mono text-xs font-bold tabular-nums ${MetricColors.MUTED}`}>{"\u2014"}</span>;
         }
         return (
@@ -366,13 +362,13 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
         );
       },
     },
-  ], [metrics, hasDebt, utilizationPercentage, collateralBreakdown, totalDebtUsdNumber]);
+  ], [metrics, balancesComplete, hasDebt, utilizationPercentage, collateralBreakdown, totalDebtUsdNumber]);
 
   // ── Positions toolbar (E-Mode + ADL) ─────────────────────────────
   const positionsToolbar = useMemo(() => {
     if (!address) return null;
     return (
-      <div className="flex items-center justify-end gap-2 px-3 pb-2">
+      <div className="flex flex-wrap items-center gap-1">
         <EModeToggle
           chainId={chainId}
           onEModeChanged={handleEModeChanged}
@@ -380,66 +376,52 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
           writeContractName={writeContractName}
         />
         {userEModeId > 0 && userEMode && (
-          <span className="text-primary whitespace-nowrap text-xs">
+          <span className="whitespace-nowrap text-xs text-primary">
             {userEMode.label} (LTV {(userEMode.ltv / 100).toFixed(0)}%)
           </span>
         )}
         {isADLSupported && (
           <button
             onClick={(e) => { e.stopPropagation(); adlModal.open(); }}
+            disabled={!selectedDebt}
             className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors ${
               hasActiveADL
-                ? "text-success hover:text-success/80 hover:bg-success/10"
-                : "text-base-content/50 hover:text-base-content hover:bg-base-200"
+                ? "text-success hover:bg-success/10 hover:text-success/80"
+                : "text-base-content/75 hover:bg-base-200 hover:text-base-content disabled:cursor-not-allowed disabled:opacity-60"
             }`}
             title={
               hasActiveADL && triggerLtvBps && targetLtvBps
                 ? `ADL Active: Triggers at ${formatLtvPercent(triggerLtvBps)} → ${formatLtvPercent(targetLtvBps)}`
-                : "Auto-Deleverage Protection"
+                : selectedDebt ? "Auto-deleverage protection" : "Borrow first to set up debt protection"
             }
             type="button"
           >
             {hasActiveADL ? <ShieldCheckIcon className="size-4" /> : <Cog6ToothIcon className="size-4" />}
             <span>Automate</span>
-            {hasActiveADL && <span className="bg-success size-2 rounded-full" />}
+            {hasActiveADL && <span className="size-2 rounded-full bg-success" />}
           </button>
         )}
       </div>
     );
   }, [address, chainId, viewContractName, writeContractName, handleEModeChanged,
     userEModeId, userEMode, isADLSupported, adlModal,
-    hasActiveADL, triggerLtvBps, targetLtvBps]);
+    hasActiveADL, triggerLtvBps, targetLtvBps, selectedDebt]);
 
-  // ── Collateral footer (Add Supply + Add Loop) ─────────────────
-  const collateralFooter = useMemo(() => {
-    if (!address) return null;
-    return (
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <AddButton onClick={supplySelectModal.open} label="Add Supply" />
-        <AddButton
-          onClick={multiplyModal.open}
-          label="Add Loop"
-          variant="secondary"
-          disabled={!canLoop}
-          title={loopTitle}
-        />
-      </div>
-    );
-  }, [address, supplySelectModal, multiplyModal, canLoop, loopTitle]);
-
-  // ── Debt footer (Add Borrow) ──────────────────────────────────
-  const debtFooter = useMemo(() => {
-    if (!address) return null;
-    return (
-      <div>
-        <AddButton onClick={borrowSelectModal.open} label="Add Borrow" />
-      </div>
-    );
-  }, [address, borrowSelectModal]);
+  const positionActions = address && (
+    <CrossPositionActions
+      onSupply={supplySelectModal.open}
+      onBorrow={hasPositions && positionGroup ? borrowSelectModal.open : undefined}
+      onLoop={multiplyModal.open}
+      canLoop={canLoop}
+      loopTitle={loopTitle}
+    >
+      {positionsToolbar}
+    </CrossPositionActions>
+  );
 
   // ── Render ─────────────────────────────────────────────────────
   return (
-    <div key={refreshKey} className={`hide-scrollbar flex w-full flex-col ${isCollapsed ? "p-1" : "space-y-2 py-2 sm:p-3"}`}>
+    <div key={refreshKey} className="hide-scrollbar flex w-full min-w-0 flex-col">
       {/* Protocol Header */}
       <BaseProtocolHeader
         protocolName={protocolName}
@@ -464,18 +446,17 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
 
       {/* Positions Section */}
       {!isCollapsed && (
-        <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-          <div className="card-body p-4">
-            {!hasLoadedOnce ? (
+        <div className="px-3.5 py-3 sm:px-4">
+            {hasLoadedOnce && (!balancesComplete || readError) && <p role="status" className="text-sm">Some {protocolName} balances or prices are unavailable.</p>}
+            {readError && !hasLoadedOnce ? (
+              <p role="status" className="p-3 text-sm">{protocolName} balances are unavailable.</p>
+            ) : !hasLoadedOnce ? (
               <div className="flex justify-center py-4">
                 <LoadingSpinner />
               </div>
             ) : hasPositions && positionGroup ? (
               <CrossPositionLayout
                 group={positionGroup}
-                header={positionsToolbar}
-                collateralFooter={collateralFooter}
-                debtFooter={debtFooter}
                 renderCollateral={(token: TokenPosition) => {
                   const pos = activeSupply.find(
                     p => p.tokenAddress.toLowerCase() === token.address.toLowerCase(),
@@ -526,15 +507,9 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
                 }}
               />
             ) : (
-              <div className="space-y-4">
-                {positionsToolbar}
-                <p className="text-base-content/40 py-4 text-center text-sm">
-                  No active positions
-                </p>
-                {collateralFooter}
-              </div>
+              <p className="text-sm text-base-content/75">{balancesComplete && !readError ? "No active positions" : "No positions could be confirmed."}</p>
             )}
-          </div>
+            {hasLoadedOnce && positionActions}
         </div>
       )}
 
@@ -569,8 +544,6 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
           chainId={chainId || 1}
           collaterals={loopCollaterals}
           debtOptions={debtOptions}
-          maxLtvBps={ltvBps > 0n ? ltvBps : 8000n}
-          lltvBps={effectiveLltvBps > 0n ? effectiveLltvBps : 8500n}
           supplyApyMap={supplyApyMap}
           borrowApyMap={borrowApyMap}
           eMode={userEMode}
@@ -590,8 +563,8 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
           debtToken={{
             address: selectedDebt.tokenAddress,
             symbol: selectedDebt.name,
-            decimals: selectedDebt.tokenDecimals || 18,
-            balance: selectedDebt.tokenBalance,
+            decimals: selectedDebt.tokenDecimals ?? 18,
+            price: selectedDebt.tokenPrice,
           }}
           totalCollateralUsd={totalCollateralUsd}
           totalDebtUsd={totalDebtUsd}

@@ -1,5 +1,5 @@
 {
-  "installCommand": "yarn install",
+  "installCommand": "yarn install --immutable",
   "headers": [
     {
       "source": "/logos/(.*)",

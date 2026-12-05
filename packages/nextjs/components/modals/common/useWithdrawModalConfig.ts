@@ -55,7 +55,7 @@ export function useWithdrawModalConfig({
   const decimals = token.decimals ?? 18;
 
   const before = useMemo(
-    () => (decimals ? Number(formatUnits(supplyBalance, decimals)) : 0),
+    () => Number(formatUnits(supplyBalance, decimals)),
     [decimals, supplyBalance]
   );
 

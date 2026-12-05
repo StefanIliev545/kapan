@@ -13,6 +13,9 @@
  * - buildFlowCalls: Build all calls for a flow (for external batching)
  * - simulateInstructions: Simulate instructions before execution
  */
+import { ConfirmationUnavailableError, waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
+import { waitForCallsStatusQueryOptions } from "@wagmi/core/query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import {
   useAccount,
@@ -21,6 +24,7 @@ import {
   usePublicClient,
   useWalletClient,
   useChainId,
+  useConfig,
   useSendCalls,
   useWaitForCallsStatus,
   useCapabilities
@@ -57,11 +61,13 @@ import {
  * Hook for executing transactions
  */
 export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
+  const config = useConfig();
+  const queryClient = useQueryClient();
   const { address: userAddress } = useAccount();
-  const { data: routerContract } = useDeployedContractInfo({ contractName: "KapanRouter" });
   const walletChainId = useChainId();
   // Use provided chainId or fall back to wallet's chainId
   const chainId = options?.chainId ?? walletChainId;
+  const { data: routerContract } = useDeployedContractInfo({ contractName: "KapanRouter", chainId });
   const publicClient = usePublicClient({ chainId });
   const { data: walletClient } = useWalletClient({ chainId });
 
@@ -69,11 +75,18 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
 
   const { writeContract, writeContractAsync, data: hash, isPending } = useWriteContract();
 
-  const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
+  const [replacedHash, setReplacedHash] = useState<Hex>();
+  const { isLoading: isConfirming, data: receipt } = useWaitForTransactionReceipt({
     hash,
+    chainId,
+    onReplaced: ({ reason, replacedTransaction }) => {
+      if (reason !== "repriced") setReplacedHash(replacedTransaction.hash);
+    },
     confirmations: effectiveConfirmations,
     pollingInterval: 1000,
   });
+
+  const isConfirmed = receipt?.status === "success" && hash !== replacedHash;
 
   const [isApproving, setIsApproving] = useState(false);
   const [batchId, setBatchId] = useState<string | undefined>(undefined);
@@ -81,18 +94,19 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
   const [suppressBatchNotifications, setSuppressBatchNotifications] = useState(false);
 
   // EIP-5792 capability detection (Atomic Batching)
-  const { data: capabilities } = useCapabilities({ account: userAddress });
-  const chainIdHex = `0x${chainId.toString(16)}`;
-  const atomicStatus = (capabilities as Record<string, { atomic?: { status?: string } }> | undefined)?.[chainIdHex]?.atomic?.status as
-    | "supported" | "ready" | "unsupported" | undefined;
+  const { data: capabilities } = useCapabilities({ account: userAddress, chainId });
+  const atomicStatus = capabilities?.atomic?.status;
   const canDoAtomicBatch = atomicStatus === "supported" || atomicStatus === "ready";
 
   // Batch execution hooks
   const { sendCallsAsync } = useSendCalls();
-  const { data: batchStatus, isSuccess: isBatchConfirmed, isError: isBatchError } = useWaitForCallsStatus({
+  const { data: batchStatus, isError: batchStatusUnavailable } = useWaitForCallsStatus({
     id: batchId,
     query: { enabled: !!batchId },
   });
+
+  const isBatchConfirmed = batchStatus?.status === "success";
+  const isBatchError = batchStatus?.status === "failure";
 
   // Note: Batch notifications are managed by useTransactionNotifications hook
 
@@ -268,8 +282,8 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
   const executeInstructions = useCallback(async (
     instructions: ProtocolInstruction[]
   ): Promise<string | undefined> => {
-    if (!routerContract || !userAddress) {
-      throw new Error("Router contract or user address not available");
+    if (!routerContract || !userAddress || !publicClient) {
+      throw new Error("Router or wallet unavailable on the selected network.");
     }
 
     let notificationId: string | number | null = null;
@@ -293,7 +307,10 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
           data: inst.data as `0x${string}`,
         }));
 
+        setBatchId(undefined);
         transactionHash = await writeContractAsync({
+          account: userAddress,
+          chainId,
           address: routerContract.address as `0x${string}`,
           abi: routerContract.abi,
           functionName: "processProtocolInstructions",
@@ -306,8 +323,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         throw error;
       }
 
-      const clientChainId = await publicClient?.getChainId();
-      blockExplorerTxURL = clientChainId ? getBlockExplorerTxLink(clientChainId, transactionHash as `0x${string}`) : "";
+      blockExplorerTxURL = getBlockExplorerTxLink(chainId, transactionHash as Hex);
 
       if (notificationId) notification.remove(notificationId);
       notificationId = notification.loading(
@@ -319,13 +335,11 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         />
       );
 
-      if (publicClient && transactionHash) {
-        await publicClient.waitForTransactionReceipt({
-          hash: transactionHash as `0x${string}`,
-          confirmations: effectiveConfirmations,
-          pollingInterval: 1000,
-        });
-      }
+      await waitForSuccessfulReceipt(publicClient, {
+        hash: transactionHash as Hex,
+        confirmations: effectiveConfirmations,
+        pollingInterval: 1000,
+      });
 
       if (notificationId) notification.remove(notificationId);
       notification.success(
@@ -342,6 +356,10 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
       if (notificationId) notification.remove(notificationId);
       console.error("Error executing instructions:", error);
 
+      if (error instanceof ConfirmationUnavailableError) {
+        notification.warning(<TransactionToast step="unconfirmed" txHash={transactionHash} blockExplorerLink={blockExplorerTxURL} />);
+        throw error;
+      }
       const message = formatExecutionError(error);
 
       notification.error(
@@ -354,7 +372,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
       );
       throw new Error(message);
     }
-  }, [routerContract, userAddress, writeContractAsync, publicClient, effectiveConfirmations]);
+  }, [routerContract, userAddress, writeContractAsync, chainId, publicClient, effectiveConfirmations]);
 
   /**
    * Execute a single approval transaction with notifications
@@ -362,7 +380,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
   const executeSingleApproval = useCallback(async (
     authCall: AuthorizationCall
   ): Promise<void> => {
-    if (!publicClient || !walletClient || !userAddress) return;
+    if (!publicClient || !walletClient || !userAddress) throw new Error("Wallet unavailable on the selected network.");
 
     const tokenAddress = authCall.target;
     let tokenSymbol = tokenAddress.substring(0, 6) + "...";
@@ -382,15 +400,10 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         <TransactionToast step="pending" message={`Approving ${tokenSymbol}...`} />
       );
 
-      const currentNonce = await publicClient.getTransactionCount({
-        address: userAddress as Address,
-      });
-
       const approvalHash = await walletClient.sendTransaction({
         account: userAddress as Address,
         to: authCall.target,
         data: authCall.data,
-        nonce: currentNonce,
       });
 
       notification.remove(approvalNotificationId);
@@ -398,12 +411,11 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         <TransactionToast step="sent" txHash={approvalHash} message={`Approving ${tokenSymbol}...`} />
       );
 
-      await publicClient.waitForTransactionReceipt({
+      await waitForSuccessfulReceipt(publicClient, {
         hash: approvalHash as `0x${string}`,
         confirmations: effectiveConfirmations,
         pollingInterval: 1000,
       });
-      await new Promise(resolve => setTimeout(resolve, 100));
 
       notification.remove(approvalNotificationId);
       notification.success(
@@ -421,7 +433,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
   const executeSingleDeauth = useCallback(async (
     call: AuthorizationCall
   ): Promise<void> => {
-    if (!publicClient || !walletClient || !userAddress) return;
+    if (!publicClient || !walletClient || !userAddress) throw new Error("Wallet unavailable on the selected network.");
     if (!call.target || !call.data) return;
 
     let deauthNotifId: string | number | null = null;
@@ -431,15 +443,10 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         <TransactionToast step="pending" message="Revoking permissions..." />
       );
 
-      const currentNonce = await publicClient.getTransactionCount({
-        address: userAddress as Address,
-      });
-
       const txHash = await walletClient.sendTransaction({
         account: userAddress as Address,
         to: call.target,
         data: call.data,
-        nonce: currentNonce,
       });
 
       notification.remove(deauthNotifId);
@@ -447,7 +454,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
         <TransactionToast step="sent" txHash={txHash} message="Revoking permissions..." />
       );
 
-      await publicClient.waitForTransactionReceipt({
+      await waitForSuccessfulReceipt(publicClient, {
         hash: txHash,
         confirmations: effectiveConfirmations,
         pollingInterval: 1000,
@@ -459,6 +466,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
       );
     } catch (e) {
       if (deauthNotifId) notification.remove(deauthNotifId);
+      notification.warning("The transaction completed, but permission revocation was unsuccessful. Check your wallet permissions.");
       logger.warn("Deauth step failed", e);
     }
   }, [publicClient, walletClient, userAddress, effectiveConfirmations]);
@@ -537,23 +545,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
       // 1. Calculate and execute authorizations
       const authCalls = await getAuthorizations(instructions);
 
-      if (authCalls.length === 0) {
-        return await executeInstructions(instructions);
-      }
-
       await executeApprovalsSequentially(authCalls);
-
-      // 2. Execute main logic (Atomic Batch if supported, else standard Tx)
-      if (canDoAtomicBatch && sendCallsAsync) {
-        const deauthCalls = execOptions?.revokePermissions
-          ? await getDeauthorizations(instructions)
-          : [];
-        const calls = buildAtomicBatchCalls(instructions, deauthCalls);
-        const { id } = await sendCallsAsync({ calls, capabilities });
-        setBatchId(id);
-        return id;
-      }
-
       const txHash = await executeInstructions(instructions);
 
       // 3. Post-execution deauthorization (sequential, non-blocking)
@@ -562,6 +554,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
           const deauthCalls = await getDeauthorizations(instructions);
           await executeDeauthsSequentially(deauthCalls);
         } catch (e) {
+          notification.warning("The transaction completed, but router permissions could not be checked.");
           logger.warn("Deauthorization check failed", e);
         }
       }
@@ -580,10 +573,6 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
     getAuthorizations,
     executeInstructions,
     executeApprovalsSequentially,
-    canDoAtomicBatch,
-    sendCallsAsync,
-    capabilities,
-    buildAtomicBatchCalls,
     getDeauthorizations,
     executeDeauthsSequentially,
     chainId,
@@ -650,69 +639,20 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
       throw new Error("Missing context");
     }
 
-    const routerCalldata = buildRouterCalldata(instructions);
-
-    const authCalls = await getAuthorizations(instructions);
-    const filteredAuthCalls = filterValidAuthCalls(authCalls);
-
-    const deauthCalls = shouldRevokeOnChain(chainId, execOptions?.revokePermissions)
-      ? await getDeauthorizations(instructions)
-      : [];
-    const filteredDeauthCalls = filterValidDeauthCalls(deauthCalls);
-
-    const calls = [
-      ...filteredAuthCalls.map(({ target, data }) => ({ to: target as Address, data: data as Hex })),
-      { to: routerContract.address as Address, data: routerCalldata as Hex },
-      ...filteredDeauthCalls.map(({ target, data }) => ({ to: target as Address, data: data as Hex })),
-    ];
-
-    logger.info("[executeFlowBatchedIfPossible] Call order:", {
-      authCallsCount: filteredAuthCalls.length,
-      authCalls: filteredAuthCalls.map(c => ({ to: c.target, dataPrefix: c.data?.slice(0, 10) })),
-      mainCall: { to: routerContract.address, dataPrefix: routerCalldata.slice(0, 10) },
-      deauthCallsCount: filteredDeauthCalls.length,
-      totalCalls: calls.length,
-      callOrder: calls.map((c, i) => ({ index: i, to: c.to, dataPrefix: c.data?.slice(0, 10) })),
-    });
-
-    // Single comprehensive debug log for batched execution
-    const selectorNames: Record<string, string> = {
-      "0xb3fdb079": "setAccountOperator",
-      "0xd1e8f606": "enableCollateral",
-      "0x2edb71be": "enableController",
-    };
-    console.log("[executeFlowBatchedIfPossible] === COMPLETE DEBUG INFO ===", JSON.stringify({
-      user: userAddress,
-      router: routerContract.address,
-      authCalls: filteredAuthCalls.map((c, i) => ({
-        idx: i, to: c.target, selector: c.data?.slice(0, 10),
-        method: selectorNames[c.data?.slice(0, 10) || ""] || "unknown",
-        data: c.data,
-      })),
-      mainCall: { to: routerContract.address, data: routerCalldata },
-      deauthCalls: filteredDeauthCalls.map((c, i) => ({
-        idx: i, to: c.target, selector: c.data?.slice(0, 10), data: c.data,
-      })),
-      allCalls: calls.map((c, i) => ({ idx: i, to: c.to, data: c.data })),
-      totalCalls: calls.length,
-    }, null, 2));
-
-    if (preferBatching) {
-      const { id } = await sendCallsAsync({
-        calls,
-        experimental_fallback: true,
-      });
-
+    if (preferBatching && canDoAtomicBatch) {
+      const calls = await buildFlowCalls(instructions, execOptions);
+      const { id } = await sendCallsAsync({ calls, chainId, account: userAddress, forceAtomic: true });
       setBatchId(id);
-      // Note: Notification is handled by useTransactionNotifications when batchId changes
-      // Don't create a duplicate notification here
-
+      // The form and the notification observer share one confirmation query.
+      const result = await queryClient.fetchQuery(waitForCallsStatusQueryOptions(config, { id }))
+        .catch(error => { throw new ConfirmationUnavailableError(error); });
+      if (result.status !== "success") throw new Error("The wallet reported that the transaction batch failed.");
       return { kind: "batch", id };
     }
 
     const txHash = await executeFlowWithApprovals(instructions, execOptions);
     return txHash ? { kind: "tx", hash: txHash } : undefined;
-  }, [routerContract, userAddress, publicClient, walletClient, buildRouterCalldata, getAuthorizations, sendCallsAsync, executeFlowWithApprovals, getDeauthorizations, chainId]);
+  }, [routerContract, userAddress, publicClient, walletClient, canDoAtomicBatch, buildFlowCalls, sendCallsAsync, executeFlowWithApprovals, chainId, config, queryClient]);
 
   const isAnyConfirmed = isConfirmed || isBatchConfirmed;
 
@@ -751,6 +691,7 @@ export const useTransactionExecutor = (options?: UseKapanRouterV2Options) => {
     batchStatus,
     isBatchConfirmed,
     isBatchError,
+    batchStatusUnavailable,
     canDoAtomicBatch,
     isAnyConfirmed,
     suppressBatchNotifications,

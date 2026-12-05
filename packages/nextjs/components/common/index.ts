@@ -1,11 +1,9 @@
 // Common UI components
 export * from "./AmountDisplay";
 export * from "./CollapsibleSection";
-export * from "./BalanceError";
 export * from "./BalanceSkeleton";
 export * from "./Button";
 export * from "./CallToAction";
-export * from "./FaucetProviderError";
 export * from "./Input";
 export * from "./MorphoMarketSelector";
 export * from "./PendingOrdersDrawer";
@@ -24,9 +22,6 @@ export * from "./TablePagination";
 export * from "./TransactionStatus";
 
 // Header components
-export * from "./HeaderLogo";
-export * from "./MobileMenuButton";
-export * from "./MobileNavigationDrawer";
 
 // Wallet components
 export * from "./WalletButton";

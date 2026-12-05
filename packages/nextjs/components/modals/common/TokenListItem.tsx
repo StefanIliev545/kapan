@@ -8,7 +8,7 @@ export interface TokenListItemProps {
   /** Token icon URL */
   icon: string;
   /** Interest rate to display (as a decimal, e.g., 0.05 for 5%) */
-  rate: number;
+  rate?: number;
   /** Label for the rate (e.g., "APR" or "APY") */
   rateLabel: string;
   /** Formatted balance string to display */
@@ -63,7 +63,7 @@ export const TokenListItem: FC<TokenListItemProps> = ({
       </div>
       <div className="flex flex-col text-right">
         <div className="text-base-content/50 text-xs">
-          {formatPercentage(rate, rateDecimals, rateIsRaw)}% {rateLabel}
+          {rate === undefined ? `${rateLabel} unavailable` : `${formatPercentage(rate, rateDecimals, rateIsRaw)}% ${rateLabel}`}
         </div>
         <div className="text-base-content/70 text-xs">Balance: {balanceLabel}</div>
       </div>

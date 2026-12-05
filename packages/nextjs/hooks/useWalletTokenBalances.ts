@@ -63,7 +63,7 @@ const useEvmBalances = (tokens: TokenBalanceInput[], chainId?: number, ownerAddr
   const enabled = Boolean(address && publicClient && tokens.length > 0);
 
   return useQuery({
-    queryKey: ["wallet-token-balances", "evm", chainId, address, tokens.map(t => normalizeAddress(t.address))],
+    queryKey: ["wallet-token-balances", "evm", publicClient?.chain?.id ?? chainId, address, tokens.map(t => [normalizeAddress(t.address), t.decimals])],
     enabled,
     staleTime: 30_000,
     refetchInterval: 30_000,

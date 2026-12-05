@@ -2,8 +2,9 @@
  * Helper functions for DebtSwapEvmModal to reduce cognitive complexity.
  * Extracted from DebtSwapEvmModal.tsx to improve maintainability.
  */
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { formatUnits, Address } from "viem";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import {
     ProtocolInstruction,
     createRouterInstruction,
@@ -553,7 +554,7 @@ export async function executeSequentialLimitOrder(params: {
             account,
         });
 
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await waitForSuccessfulReceipt(publicClient, { hash });
         receipts.push(receipt);
     }
 

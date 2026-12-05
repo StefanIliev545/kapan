@@ -1,5 +1,5 @@
 import { useTheme } from "next-themes";
-import { useSelectedNetwork } from "~~/hooks/scaffold-eth";
+import { useSelectedNetwork } from "./useSelectedNetwork";
 import { AllowedChainIds, ChainWithAttributes } from "~~/utils/scaffold-eth";
 
 export const DEFAULT_NETWORK_COLOR: [string, string] = ["#666666", "#bbbbbb"];

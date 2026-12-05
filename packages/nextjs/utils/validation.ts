@@ -46,6 +46,10 @@ export function parseAmount(amount: string, decimals = 18): ParsedAmount {
   }
 
   try {
+    // viem rounds digits beyond the token precision. An entered amount must be exactly representable.
+    if ((amount.split(".")[1] ?? "").replace(/0+$/, "").length > decimals) {
+      return { value: null, isPositive: false, isValid: false, error: `This token supports ${decimals} decimal places.` };
+    }
     const value = parseUnits(amount, decimals);
     return {
       value,

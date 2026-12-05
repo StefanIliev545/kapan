@@ -14,13 +14,15 @@ const mocks = vi.hoisted(() => ({
   assetError: undefined as Error | undefined,
   loadingAssets: false,
   knownRows: false,
+  unpriced: false,
+  tokenPicker: vi.fn(),
 }));
 
 vi.mock("~~/contexts/DashboardTotalsContext", () => ({ useSetProtocolTotals: () => mocks.setProtocolTotals }));
 vi.mock("~~/hooks/useAccount", () => ({
   useAccount: () => ({ viewingAddress: "0xabc", status: "connected", isViewingOtherAddress: false }),
 }));
-vi.mock("~~/hooks/common", () => ({ useTxCompletedListener: () => {} }));
+vi.mock("~~/hooks/common", () => ({ useTxCompletedListener: vi.fn() }));
 vi.mock("~~/contracts/externalContracts", () => ({ tokenNameToLogo: () => "" }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("../VesuMarketSection", () => ({ VesuMarketSection: () => null }));
@@ -28,7 +30,7 @@ vi.mock("~~/components/SupplyPosition", () => ({ SupplyPosition: () => <div data
 vi.mock("~~/components/BorrowPosition", () => ({ BorrowPosition: () => null }));
 vi.mock("~~/utils/position", () => ({ PositionManager: { fromPositions: () => ({}) } }));
 vi.mock("~~/components/modals/stark/ClosePositionModalStark", () => ({ ClosePositionModalStark: () => null }));
-vi.mock("~~/components/modals/stark/TokenSelectModalStark", () => ({ TokenSelectModalStark: () => null }));
+vi.mock("~~/components/modals/stark/TokenSelectModalStark", () => ({ TokenSelectModalStark: (props: unknown) => { mocks.tokenPicker(props); return null; } }));
 vi.mock("~~/components/modals/stark/SwitchTokenSelectModalStark", () => ({ default: () => null }));
 vi.mock("~~/components/modals/stark/SwitchDebtModalStark", () => ({ SwitchDebtModalStark: () => null }));
 vi.mock("~~/components/modals/stark/SwitchCollateralModalStark", () => ({ SwitchCollateralModalStark: () => null }));
@@ -39,14 +41,15 @@ vi.mock("~~/hooks/useVesuV2LendingPositions", () => ({
 }));
 
 const poolData = (pool?: string) => ({
-  assetsWithRates: [],
-  suppliablePositions: [],
+  assetsWithRates: pool ? [{ address: 1n }] : [],
+  suppliablePositions: pool ? [{ tokenAddress: normalizeStarknetAddress(1n), vesuContext: { deposit: { protocolKey: "vesu_v2", poolAddress: pool, positionCounterpartToken: normalizeStarknetAddress(0n) } } }] : [],
   borrowablePositions: [],
   rows: mocks.knownRows ? [{
     key: "known-position",
-    supply: { balance: 100, currentRate: 0, tokenAddress: "0x1", name: "ETH" },
+    supply: { balance: mocks.unpriced ? 0 : 100, tokenBalance: 100n, tokenPrice: mocks.unpriced ? 0n : 100_000_000n, tokenDecimals: 0, currentRate: 0, tokenAddress: "0x1", name: "ETH" },
     hasDebt: false,
   }] : [],
+  valuationUnavailable: mocks.unpriced && !!pool,
   hasLoadedOnce: pool !== mocks.incompletePool || !pool,
   isUpdating: false,
   isLoadingPositions: false,
@@ -82,6 +85,8 @@ beforeEach(() => {
   mocks.assetError = undefined;
   mocks.loadingAssets = false;
   mocks.knownRows = false;
+  mocks.unpriced = false;
+  mocks.tokenPicker.mockClear();
 });
 
 describe("Vesu position loading feedback", () => {
@@ -90,7 +95,7 @@ describe("Vesu position loading feedback", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Unable to load all positions");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(mocks.refetchPositions).toHaveBeenCalledOnce();
   });
@@ -108,11 +113,31 @@ describe("Vesu position loading feedback", () => {
     render(<VesuPositionsSection {...sectionProps} hasLoadedOnce positionsError={new Error("RPC unavailable")} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Showing the last available data");
     expect(screen.getByText("No positions found")).toBeInTheDocument();
-    expect(screen.getByText("Balance:")).toBeInTheDocument();
+    expect(screen.getByText("Net value")).toBeInTheDocument();
   });
 });
 
 describe("Vesu dashboard completion", () => {
+  it("opens a nonselected pool's deposit picker with that row's own pool context", () => {
+    mocks.knownRows = true;
+    render(<VesuProtocolView />);
+    // The Prime market is selected by default. The second pool row belongs to Re7 xBTC.
+    fireEvent.click(screen.getAllByRole("button", { name: "Deposit" })[1]);
+    expect(mocks.tokenPicker).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: "deposit",
+      vesuContext: expect.objectContaining({ poolAddress: normalizeStarknetAddress(VESU_V2_POOLS.Re7xBTC) }),
+    }));
+  });
+
+  it("keeps unpriced token amounts visible and withholds protocol USD totals", () => {
+    mocks.knownRows = true;
+    mocks.unpriced = true;
+    render(<VesuProtocolView />);
+    expect(screen.getAllByText(/100 ETH supplied · USD value unavailable/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/USD totals are unavailable/).length).toBeGreaterThan(0);
+    expect(mocks.setProtocolTotals).not.toHaveBeenCalled();
+  });
+
   it("publishes successful empty totals after every pool finishes", () => {
     render(<VesuProtocolView />);
     expect(mocks.setProtocolTotals).toHaveBeenCalledWith("Vesu", 0, 0);
@@ -149,7 +174,7 @@ describe("Vesu dashboard completion", () => {
     const { rerender } = render(<VesuProtocolView />);
     expect(screen.getAllByRole("status")).toHaveLength(2);
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     mocks.loadingAssets = false;
     rerender(<VesuProtocolView />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -162,7 +187,7 @@ describe("Vesu dashboard completion", () => {
     expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Your balance is unavailable");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
     expect(mocks.refetchPositions).toHaveBeenCalledOnce();
     expect(mocks.refetchAssets).toHaveBeenCalledOnce();
@@ -175,7 +200,7 @@ describe("Vesu dashboard completion", () => {
     mocks.loadingAssets = true;
     rerender(<VesuProtocolView />);
     expect(screen.getAllByTestId("supply-position")).toHaveLength(9);
-    expect(screen.getAllByText("Balance:")).toHaveLength(9);
+    expect(screen.getAllByText("Net value")).toHaveLength(9);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

@@ -1,69 +1,28 @@
-"use client";
-
-import { useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRightIcon } from "@heroicons/react/24/outline";
-import { track } from "@vercel/analytics";
-import { useAppUrl } from "~~/hooks/common/useAppUrl";
+import { PortfolioLink } from "~~/components/home/PortfolioLink";
 
-export const LandingHeader = ({ fixed = false }: { fixed?: boolean }) => {
-  const appUrl = useAppUrl();
-
-  const handleLaunchClick = useCallback(
-    (e: React.MouseEvent<HTMLAnchorElement>) => {
-      e.preventDefault();
-      track("To App conversion", { button: "Landing Header" });
-      window.location.assign(appUrl);
-    },
-    [appUrl],
-  );
-
+export function LandingHeader() {
   return (
-    <header className={`${fixed ? "fixed bg-base-100/90 backdrop-blur-md" : "absolute"} inset-x-0 top-0 z-30 px-5 sm:px-8`}>
-      <nav aria-label="Main navigation" className="mx-auto flex h-16 max-w-7xl items-center justify-between">
-        {/* Left - Logo */}
-        <Link href="/" className="group flex items-center gap-3">
-          <div className="relative size-8">
-            <Image
-              alt="Kapan logo"
-              className="object-contain"
-              fill
-              src="/seal-logo.png"
-              priority
-            />
-          </div>
-          <span className="hidden sm:inline text-base-content/60 group-hover:text-base-content/100 text-sm font-bold uppercase tracking-wider transition-colors duration-300 motion-reduce:transition-none md:text-base">
-            Kapan
-          </span>
+    <header className="relative z-10 bg-base-100 px-4 sm:px-8">
+      <a href="#main-content" className="sr-only z-50 rounded bg-base-content p-3 text-base-100 focus:not-sr-only focus:absolute">
+        Skip to content
+      </a>
+      <nav aria-label="Main navigation" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2">
+        <Link href="/" aria-label="Kapan Finance home" className="group flex items-center gap-3">
+          <Image alt="" width={32} height={32} src="/seal-logo.png" priority />
+          <span className="hidden text-sm font-bold uppercase tracking-wider text-base-content/70 group-hover:text-base-content sm:inline md:text-base">Kapan</span>
         </Link>
-
-        {/* Right - Nav links */}
-        <div className="flex items-center gap-3 sm:gap-4">
-          <Link
-            href="/info"
-            className="text-base-content/50 hover:text-base-content/100 text-xs font-semibold uppercase tracking-wider transition-colors duration-300 motion-reduce:transition-none"
-          >
-            Info
-          </Link>
-          <Link
-            href="/about"
-            className="text-base-content/50 hover:text-base-content/100 text-xs font-semibold uppercase tracking-wider transition-colors duration-300 motion-reduce:transition-none"
-          >
-            About
-          </Link>
-          
-          {/* App entry stays available when sections have different heights. */}
-          <a
-            href={appUrl}
-            onClick={handleLaunchClick}
-            className="bg-primary/10 hover:bg-primary/20 border-primary/20 hover:border-primary/40 text-primary group flex items-center gap-2 rounded-lg border px-4 py-2 transition-colors duration-300 motion-reduce:transition-none"
-          >
-            <span className="whitespace-nowrap text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Launch App</span>
-            <ArrowRightIcon className="size-3.5 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none" />
-          </a>
+        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-base-content/70 sm:gap-5 sm:text-xs">
+          <Link className="py-3 hover:text-base-content" href="/rates">Rates</Link>
+          <Link className="py-3 hover:text-base-content" href="/info">Guide</Link>
+          <Link className="py-3 hover:text-base-content" href="/about">About</Link>
+          <PortfolioLink location="Landing Header" className="flex items-center gap-2 rounded-lg border border-base-content/20 bg-base-content/10 px-3 py-2.5 text-base-content hover:bg-base-content/20 sm:px-4">
+            Open app <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+          </PortfolioLink>
         </div>
       </nav>
     </header>
   );
-};
+}

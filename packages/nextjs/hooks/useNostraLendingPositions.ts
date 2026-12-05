@@ -1,16 +1,11 @@
-import { useMemo } from "react";
-
+import { useCallback, useMemo } from "react";
+import { useScaffoldReadContract } from "./scaffold-stark";
+import { computeUsdValue, toHexAddress } from "./useProtocolPositions";
 import type { ProtocolPosition } from "~~/components/ProtocolView";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
 import { resolveTokenDisplayName } from "~~/contracts/tokenNameFallbacks";
 import { useAccount } from "~~/hooks/useAccount";
 import { useNostraAssets } from "~~/hooks/useNostraAssets";
-import { useScaffoldReadContract } from "./scaffold-stark";
-import {
-  toHexAddress,
-  computeUsdValue,
-  usePositionLoadingState,
-} from "./useProtocolPositions";
 
 type ParsedPosition = {
   debtBalance: bigint;
@@ -61,19 +56,26 @@ const parseUserPositions = (positions: unknown): Record<string, ParsedPosition> 
 export const useNostraLendingPositions = () => {
   const { viewingAddress } = useAccount();
 
-  const { assets, rateMap, priceMap, decimalsMap, isLoading: isLoadingAssets } = useNostraAssets();
+  const {
+    assets,
+    rateMap,
+    priceMap,
+    decimalsMap,
+    isLoading: isLoadingAssets,
+    assetInfoLoaded,
+    error: assetError,
+    retry: retryAssets,
+  } = useNostraAssets();
 
   const userPositionsQuery = useScaffoldReadContract({
     contractName: "NostraGateway",
     functionName: "get_user_positions",
     args: [viewingAddress],
+    enabled: !!viewingAddress,
     refetchInterval: 10000,
   });
 
-  const positionMap = useMemo(
-    () => parseUserPositions(userPositionsQuery.data),
-    [userPositionsQuery.data],
-  );
+  const positionMap = useMemo(() => parseUserPositions(userPositionsQuery.data), [userPositionsQuery.data]);
 
   const { suppliedPositions, borrowedPositions } = useMemo(() => {
     const supplied: ProtocolPosition[] = [];
@@ -130,21 +132,41 @@ export const useNostraLendingPositions = () => {
 
   const isLoading = isLoadingAssets || userPositionsQuery.isLoading;
 
-  // Use shared loading state management
-  const { hasLoadedOnce, isUpdating } = usePositionLoadingState({
-    isLoading,
-    isFetching: userPositionsQuery.isFetching,
-    userAddress: viewingAddress,
-    data: userPositionsQuery.data,
-    error: userPositionsQuery.error,
-  });
-
+  // The gateway returns one tuple per supported asset (including zero balances).
+  // A positive balance requires both decimals and a price before it can enter USD totals.
+  const positionsRead =
+    Array.isArray(userPositionsQuery.data) && userPositionsQuery.data.length === Object.keys(positionMap).length;
+  const complete =
+    !!viewingAddress &&
+    assetInfoLoaded &&
+    positionsRead &&
+    assets.length === Object.keys(positionMap).length &&
+    assets.every(({ address }) => {
+      const row = positionMap[address];
+      return (
+        row &&
+        ((row.debtBalance === 0n && row.collateralBalance === 0n) ||
+          (decimalsMap[address] !== undefined && priceMap[address] > 0n))
+      );
+    });
+  const { refetch: refetchPositions } = userPositionsQuery;
+  const retry = useCallback(() => {
+    retryAssets();
+    if (viewingAddress) void refetchPositions();
+  }, [retryAssets, viewingAddress, refetchPositions]);
   return {
     suppliedPositions,
     borrowedPositions,
     isLoading,
-    hasLoadedOnce,
-    isUpdating,
+    hasLoadedOnce: complete,
+    error:
+      assetError ??
+      userPositionsQuery.error ??
+      (positionsRead && !isLoading && !complete && viewingAddress
+        ? new Error("Missing Nostra balances or prices.")
+        : null),
+    retry,
+    isUpdating: userPositionsQuery.isFetching && !isLoading,
     refetchPositions: userPositionsQuery.refetch,
   };
 };

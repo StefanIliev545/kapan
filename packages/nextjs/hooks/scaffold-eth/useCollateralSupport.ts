@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { useScaffoldReadContract } from "./useScaffoldReadContract";
 import { ContractName } from "~~/utils/scaffold-eth/contract";
 import { getGatewayContractName } from "./gatewayContracts";
@@ -24,13 +24,11 @@ export const useCollateralSupport = (
   enabled: boolean,
   chainId?: number,
 ): CollateralSupportResult => {
-  const [supportedCollaterals, setSupportedCollaterals] = useState<Record<string, boolean>>({});
-
   // Get gateway contract name using shared utility
   const gatewayContractName = getGatewayContractName(protocolName);
 
   // Get all supported collaterals for the target protocol
-  const { data: supportedCollateralsList, isLoading } = useScaffoldReadContract({
+  const { data: supportedCollateralsList, isLoading, isError } = useScaffoldReadContract({
     contractName: gatewayContractName as ContractName,
     functionName: "getSupportedCollaterals",
     args: [marketAddress],
@@ -40,33 +38,11 @@ export const useCollateralSupport = (
     },
   });
 
-  // Process the collateral support data
-  useEffect(() => {
-    // Skip if no data or no addresses to check
-    if (!supportedCollateralsList || collateralAddresses.length === 0) {
-      return;
-    }
-
-    // Create a set of lowercase supported addresses for efficient lookups
-    const supportedSet = new Set(supportedCollateralsList.map((addr: string) => addr.toLowerCase()));
-    // Create a new results object to avoid mutation
-    const results: Record<string, boolean> = {};
-
-    // Check if each address is in the supported list
-    for (const address of collateralAddresses) {
-      const addressLower = address.toLowerCase();
-      results[address] = supportedSet.has(addressLower);
-    }
-
-    // Only update state if the results differ from current state
-    const hasChanges =
-      Object.keys(results).some(addr => results[addr] !== supportedCollaterals[addr]) ||
-      Object.keys(results).length !== Object.keys(supportedCollaterals).length;
-
-    if (hasChanges) {
-      setSupportedCollaterals(results);
-    }
-  }, [supportedCollateralsList, collateralAddresses, supportedCollaterals]);
+  const supportedCollaterals = useMemo((): Record<string, boolean> => {
+    if (!enabled || isError || !supportedCollateralsList) return {};
+    const supported = new Set(supportedCollateralsList.map((address: string) => address.toLowerCase()));
+    return Object.fromEntries(collateralAddresses.map(address => [address.toLowerCase(), supported.has(address.toLowerCase())]));
+  }, [enabled, isError, supportedCollateralsList, collateralAddresses]);
 
   return { isLoading, supportedCollaterals };
 };

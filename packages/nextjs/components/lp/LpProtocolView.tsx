@@ -29,6 +29,7 @@ export interface LpProtocolViewProps {
   positions: UniswapPosition[];
   isLoading: boolean;
   hasLoadedOnce: boolean;
+  coverageNote?: string;
 }
 
 /**
@@ -45,6 +46,7 @@ export const LpProtocolView: FC<LpProtocolViewProps> = ({
   positions,
   isLoading,
   hasLoadedOnce,
+  coverageNote,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(true);
   useEffect(() => setIsCollapsed(true), [chainId]);
@@ -90,8 +92,8 @@ export const LpProtocolView: FC<LpProtocolViewProps> = ({
   const setProtocolTotals = useSetProtocolTotals();
   useEffect(() => {
     if (!hasLoadedOnce) return;
-    setProtocolTotals(protocolName, totals.value, 0);
-  }, [hasLoadedOnce, totals.value, setProtocolTotals, protocolName, chainId]);
+    setProtocolTotals(protocolName, totals.value, 0, !coverageNote);
+  }, [hasLoadedOnce, totals.value, setProtocolTotals, protocolName, chainId, coverageNote]);
 
   const hasPositions = rows.length > 0;
   useEffect(() => {
@@ -138,6 +140,7 @@ export const LpProtocolView: FC<LpProtocolViewProps> = ({
         metrics={headerMetrics}
       />
 
+      {coverageNote && <p role="status" className="px-3 text-xs text-base-content/70">{coverageNote}</p>}
       <CollapsibleSection isOpen={!isCollapsed}>
         {isLoading && !hasLoadedOnce ? (
           <div className="flex justify-center py-6">
@@ -145,7 +148,7 @@ export const LpProtocolView: FC<LpProtocolViewProps> = ({
           </div>
         ) : !hasPositions ? (
           <div className="text-base-content/50 px-3 py-6 text-center text-xs">
-            No {protocolName} LP positions on this network.
+            {coverageNote ? "No positions found in the available data." : `No ${protocolName} LP positions on this network.`}
           </div>
         ) : (
           <div className="card bg-base-200/40 border-base-300/50 border shadow-md">

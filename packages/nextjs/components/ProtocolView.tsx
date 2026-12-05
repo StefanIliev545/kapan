@@ -13,7 +13,7 @@ import { BorrowModalStark } from "./modals/stark/BorrowModalStark";
 import { TokenSelectModalStark } from "./modals/stark/TokenSelectModalStark";
 import type { ProtocolPosition, ProtocolViewProps } from "./protocol-view/protocolView.types";
 import type { CollateralWithAmount } from "./specific/collateral/CollateralSelector";
-import { HealthStatus } from "./specific/common";
+import { HealthStatus } from "./specific/common/HealthStatus";
 import { AnimatePresence, motion } from "framer-motion";
 import { Address, encodeAbiParameters } from "viem";
 import { ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
@@ -23,7 +23,7 @@ import { usePTEnhancedApyMaps } from "~~/hooks/usePendlePTYields";
 import { useAaveReserveConfigs } from "~~/hooks/usePredictiveLtv";
 import { formatCurrency } from "~~/utils/formatNumber";
 import formatPercentage from "~~/utils/formatPercentage";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { PositionManager } from "~~/utils/position";
 
 export type { ProtocolPosition } from "./protocol-view/protocolView.types";
@@ -84,26 +84,15 @@ export function createEModeFilter(userEMode: EModeCategory | null | undefined): 
  * For LSTs (wstETH, rETH, etc.), the external yield is ADDED to the protocol rate
  * For PT tokens, the external yield REPLACES the protocol rate (they're fixed yield tokens)
  */
-function getExternalYieldOverride(
+function supplyYieldTerms(
   position: { name: string; tokenAddress: string; currentRate: number },
   findYield: (address?: string, symbol?: string) => ExternalYield | undefined,
-): number {
-  const externalYield = findYield(position.tokenAddress, position.name);
-
-  if (!externalYield) {
-    return position.currentRate;
+) {
+  const external = findYield(position.tokenAddress, position.name);
+  if (external?.source === "pendle") {
+    return { currentRate: external.apy, yieldMaturity: fixedYieldMaturity(position.tokenAddress, external) };
   }
-
-  // Use source to determine yield logic (more reliable than symbol parsing)
-  // - Pendle PT tokens: fixed yield REPLACES protocol rate
-  // - LSTs, Maple: staking/external yield ADDS to protocol rate
-  if (externalYield.source === "pendle") {
-    return externalYield.apy;
-  }
-
-  // For LSTs, Maple, and other yield sources, add external yield to protocol supply rate
-  // e.g., wstETH at 2.3% staking yield + 0.01% Aave supply = 2.31% total
-  return externalYield.apy + position.currentRate;
+  return { currentRate: position.currentRate + (external?.apy ?? 0) };
 }
 
 /** Convert a ProtocolPosition to a SwapAsset format */
@@ -377,14 +366,6 @@ function getProtocolContext(
   return position.protocolContext as `0x${string}` | undefined;
 }
 
-/** Get market address for multiply modal */
-function getMultiplyMarket(protocolName: string, collaterals: SwapAsset[]): Address | undefined {
-  if (protocolName.toLowerCase().includes("compound") && collaterals.length > 0) {
-    return collaterals[0]?.address as Address;
-  }
-  return undefined;
-}
-
 /** Renders the Markets button in header */
 interface MarketsButtonProps {
   show: boolean;
@@ -539,8 +520,8 @@ interface ProtocolHeaderMobileProps {
   readOnly: boolean;
   isCollapsed: boolean;
   hideUtilization: boolean;
-  netBalance: number;
-  netYield30d: number;
+  netBalance: number | null;
+  netYield30d: number | null;
   netApyPercent: number | null;
   utilizationPercentage: number;
   headerElement?: React.ReactNode;
@@ -586,16 +567,21 @@ const ProtocolHeaderMobile: FC<ProtocolHeaderMobileProps> = ({
           isMobile
         />
         <ConnectHint show={forceShowAll && !readOnly} isMobile />
-        <ChevronDownIcon
-          className={`text-base-content/60 size-4 transition-transform duration-300${isCollapsed ? " -rotate-90" : ""}`}
-        />
+        <button
+          type="button"
+          aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
+          aria-expanded={!isCollapsed}
+          className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+        >
+          <ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+        </button>
       </div>
     </div>
     <div className="flex items-center justify-evenly">
-      <StatDisplay label="Balance" value={formatCurrency(netBalance)} valueClass={getValueClass(netBalance)} isMobile />
-      <StatDisplay label="30D" value={formatCurrency(netYield30d)} valueClass={getValueClass(netYield30d)} isMobile />
+      <StatDisplay label="Net value" value={netBalance === null ? "—" : formatCurrency(netBalance)} valueClass={getValueClass(netBalance)} isMobile />
+      <StatDisplay label="Est. net (30d)" value={netYield30d === null ? "—" : formatCurrency(netYield30d)} valueClass={getValueClass(netYield30d)} isMobile />
       <StatDisplay
-        label="Net APY"
+        label="Net annual rate"
         value={netApyPercent == null ? "\u2014" : formatSignedPercentage(netApyPercent)}
         valueClass={getValueClass(netApyPercent)}
         isMobile
@@ -653,8 +639,8 @@ interface ProtocolHeaderDesktopProps {
   readOnly: boolean;
   isCollapsed: boolean;
   hideUtilization: boolean;
-  netBalance: number;
-  netYield30d: number;
+  netBalance: number | null;
+  netYield30d: number | null;
   netApyPercent: number | null;
   utilizationPercentage: number;
   collateralBreakdown: CollateralBreakdownItem[];
@@ -698,10 +684,10 @@ const ProtocolHeaderDesktop: FC<ProtocolHeaderDesktopProps> = ({
       </div>
       <div className="via-base-300/60 h-12 w-px bg-gradient-to-b from-transparent to-transparent" />
       <div className="flex flex-1 flex-wrap items-center justify-around gap-y-3">
-        <StatDisplay label="Balance" value={formatCurrency(netBalance)} valueClass={getValueClass(netBalance)} />
-        <StatDisplay label="30D Yield" value={formatCurrency(netYield30d)} valueClass={getValueClass(netYield30d)} />
+        <StatDisplay label="Net value" value={netBalance === null ? "—" : formatCurrency(netBalance)} valueClass={getValueClass(netBalance)} />
+        <StatDisplay label="Est. net yield (30d)" value={netYield30d === null ? "—" : formatCurrency(netYield30d)} valueClass={getValueClass(netYield30d)} />
         <StatDisplay
-          label="Net APY"
+          label="Net annual rate"
           value={netApyPercent == null ? "\u2014" : formatSignedPercentage(netApyPercent)}
           valueClass={getValueClass(netApyPercent)}
         />
@@ -721,9 +707,14 @@ const ProtocolHeaderDesktop: FC<ProtocolHeaderDesktopProps> = ({
       <div className="flex items-center gap-2 pl-3">
         <MarketsButton show={!forceShowAll && !disableMarkets} isOpen={isMarketsOpen} onToggle={onToggleMarkets} />
         <ConnectHint show={forceShowAll && !readOnly} />
-        <ChevronDownIcon
-          className={`text-base-content/60 size-5 transition-transform duration-300${isCollapsed ? " -rotate-90" : ""}`}
-        />
+        <button
+          type="button"
+          aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
+          aria-expanded={!isCollapsed}
+          className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+        >
+          <ChevronDownIcon aria-hidden="true" className={`size-5 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+        </button>
       </div>
     </div>
     {headerElement && (
@@ -788,7 +779,7 @@ const InternalMarketsSection: FC<MarketsSectionProps> = ({
                 <SupplyPosition
                   key={`market-supply-${position.tokenAddress}`}
                   {...position}
-                  currentRate={getExternalYieldOverride(position, findYield)}
+                  {...supplyYieldTerms(position, findYield)}
                   protocolName={protocolName}
                   networkType={networkType}
                   chainId={chainId}
@@ -1194,8 +1185,6 @@ interface EvmModalsProps {
   isMultiplyModalOpen: boolean;
   onCloseMultiplyModal: () => void;
   debtOptions: SwapAsset[];
-  ltvBps: bigint;
-  lltvBps: bigint;
   supplyApyMap: Record<string, number>;
   borrowApyMap: Record<string, number>;
   isAaveProtocol: boolean;
@@ -1224,8 +1213,6 @@ const EvmModals: FC<EvmModalsProps> = ({
   isMultiplyModalOpen,
   onCloseMultiplyModal,
   debtOptions,
-  ltvBps,
-  lltvBps,
   supplyApyMap,
   borrowApyMap,
   isAaveProtocol,
@@ -1273,9 +1260,6 @@ const EvmModals: FC<EvmModalsProps> = ({
         chainId={chainId || 1}
         collaterals={availableCollaterals}
         debtOptions={debtOptions}
-        market={getMultiplyMarket(protocolName, availableCollaterals)}
-        maxLtvBps={ltvBps > 0n ? ltvBps : 8000n}
-        lltvBps={lltvBps > 0n ? lltvBps : 8500n}
         supplyApyMap={supplyApyMap}
         borrowApyMap={borrowApyMap}
         eMode={isAaveProtocol ? userEMode : undefined}
@@ -1506,7 +1490,7 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
   const suppliedPositionsWithPTYields = useMemo(() => {
     return suppliedPositions.map(p => ({
       ...p,
-      currentRate: getExternalYieldOverride(p, findYield),
+      ...supplyYieldTerms(p, findYield),
     }));
   }, [suppliedPositions, findYield]);
 
@@ -1540,8 +1524,7 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
     const basePositions = showAllInLists ? suppliedPositions : suppliedPositions.filter(p => p.balance > 0);
 
     return basePositions.map(p => {
-      const currentRate = getExternalYieldOverride(p, findYield);
-      const positionWithRate = { ...p, currentRate };
+      const positionWithRate = { ...p, ...supplyYieldTerms(p, findYield) };
       return applyReadOnlyToPosition(positionWithRate, readOnly);
     });
   }, [showAllInLists, suppliedPositions, findYield, readOnly]);
@@ -1773,6 +1756,8 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
     [selectedSwapPosition],
   );
 
+  const hasBalanceData = hasLoadedOnce && (!forceShowAll || hasPositions);
+
   // Whether the markets section (non-inline) should be shown
   const showMarketsSection = isMarketsOpen && !isCollapsed && !disableMarkets && !inlineMarkets;
 
@@ -1790,10 +1775,10 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
             onToggleMarkets={handleToggleMarkets}
             readOnly={readOnly}
             isCollapsed={isCollapsed}
-            hideUtilization={hideUtilization}
-            netBalance={netBalance}
-            netYield30d={netYield30d}
-            netApyPercent={netApyPercent}
+            hideUtilization={hideUtilization || !hasBalanceData}
+            netBalance={hasBalanceData ? netBalance : null}
+            netYield30d={hasBalanceData ? netYield30d : null}
+            netApyPercent={hasBalanceData ? netApyPercent : null}
             utilizationPercentage={utilizationPercentage}
             headerElement={headerElement}
             onStopPropagation={handleStopPropagation}
@@ -1807,10 +1792,10 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
             onToggleMarkets={handleToggleMarkets}
             readOnly={readOnly}
             isCollapsed={isCollapsed}
-            hideUtilization={hideUtilization}
-            netBalance={netBalance}
-            netYield30d={netYield30d}
-            netApyPercent={netApyPercent}
+            hideUtilization={hideUtilization || !hasBalanceData}
+            netBalance={hasBalanceData ? netBalance : null}
+            netYield30d={hasBalanceData ? netYield30d : null}
+            netApyPercent={hasBalanceData ? netApyPercent : null}
             utilizationPercentage={utilizationPercentage}
             collateralBreakdown={collateralBreakdown}
             totalDebtUsd={totalDebtUsd}
@@ -1935,8 +1920,6 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
           isMultiplyModalOpen,
           onCloseMultiplyModal: handleCloseMultiplyModal,
           debtOptions,
-          ltvBps,
-          lltvBps,
           supplyApyMap,
           borrowApyMap,
           isAaveProtocol,

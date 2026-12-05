@@ -1,3 +1,4 @@
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useCallback, useState } from "react";
 import {
   useAccount,
@@ -282,12 +283,12 @@ export function useCowOrder() {
    * Set delegation to OrderManager (required for CoW orders)
    */
   const setDelegation = useCallback(async (approved = true): Promise<string | undefined> => {
-    if (!userAddress || !orderManagerAddress || !walletClient || !routerContract) {
+    if (!userAddress || !orderManagerAddress || !walletClient || !routerContract || !publicClient) {
       notification.error("Wallet not connected or contracts not deployed");
       return undefined;
     }
     
-    const notificationId = notification.loading(
+    let notificationId = notification.loading(
       <TransactionToast 
         step="pending" 
         message={approved ? "Enabling CoW order permissions..." : "Revoking CoW order permissions..."} 
@@ -305,7 +306,7 @@ export function useCowOrder() {
       
       notification.remove(notificationId);
       
-      const sentNotificationId = notification.loading(
+      notificationId = notification.loading(
         <TransactionToast 
           step="sent" 
           txHash={txHash}
@@ -314,9 +315,9 @@ export function useCowOrder() {
         />
       );
       
-      await publicClient?.waitForTransactionReceipt({ hash: txHash });
+      await waitForSuccessfulReceipt(publicClient, { hash: txHash });
       
-      notification.remove(sentNotificationId);
+      notification.remove(notificationId);
       notification.success(
         <TransactionToast 
           step="confirmed" 
@@ -534,7 +535,7 @@ export function useCowOrder() {
           for (const ac of authCalls) {
             if (!ac.target || !ac.data) continue;
             const h = await walletClient.sendTransaction({ account: userAddress, to: ac.target, data: ac.data });
-            await publicClient.waitForTransactionReceipt({ hash: h });
+            await waitForSuccessfulReceipt(publicClient, { hash: h });
           }
           notification.remove(notificationId);
           notification.success(<TransactionToast step="confirmed" message="Authorizations set" />);
@@ -552,7 +553,7 @@ export function useCowOrder() {
           account: userAddress, to: input.sellToken as Address,
           data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [orderManagerAddress, seedAmount] }),
         });
-        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        await waitForSuccessfulReceipt(publicClient, { hash: approveHash });
         notification.remove(notificationId);
       }
 
@@ -571,7 +572,7 @@ export function useCowOrder() {
         <TransactionToast step="sent" txHash={txHash} message="Waiting for confirmation..." blockExplorerLink={blockExplorerUrl} />
       );
 
-      const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      const receipt = await waitForSuccessfulReceipt(publicClient, { hash: txHash });
 
       // 6. Extract order hash and show success
       const orderHash = extractOrderHashFromReceipt(receipt.logs) ?? salt;
@@ -646,7 +647,7 @@ export function useCowOrder() {
         />
       );
 
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      await waitForSuccessfulReceipt(publicClient, { hash: txHash });
 
       notification.remove(notificationId);
       notification.success(

@@ -4,11 +4,13 @@ import { fetchHoldings, rawBalance, validDecimals } from "../holdings";
 import { scanHoldings } from "../holdings.server";
 const owner = "0x0000000000000000000000000000000000000010";
 const address = "0x00000000000000000000000000000000000000ab";
+const arbitrumNetwork = "arb-mainnet";
+const fixtureApiKey = "fixture-key";
 const fetchMock = vi.fn();
 function record(overrides: Record<string, unknown> = {}) {
   return {
     address: owner,
-    network: "arb-mainnet",
+    network: arbitrumNetwork,
     tokenAddress: address,
     tokenBalance: "0x02",
     tokenMetadata: {
@@ -54,7 +56,7 @@ it("follows pages and deduplicates contract casing without protocol membership",
       }),
     ]),
   );
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(scan.enumerationComplete).toBe(true);
   expect(scan.holdings).toHaveLength(2);
   expect(scan.holdings[0]).toMatchObject({
@@ -69,7 +71,7 @@ it("follows pages and deduplicates contract casing without protocol membership",
     addresses: [
       {
         address: owner,
-        networks: ["arb-mainnet"],
+        networks: [arbitrumNetwork],
       },
     ],
     pageKey: "next",
@@ -93,7 +95,7 @@ it("retains holdings through per-token metadata/pricing errors without inventing
       }),
     ]),
   );
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(scan.enumerationComplete).toBe(true);
   expect(scan.holdings[0]).toMatchObject({
     address,
@@ -115,7 +117,7 @@ it.each(["top", "data"])(
   async (where) => {
     const partialErrors = [
       {
-        network: "arb-mainnet",
+        network: arbitrumNetwork,
         message: "unsupported fixture network",
       },
     ];
@@ -136,7 +138,7 @@ it.each(["top", "data"])(
           : {}),
       }),
     );
-    const scan = await scanHoldings(42161, owner, "fixture-key");
+    const scan = await scanHoldings(42161, owner, fixtureApiKey);
     expect(scan.enumerationComplete).toBe(false);
     expect(scan.holdings).toHaveLength(1);
     expect(scan.issues).toContainEqual({
@@ -159,7 +161,7 @@ it.each([401, 429, 500])("reports HTTP %s as incomplete", async (status) => {
       status,
     }),
   );
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(scan.enumerationComplete).toBe(false);
   expect(scan.issues).toEqual([
     {
@@ -169,7 +171,7 @@ it.each([401, 429, 500])("reports HTTP %s as incomplete", async (status) => {
   ]);
 });
 it.each([9745, 31337])("reports unsupported chain %s without calling the provider", async (chainId) => {
-  const scan = await scanHoldings(chainId, owner, "fixture-key");
+  const scan = await scanHoldings(chainId, owner, fixtureApiKey);
   expect(scan.enumerationComplete).toBe(false);
   expect(scan.issues).toEqual([
     {
@@ -181,21 +183,21 @@ it.each([9745, 31337])("reports unsupported chain %s without calling the provide
 });
 it.each([
   [1, "eth-mainnet"],
-  [42161, "arb-mainnet"],
+  [42161, arbitrumNetwork],
   [8453, "base-mainnet"],
   [10, "opt-mainnet"],
   [59144, "linea-mainnet"],
   [130, "unichain-mainnet"],
 ] as const)("requests the explicit indexed network for chain %s", async (chainId, network) => {
   fetchMock.mockResolvedValue(page());
-  expect((await scanHoldings(chainId, owner, "fixture-key")).enumerationComplete).toBe(true);
+  expect((await scanHoldings(chainId, owner, fixtureApiKey)).enumerationComplete).toBe(true);
   expect(JSON.parse(fetchMock.mock.calls[0][1].body).addresses[0].networks).toEqual([network]);
 });
 it("stops repeated cursors and preserves the preceding records", async () => {
   fetchMock.mockImplementation(async () => {
     return page([record()], "same");
   });
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(scan.holdings).toHaveLength(1);
   expect(scan.issues).toContainEqual({
@@ -207,7 +209,7 @@ it("caps unexhausted pagination at 20 pages", async () => {
   fetchMock.mockImplementation(async () => {
     return page([record()], `page-${fetchMock.mock.calls.length}`);
   });
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(fetchMock).toHaveBeenCalledTimes(20);
   expect(scan.enumerationComplete).toBe(false);
   expect(scan.holdings).toHaveLength(1);
@@ -221,7 +223,7 @@ it("rejects malformed cursors, pages and foreign owner/network records explicitl
       },
     }),
   );
-  const malformed = await scanHoldings(42161, owner, "fixture-key");
+  const malformed = await scanHoldings(42161, owner, fixtureApiKey);
   expect(malformed.holdings).toHaveLength(1);
   expect(malformed.enumerationComplete).toBe(false);
   fetchMock.mockResolvedValue(
@@ -243,7 +245,7 @@ it("rejects malformed cursors, pages and foreign owner/network records explicitl
       },
     ),
   );
-  const foreign = await scanHoldings(42161, owner, "fixture-key");
+  const foreign = await scanHoldings(42161, owner, fixtureApiKey);
   expect(foreign.holdings).toEqual([]);
   expect(foreign.enumerationComplete).toBe(false);
 });
@@ -256,7 +258,7 @@ it("marks conflicting duplicates incomplete instead of summing balances", async 
       }),
     ]),
   );
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(scan.holdings).toHaveLength(1);
   expect(scan.holdings[0].rawBalance).toBe("2");
   expect(scan.enumerationComplete).toBe(false);
@@ -267,7 +269,7 @@ it("aborts on cancellation rather than returning a complete cached scan", async 
     controller.abort();
     return page([record()]);
   });
-  await expect(scanHoldings(42161, owner, "fixture-key", controller.signal)).rejects.toMatchObject({
+  await expect(scanHoldings(42161, owner, fixtureApiKey, controller.signal)).rejects.toMatchObject({
     name: "AbortError",
   });
 });
@@ -287,7 +289,7 @@ it("times out a page and preserves earlier pages", async () => {
       );
     });
   });
-  const pending = scanHoldings(42161, owner, "fixture-key");
+  const pending = scanHoldings(42161, owner, fixtureApiKey);
   await vi.advanceTimersByTimeAsync(10001);
   const scan = await pending;
   expect(scan.holdings).toHaveLength(1);
@@ -304,7 +306,7 @@ it("enforces the overall scan deadline independently of page count", async () =>
     now.mockReturnValue(fetchMock.mock.calls.length * 9000);
     return page([record()], `next-${fetchMock.mock.calls.length}`);
   });
-  const scan = await scanHoldings(42161, owner, "fixture-key");
+  const scan = await scanHoldings(42161, owner, fixtureApiKey);
   expect(fetchMock.mock.calls.length).toBeLessThan(20);
   expect(scan.holdings).toHaveLength(1);
   expect(scan.issues).toContainEqual({

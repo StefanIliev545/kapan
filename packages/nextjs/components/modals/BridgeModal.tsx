@@ -1,13 +1,17 @@
 "use client";
 
-import type { FC } from "react";
+import { useEffect, useRef, type FC } from "react";
+import { registerBridgeTracking } from "~~/utils/bridgeTracking";
 import dynamic from "next/dynamic";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 
 // Lazy-load the LI.FI widget to keep bundle size down
 const LiFiWidget = dynamic(
-  () => import("@lifi/widget").then(m => ({ default: m.LiFiWidget })),
-  { ssr: false }
+  () => import("@lifi/widget").then(widget => {
+    registerBridgeTracking(widget);
+    return widget.LiFiWidget;
+  }),
+  { ssr: false, loading: () => <p role="status" className="p-6">Loading bridge…</p> }
 );
 
 // EVM chain IDs supported by Kapan that LI.FI also supports
@@ -39,18 +43,25 @@ export const BridgeModal: FC<BridgeModalProps> = ({
   chainId,
   fromToken,
 }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (isOpen && dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
+  }, [isOpen]);
   if (!isOpen) return null;
 
   return (
-    <dialog className="modal modal-open">
+    <dialog ref={dialogRef} aria-label="Bridge tokens" className="modal modal-open" onCancel={onClose}>
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div aria-hidden="true" className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
 
       {/* Modal content — sized for the widget */}
       <div className="modal-box bg-base-100 border-base-300/50 relative max-w-[420px] overflow-hidden rounded-xl border p-0 shadow-xl">
         {/* Close button */}
         <button
           type="button"
+          aria-label="Close bridge"
           onClick={onClose}
           className="text-base-content/40 hover:text-base-content hover:bg-base-200 absolute right-3 top-3 z-10 rounded-lg p-1.5 transition-colors"
         >
@@ -65,8 +76,6 @@ export const BridgeModal: FC<BridgeModalProps> = ({
             fromChain: chainId,
             fromToken: fromToken,
             chains: { allow: BRIDGEABLE_CHAIN_IDS },
-            // TODO: subvariant "split" with defaultTab "bridge" would be ideal
-            // but requires testing with this widget version
             languageResources: LANGUAGE_OVERRIDES,
             hiddenUI: ["poweredBy", "appearance"],
           }}

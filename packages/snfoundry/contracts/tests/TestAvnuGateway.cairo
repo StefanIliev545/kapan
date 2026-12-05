@@ -20,7 +20,10 @@ use kapan::interfaces::IGateway::{
     BasicInstruction,
 };
 use kapan::gateways::avnu_gateway::{Route, SwapExactTokenToCalldata, MultiRouteSwapCalldata};
-use kapan::gateways::vesu_gateway::{IVesuViewerDispatcher, IVesuViewerDispatcherTrait};
+use kapan::gateways::vesu_gateway::{
+    IVesuGatewayAdminDispatcher, IVesuGatewayAdminDispatcherTrait, IVesuViewerDispatcher,
+    IVesuViewerDispatcherTrait,
+};
 use starknet::{
     ContractAddress, 
     contract_address_const
@@ -97,12 +100,16 @@ fn deploy_avnu_gateway() -> ContractAddress {
 // Deploy VesuGateway - same as in Ekubo tests
 fn deploy_vesu_gateway(router: ContractAddress) -> ContractAddress {
     let contract_class = declare("VesuGateway").unwrap().contract_class();
+    let pool_id: felt252 = 2198503327643286920898110335698706244522220458610657370981979460625005526824;
     let mut calldata = array![];
     calldata.append_serde(contract_address_const::<0x000d8d6dfec4d33bfb6895de9f3852143a17c6f92fd2a21da3d6924d34870160>()); // SINGLETON_ADDRESS
-    calldata.append_serde(2198503327643286920898110335698706244522220458610657370981979460625005526824);
+    calldata.append_serde(pool_id);
     calldata.append_serde(router);
     calldata.append_serde(USER_ADDRESS());
     let (contract_address, _) = contract_class.deploy(@calldata).unwrap();
+    let admin = IVesuGatewayAdminDispatcher { contract_address };
+    cheat_caller_address(contract_address, USER_ADDRESS(), CheatSpan::TargetCalls(1));
+    admin.add_pool_collaterals(pool_id, array![ETH_ADDRESS()]);
     contract_address
 }
 
@@ -165,8 +172,9 @@ fn test_avnu_gateway_deployment() {
     println!("AvnuGateway deployment test completed successfully!");
 }
 
+// The recorded AVNU route and its price limits were quoted at this block.
 #[test]
-#[fork("MAINNET_LATEST")]
+#[fork("MAINNET_LATEST", block_number: 2205419)]
 fn test_avnu_swap_exact_out() {
     let context = setup_avnu_test_context();
     
@@ -288,24 +296,21 @@ fn test_avnu_swap_exact_out() {
     assert(eth_balance_after < eth_balance_before, 'ETH balance should decrease');
     let eth_spent = eth_balance_before - eth_balance_after;
     assert(eth_spent > 0, 'ETH spent must be > 0');
-    assert(eth_spent <= 1000000000000000000, 'ETH spent exceeds max_in');
+    let mut quote_data = context_data.span();
+    let quote = Serde::<SwapExactTokenToCalldata>::deserialize(ref quote_data).unwrap();
+    assert(eth_spent <= swap.max_in, 'ETH spent exceeds max_in');
+    assert(eth_spent <= quote.sell_token_max_amount, 'ETH spent exceeds quote');
     
     // For exact out, we should get exactly the amount we requested
     let usdc_gained = usdc_balance_after - usdc_balance_before;
-    assert(usdc_gained == 100000000, 'usdc-balance-exact-out');
-    
-    // Human-readable summary
-    let scale_eth = 10000000000000000000;
-    let scale_usdc = 1000000;
-    let eth_int = eth_spent / scale_eth;
-    let eth_frac = eth_spent % scale_eth;
-    let usdc_int = usdc_gained / scale_usdc;
-    let usdc_frac = usdc_gained % scale_usdc;
-    println!("Swap: ETH {:?}.{:?} -> USDC {:?}.{:?}", eth_int, eth_frac, usdc_int, usdc_frac);
+    assert(usdc_gained == swap.exact_out, 'usdc-balance-exact-out');
+
+    println!("Swap debited {:?} wei and credited {:?} micro-USDC", eth_spent, usdc_gained);
 }
 
+// The recorded AVNU route and its price limits were quoted at this block.
 #[test]
-#[fork("MAINNET_LATEST")]
+#[fork("MAINNET_LATEST", block_number: 2205419)]
 fn test_avnu_swap_exact_in() {
     let context = setup_avnu_test_context();
 
@@ -365,7 +370,7 @@ fn test_avnu_swap_exact_in() {
         token_in: eth,
         token_out: usdc,
         exact_in: 10000000000000000, // 0x2386f26fc10000 (0.01 ETH)
-        min_out: 45000002, // 0x2adc1c2 (~45.000002 USDC)
+        min_out: 45000002, // 45.000002 USDC, above the quoted minimum of 44.941762 USDC
         user: USER_ADDRESS(),
         should_pay_out: true,
         should_pay_in: true,
@@ -406,18 +411,11 @@ fn test_avnu_swap_exact_in() {
     println!("USDC balance after swap: {:?}", usdc_balance_after);
 
     let eth_spent = eth_balance_before - eth_balance_after;
-    assert(eth_spent <= 1000000000000000000, 'ETH spent exceeds exact_in');
+    assert(eth_spent == swap.exact_in, 'ETH spent differs from exact_in');
     let usdc_gained = usdc_balance_after - usdc_balance_before;
-    assert(usdc_gained >= 45000002, 'USDC output below min');
-    
-    // Human-readable summary
-    let scale_eth = 10000000000000000000;
-    let scale_usdc = 1000000;
-    let eth_int = eth_spent / scale_eth;
-    let eth_frac = eth_spent % scale_eth;
-    let usdc_int = usdc_gained / scale_usdc;
-    let usdc_frac = usdc_gained % scale_usdc;
-    println!("Swap: ETH {:?}.{:?} -> USDC {:?}.{:?}", eth_int, eth_frac, usdc_int, usdc_frac);
+    assert(usdc_gained >= swap.min_out, 'USDC output below min');
+
+    println!("Swap debited {:?} wei and credited {:?} micro-USDC", eth_spent, usdc_gained);
 }
 
 #[test]

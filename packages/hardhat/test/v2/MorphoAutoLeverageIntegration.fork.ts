@@ -60,17 +60,9 @@ const HOOKS_TRAMPOLINE_IFACE = new ethers.Interface([
  * 5. Verify resulting LTV increased toward target
  * 6. Verify position stays BELOW liquidation threshold (LLTV)
  *
- * Auto-Leverage (Multiply) Flow:
- * 1. Flash loan DEBT token (USDC) → Adapter → OrderManager (via fundOrderWithBalance)
- * 2. VaultRelayer pulls debt from OrderManager for swap
- * 3. CoW Swap: USDC (debt) → wstETH (collateral)
- * 4. Collateral received by OrderManager
- * Post-hook:
- *   5. Approve collateral for Morpho
- *   6. Deposit collateral (actualBuyAmount) to Morpho
- *   7. Borrow debt (using actualSellAmount as guide)
- *   8. Push borrowed debt to OrderManager for flash loan repayment
- * 6. OrderManager refunds excess debt to Adapter for flash loan repayment
+ * The settlement fixture pre-funds the order manager with USDC, then runs the
+ * swap and position updates through CoW. Flash loan borrowing and repayment
+ * have a separate fork test in AutoLeverageFlashLoan.fork.ts.
  *
  * Run with: FORK_CHAIN=arbitrum npx hardhat test test/v2/MorphoAutoLeverageIntegration.fork.ts
  */
@@ -83,9 +75,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
 
   let owner: Signer, user: Signer, solver: Signer;
   let router: Contract, morphoGateway: Contract;
-  let orderManager: Contract;
   let conditionalOrderManager: Contract;
-  let orderHandler: Contract;
   let cowAdapter: Contract;
   let settlement: Contract;
   let viewRouter: Contract, autoLeverageTrigger: Contract;
@@ -133,21 +123,6 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
     await router.addGateway("morpho-blue", await morphoGateway.getAddress());
     await syncGateway("morpho-blue", await morphoGateway.getAddress());
 
-    // Deploy KapanOrderManager
-    const OrderManager = await ethers.getContractFactory("KapanOrderManager");
-    orderManager = await OrderManager.deploy(
-      await owner.getAddress(),
-      routerAddress,
-      COW_PROTOCOL.composableCoW,
-      COW_PROTOCOL.settlement,
-      COW_PROTOCOL.hooksTrampoline,
-    );
-
-    // Deploy KapanOrderHandler
-    const OrderHandler = await ethers.getContractFactory("KapanOrderHandler");
-    orderHandler = await OrderHandler.deploy(await orderManager.getAddress());
-    await orderManager.setOrderHandler(await orderHandler.getAddress());
-
     // Deploy KapanConditionalOrderManager (new trigger-based system)
     const ConditionalOrderManager = await ethers.getContractFactory("KapanConditionalOrderManager");
     conditionalOrderManager = await ConditionalOrderManager.deploy(
@@ -162,14 +137,8 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
     const CowAdapter = await ethers.getContractFactory("KapanCowAdapter");
     cowAdapter = await CowAdapter.deploy(COW_PROTOCOL.flashLoanRouter, await owner.getAddress());
 
-    // Configure flash loan lenders on the adapter
-    const AAVE_V3_POOL = "0x794a61358D6845594F94dc1DB02A252b5b4814aD";
-    await cowAdapter.setAaveLender(AAVE_V3_POOL, true);
-
-    // Router setup - authorize both managers
-    await router.setApprovedManager(await orderManager.getAddress(), true);
+    // Authorize the trigger-based manager for this position.
     await router.setApprovedManager(await conditionalOrderManager.getAddress(), true);
-    await router.connect(user).setDelegate(await orderManager.getAddress(), true);
     await router.connect(user).setDelegate(await conditionalOrderManager.getAddress(), true);
 
     // Deploy KapanViewRouter and AutoLeverageTrigger
@@ -312,7 +281,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0);
 
       console.log(`  Sell amount (USDC to borrow): ${ethers.formatUnits(sellAmount, 6)} USDC`);
       console.log(`  Min buy amount (wstETH expected): ${ethers.formatEther(minBuyAmount)} wstETH`);
@@ -391,7 +360,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const safeStaticData = await autoLeverageTrigger.encodeTriggerParams(safeParams);
-      const [safeSellAmount] = await autoLeverageTrigger.calculateExecution(safeStaticData, userAddress);
+      const [safeSellAmount] = await autoLeverageTrigger.calculateExecution(safeStaticData, userAddress, 0);
 
       console.log(`  Safe target (70%): ${ethers.formatUnits(safeSellAmount, 6)} USDC to borrow`);
       expect(safeTargetLtv).to.be.lt(LLTV_BPS);
@@ -404,7 +373,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const dangerousStaticData = await autoLeverageTrigger.encodeTriggerParams(dangerousParams);
-      const [dangerousSellAmount] = await autoLeverageTrigger.calculateExecution(dangerousStaticData, userAddress);
+      const [dangerousSellAmount] = await autoLeverageTrigger.calculateExecution(dangerousStaticData, userAddress, 0);
 
       console.log(`  DANGEROUS target (90%): ${ethers.formatUnits(dangerousSellAmount, 6)} USDC`);
       console.log(`  WARNING: This exceeds LLTV (86%) and would be liquidatable!`);
@@ -455,7 +424,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0);
 
       // Convert sellAmount from USDC (6 dec) to USD (8 dec)
       const triggerDeltaDebtUsd = (sellAmount * 100000000n) / 1000000n;
@@ -508,7 +477,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0);
 
       // Calculate worst-case final LTV (assuming no new collateral from swap)
       const additionalDebtUsd = (sellAmount * 100000000n) / 1000000n;
@@ -544,14 +513,11 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       await conditionalOrderManager.setOrderHandler(await condOrderHandler.getAddress());
     });
 
-    it("should increase Morpho position LTV via auto-leverage with real flash loan", async function () {
+    it("increases Morpho position LTV with a pre-funded CoW settlement and completes at the iteration limit", async function () {
       const context = encodeMarketContext();
       const condOrderManagerAddr = await conditionalOrderManager.getAddress();
       const condOrderHandlerAddr = await condOrderHandler.getAddress();
       const cowAdapterAddr = await cowAdapter.getAddress();
-
-      // Make FlashLoanRouter a solver (for future flash loan integration)
-      await becomeSolver(COW_PROTOCOL.flashLoanRouter);
 
       // 1. Get initial state
       const initialLtv = await autoLeverageTrigger.getCurrentLtv(MORPHO_BLUE_ID, userAddress, context);
@@ -590,33 +556,16 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const triggerStaticData = await autoLeverageTrigger.encodeTriggerParams(triggerParams);
-      const [calculatedSellAmount, calculatedMinBuy] = await autoLeverageTrigger.calculateExecution(triggerStaticData, userAddress);
+      const [calculatedSellAmount, calculatedMinBuy] = await autoLeverageTrigger.calculateExecution(triggerStaticData, userAddress, 0);
 
       console.log(`\n=== Calculated Leverage ===`);
       console.log(`USDC to sell: ${ethers.formatUnits(calculatedSellAmount, 6)} USDC`);
       console.log(`Min wstETH expected: ${ethers.formatEther(calculatedMinBuy)} wstETH`);
 
-      // Use calculated amounts (cap for test safety)
-      const sellAmount = calculatedSellAmount > 2000_000000n
-        ? 500_000000n
-        : calculatedSellAmount;
-      const minBuyAmount = (calculatedMinBuy * sellAmount) / calculatedSellAmount;
+      expect(calculatedSellAmount).to.be.gt(0n);
+      expect(calculatedMinBuy).to.be.gt(0n);
 
-      // Flash loan amount = sellAmount (we flash loan the debt we'll sell)
-      const flashLoanAmount = sellAmount;
-      // Aave V3 charges 0.05% fee
-      const AAVE_FLASH_FEE_BPS = 5n;
-      const flashFee = (flashLoanAmount * AAVE_FLASH_FEE_BPS) / 10000n;
-      const flashRepayment = flashLoanAmount + flashFee;
-
-      console.log(`\n=== Flash Loan Details ===`);
-      console.log(`Flash loan: ${ethers.formatUnits(flashLoanAmount, 6)} USDC`);
-      console.log(`Flash fee (0.05%): ${ethers.formatUnits(flashFee, 6)} USDC`);
-      console.log(`Total repayment: ${ethers.formatUnits(flashRepayment, 6)} USDC`);
-
-      // 4. Build instructions for AUTO-LEVERAGE (Multiply Flow):
-      // Pre-instructions: EMPTY (tokens arrive via adapter.fundOrderWithBalance)
-      // Post-instructions: Deposit collateral, Borrow debt, Push to OrderManager
+      // The manager already holds the sell token. The post-hook deposits collateral and borrows USDC.
       const preInstructions: { protocolName: string; data: string }[] = [];
 
       const postInstructions = [
@@ -661,7 +610,8 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
         postInstructions: encodedPostInstructions,
         appDataHash,
         maxIterations: 1n,
-        sellTokenRefundAddress: cowAdapterAddr, // CRITICAL: Excess goes to adapter for flash loan repayment
+        sellTokenRefundAddress: cowAdapterAddr,
+        isKindBuy: false,
       };
 
       const salt = ethers.keccak256(ethers.toUtf8Bytes("morpho-autoleverage-test-" + Date.now()));
@@ -682,7 +632,15 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       console.log(`Order hash: ${kapanOrderHash}`);
 
       // 7. Build GPv2 order - receiver is ALWAYS the OrderManager
-      const validTo = Math.floor(Date.now() / 1000) + 3600;
+      const quotedOrder = await condOrderHandler.getTradeableOrder(
+        condOrderManagerAddr, await solver.getAddress(), ethers.ZeroHash,
+        coder.encode(["bytes32"], [kapanOrderHash]), "0x",
+      );
+      expect(quotedOrder.kind).to.equal(GPV2_ORDER.KIND_SELL);
+      expect(quotedOrder.receiver).to.equal(condOrderManagerAddr);
+      const sellAmount = quotedOrder.sellAmount;
+      const minBuyAmount = quotedOrder.buyAmount;
+      const validTo = Number(quotedOrder.validTo);
       const gpv2Order: GPv2OrderData = {
         sellToken: USDC,
         buyToken: WSTETH,
@@ -713,8 +671,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
         signature: buildTradeSignature(condOrderManagerAddr, gpv2Order, condOrderHandlerAddr, salt, kapanOrderHash),
       };
 
-      // 9. Build pre-interactions for flash loan flow
-      // Flash loan USDC from Aave → CowAdapter → OrderManager (via fundOrderWithBalance)
+      // Build the manager hooks for this directly funded settlement.
       const condOrderManagerIface = new ethers.Interface([
         "function executePreHookBySalt(address user, bytes32 salt) external",
         "function executePostHookBySalt(address user, bytes32 salt) external",
@@ -745,19 +702,10 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       const wstethToSettle = minBuyAmount + (minBuyAmount / 100n);
       await wsteth.connect(wstethWhale).transfer(COW_PROTOCOL.settlement, wstethToSettle);
 
-      // 12. Pre-fund settlement with USDC buffer for flash loan fee + any precision issues
-      // Also pre-fund the adapter directly with some buffer
+      // Supply the sell token directly so the test isolates settlement and position changes.
       await impersonateAndFund(USDC_WHALE);
       const usdcWhale = await ethers.getSigner(USDC_WHALE);
       const usdc = await ethers.getContractAt("@openzeppelin/contracts/token/ERC20/IERC20.sol:IERC20", USDC);
-      const usdcBuffer = flashFee * 10n; // 10x buffer for safety
-      await usdc.connect(usdcWhale).transfer(COW_PROTOCOL.settlement, usdcBuffer);
-      // Also give adapter some USDC buffer directly in case refund doesn't work
-      await usdc.connect(usdcWhale).transfer(cowAdapterAddr, flashFee * 2n);
-
-      // 13. Direct settlement (pre-funding for testing, flash loan integration TODO)
-      // Pre-fund the OrderManager with USDC directly (simulating what flash loan would do)
-      console.log(`\n=== Pre-funding OrderManager for debug ===`);
       await usdc.connect(usdcWhale).transfer(condOrderManagerAddr, sellAmount);
 
       // Debug: Check balances before settlement
@@ -766,14 +714,11 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       console.log(`OrderManager USDC before: ${ethers.formatUnits(usdcBalBefore, 6)}`);
       console.log(`OrderManager wstETH before: ${ethers.formatEther(wstethBalBefore)}`);
 
-      // Remove the fundOrderWithBalance call since we pre-funded directly
-      const debugPreInteractions = [
-        // Just the pre-hook, no fund transfer needed
+      const preInteractions = [
         { target: COW_PROTOCOL.hooksTrampoline, value: 0n, callData: preHookCalldata },
       ];
 
-      const debugPostInteractions = [
-        // Just the post-hook
+      const postInteractions = [
         { target: COW_PROTOCOL.hooksTrampoline, value: 0n, callData: postHookCalldata },
       ];
 
@@ -784,7 +729,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
         [USDC, WSTETH],
         [wstethToSettle, sellAmount],
         [trade],
-        [debugPreInteractions, [], debugPostInteractions],
+        [preInteractions, [], postInteractions],
       );
       const settleReceipt = await settleTx.wait();
       console.log(`Gas used: ${settleReceipt.gasUsed}`);
@@ -839,6 +784,8 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       // Order should be completed
       const order = await conditionalOrderManager.getOrder(kapanOrderHash);
       expect(order.status).to.equal(2); // Completed
+      expect(order.iterationCount).to.equal(1n);
+      expect(order.params.maxIterations).to.equal(order.iterationCount);
       console.log("✓ Order completed");
     });
   });
@@ -872,7 +819,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       expect(isComplete).to.be.false;
     });
 
-    it("should return true when LTV reaches or exceeds target", async function () {
+    it("stays eligible for future polls without requesting more leverage after the target is met", async function () {
       const context = encodeMarketContext();
       const currentLtv = await autoLeverageTrigger.getCurrentLtv(MORPHO_BLUE_ID, userAddress, context);
 
@@ -893,7 +840,10 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
       const isComplete = await autoLeverageTrigger.isComplete(staticData, userAddress, 0);
 
-      expect(isComplete).to.be.true;
+      // Reaching the target pauses execution. The manager controls terminal iteration limits.
+      expect((await autoLeverageTrigger.shouldExecute(staticData, userAddress))[0]).to.be.false;
+      expect(await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0)).to.deep.equal([0n, 0n]);
+      expect(isComplete).to.be.false;
     });
   });
 
@@ -930,8 +880,8 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       const staticDataFull = await autoLeverageTrigger.encodeTriggerParams(paramsFullAmount);
       const staticDataChunked = await autoLeverageTrigger.encodeTriggerParams(paramsChunked);
 
-      const [sellAmountFull] = await autoLeverageTrigger.calculateExecution(staticDataFull, userAddress);
-      const [sellAmountChunked] = await autoLeverageTrigger.calculateExecution(staticDataChunked, userAddress);
+      const [sellAmountFull] = await autoLeverageTrigger.calculateExecution(staticDataFull, userAddress, 0);
+      const [sellAmountChunked] = await autoLeverageTrigger.calculateExecution(staticDataChunked, userAddress, 0);
 
       console.log(`  Full amount: ${ethers.formatUnits(sellAmountFull, 6)} USDC`);
       console.log(`  1/5 amount (5 chunks): ${ethers.formatUnits(sellAmountChunked, 6)} USDC`);
@@ -979,7 +929,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0);
 
       console.log(`  Sell amount: ${ethers.formatUnits(sellAmount, 6)} USDC`);
       console.log(`  Min buy amount: ${ethers.formatEther(minBuyAmount)} wstETH`);
@@ -1010,7 +960,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, randomAddress);
+      const [sellAmount, minBuyAmount] = await autoLeverageTrigger.calculateExecution(staticData, randomAddress, 0);
 
       expect(sellAmount).to.equal(0);
       expect(minBuyAmount).to.equal(0);
@@ -1034,7 +984,7 @@ describe("Morpho Blue Auto-Leverage Integration (Fork)", function () {
       };
 
       const staticData = await autoLeverageTrigger.encodeTriggerParams(params);
-      const [sellAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount] = await autoLeverageTrigger.calculateExecution(staticData, userAddress, 0);
 
       console.log(`  1 bps LTV increase: ${ethers.formatUnits(sellAmount, 6)} USDC`);
 

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { useTheme } from "next-themes";
 import { useAccount, useSwitchChain } from "wagmi";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import { useOutsideClick } from "~~/hooks/scaffold-eth";
 import { getNetworkColor } from "~~/hooks/scaffold-eth";
 import { getTargetNetworks } from "~~/utils/scaffold-eth";
@@ -57,10 +57,12 @@ export const NetworkSwitcher = () => {
 
   return (
     <div ref={dropdownRef} className="relative flex-1">
-      <div 
-        className="flex cursor-pointer items-center gap-2 py-1 transition-opacity duration-200 hover:opacity-80"
+      <button
+        type="button"
+        className="flex min-h-9 min-w-8 items-center justify-center rounded hover:bg-base-200 sm:gap-1.5"
         onClick={toggleDropdown}
-        aria-label="Switch Network"
+        aria-label={`Switch network, currently ${chain.name}`}
+        aria-expanded={isOpen}
       >
         <div className="relative size-5">
           <Image 
@@ -70,11 +72,11 @@ export const NetworkSwitcher = () => {
             className="object-contain"
           />
         </div>
-        <span className="text-sm font-medium">{chain.name}</span>
+        <span className="hidden text-sm font-medium md:inline">{chain.name}</span>
         {allowedNetworks.length > 1 && (
-          <ChevronDownIcon className="text-base-content/70 size-4" />
+          <ChevronDownIcon className="hidden size-4 text-base-content/70 sm:block" />
         )}
-      </div>
+      </button>
       
       {isOpen && allowedNetworks.length > 1 && (
         <div className="bg-base-200 rounded-box absolute right-0 z-50 mt-2 w-48 overflow-hidden py-2 shadow-lg">
@@ -122,4 +124,4 @@ export const NetworkSwitcher = () => {
       )}
     </div>
   );
-}; 
+};

@@ -1,5 +1,7 @@
 import { FC, useState, useMemo, useEffect, useCallback, ReactNode } from "react";
-import { formatUnits, Address } from "viem";
+import { formatUnits } from "viem";
+import type { SwapAsset, SwapRouter } from "./common/swapConfigTypes";
+export type { SwapAsset, SwapRouter } from "./common/swapConfigTypes";
 import { CheckIcon, ArrowDownIcon, InformationCircleIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { SegmentedActionBar, SegmentedAction } from "../common/SegmentedActionBar";
 import { ErrorDisplay } from "../common/ErrorDisplay";
@@ -7,7 +9,7 @@ import { ButtonLoading } from "../common/Loading";
 import { TokenPicker } from "./common/TokenPicker";
 import { FlashLoanProviderOption } from "~~/hooks/useMovePositionData";
 import { SLIPPAGE_OPTIONS } from "~~/hooks/useAutoSlippage";
-import { getPriceImpactSeverity, getPriceImpactColorClass, formatPriceImpact } from "~~/utils/slippage";
+import { applySlippageReduction, getPriceImpactSeverity, getPriceImpactColorClass, formatPriceImpact } from "~~/utils/slippage";
 import { parseAmount } from "~~/utils/validation";
 
 // --- Helper functions extracted for clarity ---
@@ -314,26 +316,6 @@ const SwapActions: FC<SwapActionsProps> = ({
     </div>
 );
 
-// Shared asset type
-export interface SwapAsset {
-    symbol: string;
-    address: Address;
-    decimals: number;
-    rawBalance: bigint;
-    balance: number;
-    icon: string;
-    usdValue?: number;
-    price?: bigint;
-    /** Euler-specific: the collateral vault address for this asset */
-    eulerCollateralVault?: string;
-    /** Optional secondary label shown in the token picker to disambiguate multiple vaults that
-     *  share the same underlying token (e.g. Euler "eUSD₮0-1" vs "eUSD₮0-2", or PT maturities). */
-    vaultLabel?: string;
-}
-
-// Swap router options
-export type SwapRouter = "1inch" | "kyber" | "pendle";
-
 export const SWAP_ROUTER_OPTIONS: { value: SwapRouter; label: string }[] = [
     { value: "kyber", label: "Kyber" },
     { value: "1inch", label: "1inch" },
@@ -543,10 +525,10 @@ export const SwapModalShell: FC<SwapModalShellProps> = ({
 
     const minOutput = useMemo(() => {
         if (!amountOut || parseFloat(amountOut) === 0) return null;
-        const decimals = selectedTo?.decimals || 18;
+        const decimals = selectedTo?.decimals ?? 18;
         const result = parseAmount(amountOut, decimals);
         if (!result.value) return null;
-        const minRaw = (result.value * (10000n - BigInt(Math.round(slippage * 100)))) / 10000n;
+        const minRaw = applySlippageReduction(result.value, slippage);
         return formatUnits(minRaw, decimals);
     }, [amountOut, slippage, selectedTo?.decimals]);
 

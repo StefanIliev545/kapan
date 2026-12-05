@@ -1,6 +1,6 @@
+import { serverAlchemyKey } from "~~/utils/server/alchemy";
 import { NextRequest, NextResponse } from "next/server";
 import { isAddress } from "viem";
-import scaffoldConfig from "~~/scaffold.config";
 import { scanHoldings } from "~~/utils/wallet/holdings.server";
 import { incompleteScan } from "~~/utils/wallet/holdings";
 export async function GET(request: NextRequest) {
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     );
   }
   try {
-    const scan = await scanHoldings(chainId, owner, scaffoldConfig.alchemyApiKey, request.signal);
+    const scan = await scanHoldings(chainId, owner, serverAlchemyKey(), request.signal);
     return NextResponse.json(scan, {
       headers: {
         "Cache-Control": "no-store",

@@ -2,9 +2,9 @@
 
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import { track } from "@vercel/analytics";
-import { formatUnits } from "viem";
-import { useAccount as useEvmAccount } from "wagmi";
+import { track } from "~~/utils/analytics";
+import { formatUnits, erc20Abi, type Address } from "viem";
+import { useAccount as useEvmAccount, useReadContract } from "wagmi";
 import { BaseModal } from "./BaseModal";
 import { BatchingPreference } from "./common/BatchingPreference";
 import { SegmentedActionBar } from "../common/SegmentedActionBar";
@@ -15,7 +15,7 @@ import { useEvmTransactionFlow } from "~~/hooks/useEvmTransactionFlow";
 import { useKapanRouterV2 } from "~~/hooks/useKapanRouterV2";
 import { useTokenBalance } from "~~/hooks/useTokenBalance";
 import { useTokenPricesByAddress } from "~~/hooks/useTokenPrice";
-import { PositionManager } from "~~/utils/position";
+import { calculateLoanRisk, formatHealthFactor } from "~~/utils/position";
 import formatPercentage from "~~/utils/formatPercentage";
 import { parseAmount, canSubmitForm } from "~~/utils/validation";
 
@@ -37,8 +37,8 @@ interface DepositAndBorrowModalProps {
 }
 
 /** LTV color based on utilization of liquidation threshold */
-function ltvColor(ltvPercent: number, lltvPercent: number): string {
-  if (lltvPercent <= 0) return "text-success";
+function ltvColor(ltvPercent: number | null, lltvPercent: number | null): string {
+  if (ltvPercent === null || lltvPercent === null || lltvPercent <= 0) return "text-base-content/60";
   const ratio = ltvPercent / lltvPercent;
   if (ratio > 0.7) return "text-error";
   if (ratio > 0.5) return "text-warning";
@@ -53,10 +53,10 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   collateralToken,
   debtToken,
   context,
-  maxLtvBps = 7500,
-  lltvBps = 8500,
+  maxLtvBps,
+  lltvBps,
 }) => {
-  const { buildDepositAndBorrowFlow } = useKapanRouterV2();
+  const { buildDepositAndBorrowFlow } = useKapanRouterV2({ chainId });
   const { address: evmAddress, chain } = useEvmAccount();
   const normalizedProtocolName = protocolName.toLowerCase();
 
@@ -103,26 +103,24 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   // Price API returns lowercase address keys
   const collateralPrice = collateralToken.usdPrice || fetchedPrices[collateralToken.address.toLowerCase()] || 0;
   const debtPrice = debtToken.usdPrice || fetchedPrices[debtToken.address.toLowerCase()] || 0;
-  const debtDecimals = debtToken.decimals || 18;
+  const { data: fetchedDebtDecimals } = useReadContract({
+    chainId, address: debtToken.address as Address, abi: erc20Abi, functionName: "decimals",
+    query: { enabled: isOpen && debtToken.decimals == null },
+  });
+  const resolvedDebtDecimals = debtToken.decimals ?? fetchedDebtDecimals;
+  const debtDecimals = resolvedDebtDecimals ?? 18;
 
   // USD values
   const collateralUsd = parsedCollateral * collateralPrice;
   const borrowUsd = parsedBorrow * debtPrice;
 
-  // LTV calculation
-  const projectedLtv = collateralUsd > 0 ? (borrowUsd / collateralUsd) * 100 : 0;
-  const maxLtvPercent = maxLtvBps / 100;
-  const lltvPercent = lltvBps / 100;
+  const maxLtvPercent = maxLtvBps === undefined ? null : maxLtvBps / 100;
+  const lltvPercent = lltvBps === undefined ? null : lltvBps / 100;
+  const { healthFactor: projectedHf, ltv: projectedLtv } = parsedCollateral > 0 && collateralPrice > 0 && (parsedBorrow === 0 || debtPrice > 0)
+    ? calculateLoanRisk(collateralUsd, borrowUsd, lltvBps === undefined ? undefined : lltvBps / 10000)
+    : { healthFactor: null, ltv: null };
 
-  // Position manager for projected state
-  const projectedPosition = useMemo(
-    () => new PositionManager(collateralUsd, borrowUsd, maxLtvBps),
-    [collateralUsd, borrowUsd, maxLtvBps],
-  );
-  const projectedHf = projectedPosition.healthFactor();
-
-  // Max borrow based on collateral and max LTV
-  const maxBorrowUsd = (collateralUsd * maxLtvBps) / 10000;
+  const maxBorrowUsd = collateralUsd * (maxLtvBps ?? 0) / 10000;
   const maxBorrowTokens = debtPrice > 0 ? maxBorrowUsd / debtPrice : 0;
   const maxBorrowBigInt = useMemo(() => {
     if (maxBorrowTokens <= 0) return 0n;
@@ -139,16 +137,17 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
     return (parsedCollateralResult.value ?? 0n) > collateralBalance;
   }, [parsedCollateralResult, collateralBalance]);
 
-  const exceedsMaxLtv = projectedLtv > maxLtvPercent && parsedBorrow > 0;
+  const exceedsMaxLtv = projectedLtv !== null && maxLtvPercent !== null && projectedLtv > maxLtvPercent;
 
   const isCorrectChain = !chainId || chain?.id === chainId;
   const isWalletConnected = Boolean(evmAddress);
   const canSubmit = canSubmitForm({
-    isAmountPositive: parsedCollateral > 0 && parsedBorrow > 0,
+    isAmountPositive: (collateralDecimalsFetched ?? collateralToken.decimals) != null && resolvedDebtDecimals != null
+      && parsedCollateralResult.isPositive && parseAmount(borrowAmount, debtDecimals).isPositive,
     hasSufficientFunds: !insufficientCollateral,
     isWalletConnected,
     isCorrectChain,
-  }) && !exceedsMaxLtv;
+  }) && maxLtvPercent !== null && collateralPrice > 0 && debtPrice > 0 && !exceedsMaxLtv;
 
   const isConfirmDisabled = txState === "pending" || (txState !== "success" && !canSubmit);
 
@@ -224,10 +223,10 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   }, [txState, handleClose, executeFlow, collateralAmount]);
 
   // LTV bar width (clamped to 100%)
-  const ltvBarWidth = Math.min(100, projectedLtv);
+  const ltvBarWidth = Math.min(100, projectedLtv ?? 0);
   const ltvBarStyle = useMemo(() => ({ width: `${ltvBarWidth}%` }), [ltvBarWidth]);
-  const maxLtvMarkerStyle = useMemo(() => ({ left: `${Math.min(100, maxLtvPercent)}%` }), [maxLtvPercent]);
-  const lltvMarkerStyle = useMemo(() => ({ left: `${Math.min(100, lltvPercent)}%` }), [lltvPercent]);
+  const maxLtvMarkerStyle = useMemo(() => ({ left: `${Math.min(100, maxLtvPercent ?? 0)}%` }), [maxLtvPercent]);
+  const lltvMarkerStyle = useMemo(() => ({ left: `${Math.min(100, lltvPercent ?? 0)}%` }), [lltvPercent]);
 
   const actionBarActions = useMemo(
     () => [
@@ -306,7 +305,7 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
           <div className="flex items-center justify-between text-xs">
             <span className="text-base-content/50">Loan To Value</span>
             <span className={`font-mono font-semibold ${ltvColor(projectedLtv, lltvPercent)}`}>
-              {formatPercentage(projectedLtv)}%
+              {projectedLtv === null ? "Unavailable" : `${formatPercentage(projectedLtv)}%`}
             </span>
           </div>
           <div className="relative">
@@ -317,26 +316,26 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
               />
             </div>
             {/* Max LTV marker */}
-            <div className="absolute top-0 h-2 w-0.5 bg-warning/60" style={maxLtvMarkerStyle} title={`Max LTV: ${formatPercentage(maxLtvPercent)}%`} />
+            {maxLtvPercent !== null && <div className="absolute top-0 h-2 w-0.5 bg-warning/60" style={maxLtvMarkerStyle} title={`Max LTV: ${formatPercentage(maxLtvPercent)}%`} />}
             {/* LLTV marker */}
-            <div className="absolute top-0 h-2 w-0.5 bg-error/60" style={lltvMarkerStyle} title={`Liquidation: ${formatPercentage(lltvPercent)}%`} />
+            {lltvPercent !== null && <div className="absolute top-0 h-2 w-0.5 bg-error/60" style={lltvMarkerStyle} title={`Liquidation: ${formatPercentage(lltvPercent)}%`} />}
           </div>
           <div className="flex justify-between text-[10px] text-base-content/40">
             <span>0%</span>
-            <span>Max {formatPercentage(maxLtvPercent)}%</span>
-            <span>Liq {formatPercentage(lltvPercent)}%</span>
+            <span>{maxLtvPercent === null ? "Borrow limit unavailable" : `Max ${formatPercentage(maxLtvPercent)}%`}</span>
+            {lltvPercent !== null && <span>Liq {formatPercentage(lltvPercent)}%</span>}
           </div>
         </div>
 
         {/* Projected Metrics */}
         <div className="grid grid-cols-3 gap-2 text-center text-xs">
           <div>
-            <div className="text-base-content/50">Health Factor</div>
+            <div className="text-base-content/50">Est. health factor</div>
             <div className={`font-mono font-semibold ${
-              !Number.isFinite(projectedHf) || projectedHf >= 4 ? "text-success" :
+              projectedHf === null ? "text-base-content/60" : projectedHf >= 4 ? "text-success" :
               projectedHf > 2 ? "text-warning" : "text-error"
             }`}>
-              {parsedBorrow > 0 ? (Number.isFinite(projectedHf) ? projectedHf.toFixed(2) : "\u221e") : "\u221e"}
+              {formatHealthFactor(projectedHf)}
             </div>
           </div>
           <div className="border-base-300 border-l">

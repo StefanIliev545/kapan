@@ -1,114 +1,82 @@
 #!/usr/bin/env node
-/**
- * Capture Storybook Story Screenshot
- *
- * Usage:
- *   node scripts/capture-story.mjs <story-id> [output-path]
- *
- * Examples:
- *   node scripts/capture-story.mjs common-loading--spinner
- *   node scripts/capture-story.mjs common-loading--spinner /tmp/screenshot.png
- *
- * After capturing, agents can view with: Read tool on the output path
- */
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { serveStorybook } from "./serve-storybook.mjs";
 
-import { execSync, spawn } from 'child_process';
-import { existsSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+const workspace = fileURLToPath(new URL("..", import.meta.url));
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
-const DEFAULT_OUTPUT_DIR = '/tmp/storybook-screenshots';
-const STORYBOOK_PORT = 6006;
-const STORYBOOK_URL = `http://localhost:${STORYBOOK_PORT}`;
+async function loadStories(url) {
+  const response = await fetch(new URL("/index.json", url), { signal: AbortSignal.timeout(3000) });
+  if (!response.ok) throw new Error(`Unable to read the Storybook index (HTTP ${response.status})`);
+  const { entries } = await response.json();
+  return Object.values(entries).filter(entry => entry.type === "story");
+}
 
-async function isServerRunning() {
+async function openStorybook() {
+  const url = "http://localhost:6006";
   try {
-    const response = await fetch(STORYBOOK_URL, { signal: AbortSignal.timeout(2000) });
-    return response.ok;
+    return { url, stories: await loadStories(url) };
   } catch {
-    return false;
+    // Capture from a local static build when a developer server is unavailable.
+  }
+  if (!existsSync(join(workspace, "storybook-static", "index.json"))) {
+    execFileSync(process.execPath, [fileURLToPath(new URL("../../../.yarn/releases/yarn-3.2.3.cjs", import.meta.url)), "storybook:build"], {
+      cwd: workspace,
+      stdio: "inherit",
+    });
+  }
+  const server = await serveStorybook(0);
+  try {
+    return { ...server, stories: await loadStories(server.url) };
+  } catch (error) {
+    server.close();
+    throw error;
   }
 }
 
-async function startServer() {
-  console.log('Starting Storybook server...');
-  const server = spawn('npx', ['http-server', 'storybook-static', '-p', String(STORYBOOK_PORT), '-s'], {
-    cwd: ROOT,
-    stdio: 'ignore',
-    detached: true,
-  });
-  server.unref();
-
-  // Wait for server
-  for (let i = 0; i < 30; i++) {
-    await new Promise(r => setTimeout(r, 1000));
-    if (await isServerRunning()) {
-      console.log('Server ready!');
-      return server.pid;
-    }
-  }
-  throw new Error('Server failed to start');
-}
-
-async function captureScreenshot(storyId, outputPath) {
-  const url = `${STORYBOOK_URL}/iframe.html?id=${storyId}&viewMode=story`;
-
-  // Use playwright to capture
-  const script = `
-    const { chromium } = require('playwright');
-    (async () => {
-      const browser = await chromium.launch({ headless: true });
+export async function captureStories(select, outputPath) {
+  const server = await openStorybook();
+  let browser;
+  try {
+    const matches = server.stories.filter(story => select(story.id));
+    if (!matches.length) throw new Error("No matching stories in the Storybook index");
+    browser = await chromium.launch();
+    for (const { id } of matches) {
+      const url = new URL("/iframe.html", server.url);
+      url.search = new URLSearchParams({ id, viewMode: "story" }).toString();
       const page = await browser.newPage();
-      await page.goto('${url}', { waitUntil: 'networkidle' });
-      await page.waitForTimeout(500);
-      await page.screenshot({ path: '${outputPath}', fullPage: true });
-      await browser.close();
-      console.log('Screenshot saved to: ${outputPath}');
-    })();
-  `;
-
-  execSync(`node -e "${script.replace(/\n/g, ' ')}"`, {
-    stdio: 'inherit',
-    cwd: ROOT
-  });
-}
-
-async function main() {
-  const storyId = process.argv[2];
-  if (!storyId) {
-    console.error('Usage: node scripts/capture-story.mjs <story-id> [output-path]');
-    console.error('\nAvailable stories:');
-    try {
-      const index = JSON.parse(require('fs').readFileSync(join(ROOT, 'storybook-static/index.json'), 'utf-8'));
-      Object.entries(index.entries)
-        .filter(([_, e]) => e.type === 'story')
-        .forEach(([id]) => console.log(`  - ${id}`));
-    } catch {}
-    process.exit(1);
-  }
-
-  const outputPath = process.argv[3] || join(DEFAULT_OUTPUT_DIR, `${storyId.replace(/[^a-z0-9-]/gi, '-')}.png`);
-  mkdirSync(dirname(outputPath), { recursive: true });
-
-  // Check/start server (reuses existing if already running)
-  if (await isServerRunning()) {
-    console.log('Storybook server already running on port 6006');
-  } else {
-    // Check if build exists
-    if (!existsSync(join(ROOT, 'storybook-static/index.html'))) {
-      console.log('Building Storybook first...');
-      execSync('yarn storybook:build', { cwd: ROOT, stdio: 'inherit' });
+      try {
+        await page.goto(url.href);
+        await page.locator("body.sb-show-main #storybook-root").waitFor({ state: "attached" });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        const path = resolve(outputPath(id));
+        await mkdir(dirname(path), { recursive: true });
+        await page.screenshot({ path, fullPage: true, animations: "disabled" });
+        console.log(path);
+      } finally {
+        await page.close();
+      }
     }
-    await startServer();
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      server.close?.();
+    }
   }
-
-  await captureScreenshot(storyId, outputPath);
-  console.log(`\nTo view: Read tool with path "${outputPath}"`);
 }
 
-main().catch(e => {
-  console.error('Error:', e.message);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [id, output] = process.argv.slice(2);
+  if (!id) {
+    console.error("Usage: yarn storybook:capture <story-id> [output-path]");
+    process.exitCode = 1;
+  } else {
+    await captureStories(story => story === id, story => output ?? join(tmpdir(), "storybook-screenshots", `${story.replace(/[^\w-]/g, "-")}.png`));
+  }
+}

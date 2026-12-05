@@ -147,10 +147,13 @@ async function buildPayload(apiKey: string): Promise<PharosGradesPayload> {
     fetchPharos<{ peggedAssets: PharosStablecoin[] }>("/api/stablecoins", apiKey),
   ]);
 
+  if (!Array.isArray(reportCards?.cards) || !Array.isArray(stablecoins?.peggedAssets)) {
+    throw new Error("Invalid Pharos grade data");
+  }
   const contractsById = new Map<string, PharosContractDeployment[]>();
   const onSupportedChains = new Set<string>();
-  for (const coin of stablecoins.peggedAssets ?? []) {
-    const local = (coin.contracts ?? []).filter(c => SUPPORTED_CHAINS.has(c.chain));
+  for (const coin of stablecoins.peggedAssets) {
+    const local = (coin.contracts ?? []).filter(c => SUPPORTED_CHAINS.has(c.chain) && /^0x[0-9a-f]{1,64}$/i.test(c.address));
     if (local.length > 0) {
       contractsById.set(coin.id, local);
       onSupportedChains.add(coin.id);
@@ -159,8 +162,8 @@ async function buildPayload(apiKey: string): Promise<PharosGradesPayload> {
 
   const cardsBySymbol = new Map<string, PharosReportCard[]>();
   const entryById = new Map<string, PharosGradeEntry>();
-  for (const card of reportCards.cards ?? []) {
-    if (card.isDefunct || !card.overallGrade || card.overallGrade === "NR") continue;
+  for (const card of reportCards.cards) {
+    if (card.isDefunct || !card.id || !/^(?:[ABCD][+-]?|F)$/.test(card.overallGrade)) continue;
     const symbol = card.symbol?.toUpperCase();
     if (!symbol) continue;
     const list = cardsBySymbol.get(symbol) ?? [];
@@ -177,11 +180,19 @@ async function buildPayload(apiKey: string): Promise<PharosGradesPayload> {
   }
 
   const byAddress: Record<string, PharosGradeEntry> = {};
+  const owners = new Map<string, string>();
   for (const [id, contracts] of contractsById) {
     const entry = entryById.get(id);
-    if (!entry) continue;
     for (const contract of contracts) {
-      byAddress[addressKey(contract.address)] = entry;
+      const key = addressKey(contract.address);
+      const owner = owners.get(key);
+      if (owner && owner !== id) {
+        delete byAddress[key];
+        owners.set(key, "ambiguous");
+      } else {
+        owners.set(key, id);
+        if (entry) byAddress[key] = entry;
+      }
     }
   }
 
@@ -227,16 +238,16 @@ async function getPayload(apiKey: string): Promise<PharosGradesPayload> {
 export async function GET() {
   const apiKey = process.env.PHAROS_API_KEY;
   if (!apiKey) {
-    console.warn("[pharos/grades] PHAROS_API_KEY not set — serving empty grade map");
-    return NextResponse.json(EMPTY);
+    return NextResponse.json(EMPTY, { headers: { "Cache-Control": "no-store" } });
   }
 
   try {
     const payload = await getPayload(apiKey);
+    const remaining = cached ? Math.max(0, Math.floor((cached.fetchedAt + CACHE_TTL_MS - Date.now()) / 1000)) : 0;
     return NextResponse.json(payload, {
-      headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" },
+      headers: { "Cache-Control": remaining ? `public, s-maxage=${remaining}` : "no-store" },
     });
   } catch {
-    return NextResponse.json(EMPTY);
+    return NextResponse.json({ error: "Pharos grades unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

@@ -34,6 +34,8 @@ export interface TokenPriceResult {
 }
 
 export interface TokenPricesResult {
+  /** Whether prices still belong to the previous query key. */
+  isPlaceholderData?: boolean;
   /** Map of symbol (lowercase) -> price in USD */
   prices: Record<string, number>;
   /** Map of symbol (lowercase) -> price as bigint with 8 decimals */
@@ -97,7 +99,7 @@ async function fetchTokenPrice(symbol: string): Promise<number> {
 /**
  * Fetch prices for multiple token symbols in a single request
  */
-async function fetchTokenPrices(symbols: string[]): Promise<Record<string, number>> {
+export async function fetchTokenPrices(symbols: string[]): Promise<Record<string, number>> {
   const validSymbols = symbols.map(s => s.trim()).filter(Boolean);
   if (validSymbols.length === 0) return {};
 
@@ -271,6 +273,7 @@ export function useTokenPricesByAddress(
   }
 
   return {
+    isPlaceholderData: query.isPlaceholderData,
     prices,
     pricesRaw,
     isLoading: query.isLoading,

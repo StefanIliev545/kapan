@@ -1,4 +1,4 @@
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import React, {
   FC,
   useCallback,
@@ -27,6 +27,8 @@ import {
   type RefinanceModalStarkProps,
 } from "./common";
 
+const unavailableUsdValue = () => null;
+
 /* ---- Vesu Pool Helpers ---- */
 
 function resolveSourceV1PoolId(proto: string, poolId?: bigint | string): bigint | undefined {
@@ -36,7 +38,7 @@ function resolveSourceV1PoolId(proto: string, poolId?: bigint | string): bigint 
 
 function resolveSourceV2Normalized(proto: string, poolId?: bigint | string): string | undefined {
   if (proto !== "VesuV2" || !poolId) return undefined;
-  return String(poolId).toLowerCase();
+  return normalizeStarknetAddress(poolId).toLowerCase();
 }
 
 function selectBestV1Pool(pools: Array<{ id: bigint }>, current: bigint, srcId: bigint | undefined): bigint | null {
@@ -46,8 +48,8 @@ function selectBestV1Pool(pools: Array<{ id: bigint }>, current: bigint, srcId: 
 }
 
 function selectBestV2Pool(pools: Array<{ address: string }>, current: string | undefined, srcNorm: string | undefined): string | null {
-  if (!!current && pools.some(p => p.address.toLowerCase() === current.toLowerCase()) && (!srcNorm || current.toLowerCase() !== srcNorm)) return null;
-  const found = pools.find(p => !srcNorm || p.address.toLowerCase() !== srcNorm);
+  if (!!current && pools.some(p => p.address.toLowerCase() === current.toLowerCase()) && (!srcNorm || normalizeStarknetAddress(current).toLowerCase() !== srcNorm)) return null;
+  const found = pools.find(p => !srcNorm || normalizeStarknetAddress(p.address).toLowerCase() !== srcNorm);
   return found?.address ?? pools[0]?.address ?? null;
 }
 
@@ -69,7 +71,6 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
     debtMaxRaw,
     debtMaxLabel,
     sourceProtocol,
-    isLoadingCollaterals,
     destinationProtocols,
     flashLoanProviders,
   } = useMovePositionData({
@@ -120,10 +121,12 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
   }, [fromProtocol, position.poolId]);
 
   // For Starknet, fetch source collaterals directly
-  const { collaterals: starkSourceCollaterals } = useStarkCollateral({
+  const { collaterals: starkSourceCollaterals, isLoading: isLoadingCollaterals } = useStarkCollateral({
     protocolName: fromProtocol as "Vesu" | "VesuV2" | "Nostra",
-    userAddress: starkUserAddress || "0x0000000000000000000000000000000000000000",
-    isOpen: isOpen,
+    userAddress: starkUserAddress ?? "",
+    isOpen,
+    vesuV1PoolId: resolveSourceV1PoolId(fromProtocol, position.poolId),
+    vesuV2PoolAddress: resolveSourceV2Normalized(fromProtocol, position.poolId),
   });
 
   // Use source collaterals for Starknet
@@ -251,20 +254,6 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
     resetState();
   }, [isOpen, resetState]);
 
-  /* ------------------------ Price‑based calculations -------------------- */
-  // For Starknet, we don't calculate USD values (return 0)
-  const getUsdValue = useCallback((address: string, humanAmount: string): number => {
-    void address;
-    void humanAmount;
-    return 0;
-  }, []);
-
-  const totalCollateralUsd = 0;
-  const debtUsd = 0;
-  const ltv = "0.0";
-  const refiHF = 999; // Safe default for Starknet
-  const hfColor = useMemo(() => ({ tone: "text-success", badge: "badge-success" }), []);
-
   /* --------------------------- Starknet execution --------------------------- */
   const legacy = useStarknetMovePositionLegacy({
     isOpen: isOpen,
@@ -285,10 +274,15 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
   const starknetError = legacy.error;
 
   /* --------------------------- Action Handlers --------------------------- */
-  const isActionDisabled = !debtConfirmed || !selectedProtocol || Object.keys(addedCollaterals).length === 0;
+  const selectedAssets = Object.keys(addedCollaterals);
+  const supportedSelection = selectedAssets.length > 0 && selectedAssets.every(
+    address => effectiveSupportedMapMemo[address.toLowerCase()] === true,
+  );
+  const editingAmount = expandedCollateral !== null && effectiveSupportedMapMemo[expandedCollateral] === true;
+  const isActionDisabled = editingAmount || !debtConfirmed || !selectedProtocol || !sendStarkAsync || !supportedSelection;
 
   const handleExecuteMove = useCallback(async () => {
-    if (!debtConfirmed || !selectedProtocol) {
+    if (isActionDisabled || isSubmitting || !sendStarkAsync) {
       return;
     }
 
@@ -306,11 +300,8 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
         batchingUsed: false,
       });
 
-      if (!sendStarkAsync) {
-        throw new Error("Starknet transaction not ready");
-      }
-
-      await sendStarkAsync();
+      const hash = await sendStarkAsync();
+      if (!hash) throw new Error("The wallet did not return a confirmed transaction.");
       track("refinance_tx_complete", {
         network: "starknet",
         fromProtocol,
@@ -340,7 +331,7 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [debtConfirmed, selectedProtocol, fromProtocol, position.name, position.tokenAddress, position.type, sendStarkAsync, setIsSubmitting, onClose]);
+  }, [isActionDisabled, isSubmitting, selectedProtocol, fromProtocol, position.name, position.tokenAddress, position.type, sendStarkAsync, setIsSubmitting, onClose]);
 
   // Handle Starknet errors
   useEffect(() => {
@@ -391,14 +382,11 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
       setTempIsMax={setTempIsMax}
       onCollateralTileClick={onCollateralTileClick}
       onAddCollateral={onAddCollateral}
+      onRemoveCollateral={state.onRemoveCollateral}
       disableCollateralSelection={disableCollateralSelection}
       preSelectedCollaterals={preSelectedCollaterals}
-      getUsdValue={getUsdValue}
-      refiHF={refiHF}
-      hfColor={hfColor}
-      totalCollateralUsd={totalCollateralUsd}
-      ltv={ltv}
-      debtUsd={debtUsd}
+      getUsdValue={unavailableUsdValue}
+      stats={null}
       isActionDisabled={isActionDisabled}
       isSubmitting={isSubmitting}
       handleExecuteMove={handleExecuteMove}

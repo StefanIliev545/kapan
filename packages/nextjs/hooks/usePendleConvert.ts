@@ -43,26 +43,24 @@ export const usePendleConvert = ({
         chainSupported,
         enabled,
         params.receiver,
-        hasPositiveAmount(debouncedAmounts),
+        JSON.stringify(debouncedAmounts) === JSON.stringify(params.amountsIn) && hasPositiveAmount(params.amountsIn),
         hasTokensIn,
         hasTokensOut
     );
 
-    return useQuery<PendleConvertResponse, Error>({
-        queryKey: queryKeys.pendleConvert(
+    return useQuery<PendleConvertResponse, Error, PendleConvertResponse | undefined>({
+        queryKey: [...queryKeys.pendleConvert(
             chainId,
             params.receiver,
             params.tokensIn,
             params.tokensOut,
-            debouncedAmounts,
+            params.amountsIn,
             params.slippage
-        ),
+        ), params.aggregators, params.deadline],
         queryFn: () =>
-            fetchPendleConvert(getEffectiveChainId(chainId), {
-                ...params,
-                amountsIn: debouncedAmounts,
-            }),
+            fetchPendleConvert(getEffectiveChainId(chainId), params),
         enabled: isReady,
+        select: quote => isReady ? quote : undefined,
         ...queryOptions.quote,
     });
 };

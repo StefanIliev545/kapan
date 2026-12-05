@@ -29,30 +29,25 @@ export async function fetchEulerVaults(
   chainId: number,
   options?: { first?: number; search?: string }
 ): Promise<EulerVaultResponse[]> {
-  try {
-    const params = new URLSearchParams();
-    params.set("first", String(options?.first ?? 500));
-    if (options?.search?.trim()) {
-      params.set("search", options.search.trim());
-    }
-
-    // For hardhat, pass the forked chain ID so the API uses the correct subgraph
-    if (chainId === 31337) {
-      const forkChainId = getEffectiveChainId(chainId);
-      params.set("forkChainId", String(forkChainId));
-    }
-
-    const response = await fetch(`/api/euler/${chainId}/vaults?${params.toString()}`);
-    if (!response.ok) {
-      console.error(`[euler/vaultApi] Vaults API error: ${response.status}`);
-      return [];
-    }
-    const data = await response.json();
-    return data?.vaults || [];
-  } catch (error) {
-    console.error("[euler/vaultApi] Failed to fetch vaults:", error);
-    return [];
+  const params = new URLSearchParams();
+  params.set("first", String(options?.first ?? 500));
+  if (options?.search?.trim()) {
+    params.set("search", options.search.trim());
   }
+
+  // For hardhat, pass the forked chain ID so the API uses the correct subgraph
+  if (chainId === 31337) {
+    const forkChainId = getEffectiveChainId(chainId);
+    params.set("forkChainId", String(forkChainId));
+  }
+
+  const response = await fetch(`/api/euler/${chainId}/vaults?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch Euler vaults (HTTP ${response.status})`);
+  }
+  const data = await response.json();
+  if (!Array.isArray(data?.vaults)) throw new Error("Invalid Euler vault response");
+  return data.vaults;
 }
 
 /** Default stale time for vault queries (5 minutes) */

@@ -15,11 +15,12 @@
  * Supports both market orders (instant via flash loans) and limit orders (via CoW Protocol).
  */
 
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useState, useMemo, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { formatUnits, parseUnits, type Address, encodeAbiParameters, type Hex, type TransactionReceipt } from "viem";
 import { useAccount, useWalletClient, usePublicClient } from "wagmi";
 import { useDebounceValue } from "usehooks-ts";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import { Tooltip } from "@radix-ui/themes";
 import { InformationCircleIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 
@@ -360,7 +361,7 @@ async function executeConditionalOrderCalls(
       chain: null,
     });
 
-    const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+    const receipt = await waitForSuccessfulReceipt(publicClient, { hash: txHash });
     receipts.push(receipt);
     notification.remove(stepNotificationId as string);
   }
@@ -1178,7 +1179,7 @@ export function useClosePositionConfig(props: UseClosePositionConfigProps): Swap
           sellTokenSymbol: selectedTo.symbol,
           buyTokenSymbol: debtName,
           sellAmount: effectiveLimitOrderCollateral.toString(),
-          buyAmount: repayAmountRaw.toString(),
+          buyAmount: limitOrderBuyAmount.toString(),
         });
 
         if (orderHash && effectiveLimitOrderCollateral > 0n && repayAmountRaw > 0n) {
@@ -1216,7 +1217,7 @@ export function useClosePositionConfig(props: UseClosePositionConfigProps): Swap
     chainId,
     debtToken,
     debtName,
-    repayAmountRaw,
+    repayAmountRaw, limitOrderBuyAmount,
     debtDecimals,
     effectiveLimitOrderCollateral,
     requiredCollateral,

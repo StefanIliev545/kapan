@@ -93,21 +93,19 @@ export type CollateralState = {
   setTempIsMax: (value: boolean) => void;
   onTileClick: (address: string) => void;
   onAddCollateral: (address: string, balance: number) => void;
+  onRemoveCollateral?: (address: string) => void;
   disableSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
 };
 
 /**
  * Stats display state
  */
 export type StatsState = {
-  refiHF: number;
-  hfColor: { tone: string; badge: string };
-  totalCollateralUsd: number;
-  ltv: string;
-  debtUsd: number;
-};
+  totalCollateralUsd: number | null;
+  debtUsd: number | null;
+} | null;
 
 /**
  * Action button state and callbacks
@@ -315,16 +313,13 @@ export type RefinanceContextBuilderProps = {
   setTempIsMax: (value: boolean) => void;
   onCollateralTileClick: (address: string) => void;
   onAddCollateral: (address: string, balance: number) => void;
+  onRemoveCollateral?: (address: string) => void;
   disableCollateralSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
-  getUsdValue: (address: string, amount: string) => number;
+  getUsdValue: (address: string, amount: string) => number | null;
 
   // Stats
-  refiHF: number;
-  hfColor: { tone: string; badge: string };
-  totalCollateralUsd: number;
-  ltv: string;
-  debtUsd: number;
+  stats: StatsState;
 
   // Actions
   isActionDisabled: boolean;
@@ -420,17 +415,12 @@ export function buildRefinanceContextValue(props: RefinanceContextBuilderProps):
       setTempIsMax: props.setTempIsMax,
       onTileClick: props.onCollateralTileClick,
       onAddCollateral: props.onAddCollateral,
+      onRemoveCollateral: props.onRemoveCollateral,
       disableSelection: props.disableCollateralSelection,
       preSelectedCollaterals: props.preSelectedCollaterals,
       getUsdValue: props.getUsdValue,
     },
-    stats: {
-      refiHF: props.refiHF,
-      hfColor: props.hfColor,
-      totalCollateralUsd: props.totalCollateralUsd,
-      ltv: props.ltv,
-      debtUsd: props.debtUsd,
-    },
+    stats: props.stats,
     actions: {
       isDisabled: props.isActionDisabled,
       isSubmitting: props.isSubmitting,

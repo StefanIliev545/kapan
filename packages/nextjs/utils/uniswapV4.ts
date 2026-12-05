@@ -76,55 +76,24 @@ function computePositionId(owner: Address, tickLower: number, tickUpper: number,
   return keccak256(encodePacked(["address", "int24", "int24", "bytes32"], [owner, tickLower, tickUpper, salt]));
 }
 
-/**
- * Enumerate a user's V4 position NFT token ids via the Alchemy NFT API (V4 PM isn't enumerable).
- * Returns [] if no key / unsupported / on any error (caller falls back to no V4 positions).
- */
-async function enumerateV4TokenIds(chainId: number, user: Address, alchemyApiKey: string): Promise<bigint[]> {
-  const cfg = UNISWAP_V4_CHAINS[chainId];
-  if (!cfg || !alchemyApiKey) return [];
-  const ids: bigint[] = [];
-  let pageKey: string | undefined;
-  try {
-    do {
-      const url = new URL(`https://${cfg.alchemyNetwork}.g.alchemy.com/nft/v3/${alchemyApiKey}/getNFTsForOwner`);
-      url.searchParams.set("owner", user);
-      url.searchParams.append("contractAddresses[]", cfg.positionManager);
-      url.searchParams.set("withMetadata", "false");
-      url.searchParams.set("pageSize", "100");
-      if (pageKey) url.searchParams.set("pageKey", pageKey);
-      const res = await fetch(url.toString());
-      if (!res.ok) break;
-      const json = (await res.json()) as { ownedNfts?: { tokenId: string }[]; pageKey?: string };
-      (json.ownedNfts ?? []).forEach(n => { try { ids.push(BigInt(n.tokenId)); } catch { /* skip */ } });
-      pageKey = json.pageKey;
-    } while (pageKey);
-  } catch {
-    return ids;
-  }
-  return ids;
-}
-
 type Slot0 = readonly [bigint, number, ...unknown[]];
 type FeeGlobals = readonly [bigint, bigint];
 type TickInfo = readonly [bigint, bigint, bigint, bigint];
 type PositionInfo = readonly [bigint, bigint, bigint];
 
 /**
- * Fetch all of `user`'s Uniswap V4 LP positions on `chainId`, resolved for display.
+ * Resolve enumerated Uniswap V4 LP token IDs on the selected chain for display.
  * Pure (no React) so it can run in Node. Enumeration uses Alchemy; everything else is batched
  * on-chain multicalls. Returns [] on unsupported chains / no positions.
  */
 export async function fetchUniswapV4Positions(
   client: PublicClient,
   chainId: number,
-  user: Address,
-  alchemyApiKey: string,
+  tokenIds: bigint[],
 ): Promise<UniswapPosition[]> {
   const cfg = UNISWAP_V4_CHAINS[chainId];
   if (!cfg) return [];
 
-  const tokenIds = await enumerateV4TokenIds(chainId, user, alchemyApiKey);
   if (tokenIds.length === 0) return [];
 
   // poolKey + info + liquidity per position (1 multicall: 2 calls each)
@@ -188,8 +157,9 @@ export async function fetchUniswapV4Positions(
 
   return parsed.map((p, i) => {
     const { key, tickLower, tickUpper, liquidity } = p;
-    const m0 = meta.get(key.currency0.toLowerCase())!;
-    const m1 = meta.get(key.currency1.toLowerCase())!;
+    const m0 = meta.get(key.currency0.toLowerCase());
+    const m1 = meta.get(key.currency1.toLowerCase());
+    if (!m0 || !m1) throw new Error("Missing token metadata for liquidity position");
     const b = stateBase + i * 5;
     const slot = ok(res[b]) as Slot0 | undefined;
     const fgGlobals = ok(res[b + 1]) as FeeGlobals | undefined;

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { allReadsSucceeded } from "~~/utils/positionReads";
+import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReadContracts } from "wagmi";
-import type { ProtocolPosition } from "~~/components/ProtocolView";
+import type { ProtocolPosition } from "~~/components/protocol-view/protocolView.types";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
 import { qk } from "~~/lib/queryKeys";
 import type {
@@ -169,6 +170,7 @@ export interface EulerPositionVault {
   asset: EulerVaultAsset;
   supplyApy: number;
   borrowApy: number;
+  unreportedRates?: ("supply" | "borrow")[];
 }
 
 export interface EulerPosition {
@@ -227,30 +229,15 @@ async function fetchEulerPositions(
   chainId: number,
   userAddress: string
 ): Promise<PositionsApiResponse> {
-  try {
-    // For hardhat, pass the forked chain ID so the API uses the correct subgraph
-    const params = new URLSearchParams({ user: userAddress });
-    if (chainId === 31337) {
-      const forkChainId = getEffectiveChainId(chainId);
-      params.set("forkChainId", String(forkChainId));
-    }
-
-    const response = await fetch(
-      `/api/euler/${chainId}/positions?${params.toString()}`
-    );
-    if (!response.ok) {
-      console.error(`[useEulerLendingPositions] Positions API error: ${response.status}`);
-      return { positions: [], positionGroups: [] };
-    }
-    const data = await response.json();
-    return {
-      positions: data?.positions || [],
-      positionGroups: data?.positionGroups || [],
-    };
-  } catch (error) {
-    console.error("[useEulerLendingPositions] Failed to fetch positions:", error);
-    return { positions: [], positionGroups: [] };
+  const params = new URLSearchParams({ user: userAddress });
+  if (chainId === 31337) params.set("forkChainId", String(getEffectiveChainId(chainId)));
+  const response = await fetch(`/api/euler/${chainId}/positions?${params}`);
+  if (!response.ok) throw new Error(`Euler positions unavailable (HTTP ${response.status})`);
+  const data = await response.json();
+  if (!Array.isArray(data?.positionGroups) || !Array.isArray(data.positions)) {
+    throw new Error("Invalid Euler positions response");
   }
+  return data;
 }
 
 // ============ Hook Result ============
@@ -272,6 +259,7 @@ interface UseEulerLendingPositionsResult {
   isLoadingVaults: boolean;
   isLoadingPositions: boolean;
   hasLoadedOnce: boolean;
+  balancesComplete: boolean;
   isUpdating: boolean;
   // Refetch
   refetchPositions: () => void;
@@ -394,8 +382,8 @@ function processBalanceEntry(
   if (result?.status === "success") {
     const value = result.result as bigint;
     if (type === "collateral") {
-      // Use converted assets if available, otherwise fall back to shares
-      existing.assets = convertedAssetsMap.get(key) ?? value;
+      // Shares and underlying assets have different exchange rates.
+      existing.assets = convertedAssetsMap.get(key) ?? 0n;
     } else {
       // Debt is already in underlying asset units
       existing.debt = value;
@@ -468,7 +456,7 @@ export function useEulerLendingPositions(
   chainId: number,
   userAddress: string | undefined
 ): UseEulerLendingPositionsResult {
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+
 
   // Fetch vaults
   const {
@@ -501,17 +489,7 @@ export function useEulerLendingPositions(
     enabled: chainId > 0 && !!userAddress,
   });
 
-  // Track first load
-  useEffect(() => {
-    if (!isLoadingPositions && !hasLoadedOnce && userAddress) {
-      setHasLoadedOnce(true);
-    }
-  }, [isLoadingPositions, hasLoadedOnce, userAddress]);
-
-  // Reset on address or chainId change
-  useEffect(() => {
-    setHasLoadedOnce(false);
-  }, [userAddress, chainId]);
+  const hasLoadedOnce = positionsData !== undefined;
 
   // Extract position groups from API response - memoized to ensure stable reference
   // and avoid dependency warnings in downstream useMemo hooks
@@ -738,12 +716,6 @@ export function useEulerLendingPositions(
       processBalanceEntry(i, balanceResults[i], balanceContracts[i], convertedAssetsMap, map);
     }
 
-    console.log("[useEulerLendingPositions] Balance map:", Array.from(map.entries()).map(([k, v]) => ({
-      key: k,
-      assets: v.assets.toString(),
-      debt: v.debt.toString(),
-    })));
-
     return map;
   }, [balanceResults, balanceContracts, convertResults, convertContracts]);
 
@@ -932,6 +904,7 @@ export function useEulerLendingPositions(
     isLoadingVaults,
     isLoadingPositions,
     hasLoadedOnce,
+    balancesComplete: hasLoadedOnce && allReadsSucceeded(balanceContracts.length, balanceResults) && allReadsSucceeded(convertContracts.length, convertResults),
     isUpdating,
     refetchPositions: useCallback(() => refetchPositions(), [refetchPositions]),
     refetchVaults: useCallback(() => refetchVaults(), [refetchVaults]),

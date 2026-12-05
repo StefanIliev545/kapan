@@ -206,17 +206,19 @@ yarn quality:report                   # Generate reports in .quality/
 
 ```bash
 yarn quality:duplicates               # Find copy-paste code (jscpd)
-yarn quality:circular                 # Find circular imports (madge)
+yarn quality:circular                 # Check runtime import cycles and internal aliases (dependency-cruiser)
 yarn quality:unused                   # Find dead code (knip)
 yarn quality:complexity               # Find complex functions (sonarjs)
 yarn next:check-types                 # TypeScript strict checking
-yarn lint                             # ESLint with sonarjs rules
+yarn lint                             # Frontend and Hardhat ESLint checks
+yarn oxlint                           # Separate repository Oxlint profile
+yarn oxlint:strict                    # Additional strict Oxlint profile
 ```
 
-**Exit codes for CI/agents:**
+**Full suite exit codes:**
 - `0` - All checks passed
-- `1` - Warnings found (non-blocking)
-- `2` - Critical issues (blocking)
+- `1` - A duplication, dependency or unused-code check failed
+- `2` - TypeScript, ESLint, frontend tests or Solidity compilation failed
 
 ## Agent Workflow
 
@@ -242,14 +244,11 @@ Agents should:
 4. **Before PR**: Ensure postflight exit code is 0
 5. **On completion**: Run `bd close <id>` and `bd sync`
 
-### Quality Gates (Exit Codes)
-| Script | 0 | 1 | 2 |
-|--------|---|---|---|
-| `yarn quality` | All pass | Warnings | Errors |
-| `yarn agent:postflight` | Ready | Warnings (OK) | Errors (block) |
-| `yarn agent:postflight:strict` | Ready | Warnings (block) | Errors (block) |
+### Quality gates
 
-Quality reports are saved to `.quality/` directory when using `--report` flag.
+Preflight checks frontend types and lint. Postflight also runs frontend tests and compiles Solidity when a Solidity file has changed. Strict postflight enforces zero ESLint warnings and the duplication threshold. Each command returns a nonzero exit code when a check fails.
+
+`yarn quality:report` records output for every suite in `.quality/` and returns the highest failure severity.
 
 ## Visual Verification (Storybook)
 
@@ -280,7 +279,7 @@ The script:
 - Automatically starts the server if not running (reuses existing on port 6006)
 - Builds Storybook if `storybook-static/` doesn't exist
 - Saves to `/tmp/storybook-screenshots/` by default
-- Multiple agents can share the same server instance
+- An existing developer server stays running. The capture script closes its own temporary server and browser when finished.
 
 ### Viewing Screenshots
 

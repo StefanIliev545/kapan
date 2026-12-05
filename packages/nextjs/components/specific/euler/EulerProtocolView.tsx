@@ -1,6 +1,6 @@
 "use client";
 
-import { FC, useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { FC, useState, useMemo, useEffect, useCallback } from "react";
 import { useAccount } from "wagmi";
 import { Cog6ToothIcon, ShieldCheckIcon } from "@heroicons/react/24/outline";
 import { BaseProtocolHeader, type HeaderMetric } from "../common";
@@ -40,7 +40,7 @@ import { useModal } from "~~/hooks/useModal";
 import { BasicCollateral } from "~~/hooks/useMovePositionData";
 import { useTxCompletedListenerDelayed } from "~~/hooks/common/useTxCompletedListener";
 import { useExternalYields, isPTToken } from "~~/hooks/useExternalYields";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { formatCurrencyCompact } from "~~/utils/formatNumber";
 import { formatSignedPercent } from "../utils";
 
@@ -51,7 +51,7 @@ const TEXT_ERROR = "text-error";
 /** Metrics computed from user positions */
 interface PositionMetrics {
   netBalance: number;
-  netYield30d: number;
+  netYield30d: number | null;
   netApyPercent: number | null;
   /** Number of position groups with debt */
   positionsWithDebt: number;
@@ -215,22 +215,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
   };
 
   // Helper to get token price
-  const getPrice = (symbol: string): bigint => {
-    if (!symbol || symbol === "???") return 0n;
-    return pricesRaw[symbol.toLowerCase()] ?? 0n;
-  };
-
-  // Collateral price (8-decimal bigint) with a Pendle ptPriceUsd fallback for PT tokens, which
-  // lack standard oracle prices. Used wherever we hand collaterals to a modal that shows USD /
-  // LTV (collateral swap, close-with-collateral) — keeps those figures correct for PT positions.
-  const resolveCollateralPrice = (symbol: string, address: string): bigint => {
-    let price = pricesRaw[symbol?.toLowerCase()] ?? 0n;
-    if (price === 0n && isPTToken(symbol)) {
-      const ptUsd = findYield(address, symbol)?.metadata?.ptPriceUsd;
-      if (ptUsd && ptUsd > 0) price = BigInt(Math.round(ptUsd * 1e8));
-    }
-    return price;
-  };
+  const getPrice = useCallback((address: string): bigint => pricesRaw[address.toLowerCase()] ?? 0n, [pricesRaw]);
 
   // Get the borrow vault address (needed for context)
   // Use zero address if no debt - empty string causes ABI encoding errors
@@ -265,19 +250,18 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
         rawBalance: col.balance,
         balance: Number(col.balance) / (10 ** col.vault.asset.decimals),
         icon: getIcon(sym),
-        price: resolveCollateralPrice(sym, col.vault.asset.address),
+        price: getPrice(col.vault.asset.address),
       };
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [collaterals, pricesRaw, getIcon, findYield]
+    [collaterals, pricesRaw, getIcon]
   );
 
   // Calculate total collateral and debt USD values for ADL modal (scaled to 8 decimals)
   const { totalCollateralUsd, totalDebtUsd } = useMemo(() => {
     let collateralUsd = 0n;
     for (const col of collaterals) {
-      const symbol = col.vault.asset.symbol?.toLowerCase();
-      const priceRaw = symbol ? (pricesRaw[symbol] ?? 0n) : 0n;
+      const priceRaw = getPrice(col.vault.asset.address);
       if (col.balance > 0n && priceRaw > 0n) {
         // balance * price / 10^decimals gives USD value in 8 decimals
         collateralUsd += (col.balance * priceRaw) / BigInt(10 ** col.vault.asset.decimals);
@@ -286,8 +270,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
 
     let debtUsd = 0n;
     if (debt && debt.balance > 0n) {
-      const symbol = debt.vault.asset.symbol?.toLowerCase();
-      const priceRaw = symbol ? (pricesRaw[symbol] ?? 0n) : 0n;
+      const priceRaw = getPrice(debt.vault.asset.address);
       if (priceRaw > 0n) {
         debtUsd = (debt.balance * priceRaw) / BigInt(10 ** debt.vault.asset.decimals);
       }
@@ -301,27 +284,16 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
   const subAccountYieldMetrics = useMemo(() => {
     const supplied = collaterals.map(col => {
       const sym = col.vault.asset.symbol;
-      const symLower = sym?.toLowerCase() ?? "";
-      let priceRaw = pricesRaw[symLower] ?? 0n;
-
-      // PT tokens often lack oracle prices — use Pendle's PT price as fallback
-      if (priceRaw === 0n && isPTToken(sym)) {
-        const ptYield = findYield(col.vault.asset.address, sym);
-        if (ptYield?.metadata?.ptPriceUsd && ptYield.metadata.ptPriceUsd > 0) {
-          priceRaw = BigInt(Math.round(ptYield.metadata.ptPriceUsd * 1e8));
-        }
-      }
-
+      const priceRaw = getPrice(col.vault.asset.address);
       const balanceUsd = priceRaw > 0n
         ? (Number(col.balance) / 10 ** col.vault.asset.decimals) * (Number(priceRaw) / 1e8)
         : 0;
       const rate = getEffectiveSupplyRate(col.vault.asset.address, sym, (col.vault.supplyApy ?? 0) * 100);
-      return { balance: balanceUsd, currentRate: rate };
+      return { balance: balanceUsd, currentRate: rate, yieldMaturity: fixedYieldMaturity(col.vault.asset.address, findYield(col.vault.asset.address, sym)) };
     });
 
     const borrowed = debt && debt.balance > 0n ? (() => {
-      const symLower = debt.vault.asset.symbol?.toLowerCase() ?? "";
-      const priceRaw = pricesRaw[symLower] ?? 0n;
+      const priceRaw = getPrice(debt.vault.asset.address);
       const balanceUsd = priceRaw > 0n
         ? (Number(debt.balance) / 10 ** debt.vault.asset.decimals) * (Number(priceRaw) / 1e8)
         : 0;
@@ -384,7 +356,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
       tokenSymbol: symbol,
       tokenDecimals: debt.vault.asset.decimals,
       balance: debt.balance,
-      tokenPrice: pricesRaw[symbol.toLowerCase()] ?? 0n,
+      tokenPrice: getPrice(debt.vault.asset.address),
       context,
       collateralVaults: collaterals.map(c => c.vault.address),
       collaterals: collateralsForSwap,
@@ -416,7 +388,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
       tokenSymbol: symbol,
       tokenDecimals: debt.vault.asset.decimals,
       balance: debt.balance,
-      tokenPrice: pricesRaw[symbol.toLowerCase()] ?? 0n,
+      tokenPrice: getPrice(debt.vault.asset.address),
       context,
       collateralVaults: collaterals.map(c => c.vault.address),
       subAccountIndex,
@@ -467,8 +439,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
     );
 
     const items = activeCollaterals.map(col => {
-      const symbol = col.vault.asset.symbol?.toLowerCase() ?? "";
-      const priceRaw = symbol ? (pricesRaw[symbol] ?? 0n) : 0n;
+      const priceRaw = getPrice(col.vault.asset.address);
       const valueUsd = priceRaw > 0n
         ? (Number(col.balance) / 10 ** col.vault.asset.decimals) * (Number(priceRaw) / 1e8)
         : 0;
@@ -519,19 +490,19 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
             <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
               {/* Net APY */}
               <span className="text-base-content/60 font-mono tabular-nums">
-                APY:{" "}
+                Net annual rate{" "}
                 <span className={`font-semibold ${subAccountYieldMetrics.netApyPercent == null ? "text-base-content/40" : subAccountYieldMetrics.netApyPercent >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
                   {subAccountYieldMetrics.netApyPercent != null ? formatSignedPercent(subAccountYieldMetrics.netApyPercent) : "—"}
                 </span>
               </span>
               {/* 30D Yield with annual tooltip */}
               <span className="text-base-content/60 group relative cursor-help font-mono tabular-nums">
-                30D:{" "}
+                Est. net (30d){" "}
                 <span className={`font-semibold ${subAccountYieldMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
                   {formatCurrencyCompact(subAccountYieldMetrics.netYield30d)}
                 </span>
                 <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                  Est. annual: <span className={subAccountYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(subAccountYieldMetrics.netAnnualYield)}</span>
+                  Annualized at current rates <span className={subAccountYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(subAccountYieldMetrics.netAnnualYield)}</span>
                 </span>
               </span>
               {/* LTV + health */}
@@ -609,7 +580,9 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
                     currentRate={getEffectiveSupplyRate(col.vault.asset.address, col.vault.asset.symbol, (col.vault.supplyApy ?? 0) * 100)}
                     tokenAddress={col.vault.asset.address}
                     tokenDecimals={col.vault.asset.decimals}
-                    tokenPrice={getPrice(col.vault.asset.symbol)}
+                    tokenPrice={getPrice(col.vault.asset.address)}
+                    yieldMaturity={fixedYieldMaturity(col.vault.asset.address, findYield(col.vault.asset.address, col.vault.asset.symbol))}
+                    rateUnavailable={col.vault.unreportedRates?.includes("supply")}
                     protocolName="Euler"
                     networkType="evm"
                     chainId={chainId}
@@ -647,7 +620,9 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
                 currentRate={(debt.vault.borrowApy ?? 0) * 100}
                 tokenAddress={debt.vault.asset.address}
                 tokenDecimals={debt.vault.asset.decimals}
-                tokenPrice={getPrice(debt.vault.asset.symbol)}
+                tokenPrice={getPrice(debt.vault.asset.address)}
+                rateUnavailable={debt.vault.unreportedRates?.includes("borrow")}
+                rateLabel="APY"
                 protocolName="Euler"
                 networkType="evm"
                 chainId={chainId}
@@ -732,7 +707,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
           rawBalance: col.balance,
           balance: Number(col.balance) / (10 ** col.vault.asset.decimals),
           icon: getIcon(col.vault.asset.symbol),
-          price: resolveCollateralPrice(col.vault.asset.symbol, col.vault.asset.address),
+          price: getPrice(col.vault.asset.address),
           eulerCollateralVault: col.vault.address,
         }))}
         context={closeState.context}
@@ -766,7 +741,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
             tokenSymbol: col.vault.asset.symbol === "???" ? "unknown" : col.vault.asset.symbol,
             tokenDecimals: col.vault.asset.decimals,
             balance: col.balance,
-            priceRaw: pricesRaw[col.vault.asset.symbol?.toLowerCase()] ?? 0n,
+            priceRaw: getPrice(col.vault.asset.address),
           }))}
         />
       )}
@@ -782,7 +757,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
           liquidationLtvBps={Math.round(healthStatus.effectiveLltv * 100)}
           collateralTokens={collaterals.map((col): SwapAsset => {
             const symbol = col.vault.asset.symbol === "???" ? "unknown" : col.vault.asset.symbol;
-            const priceRaw = pricesRaw[symbol.toLowerCase()] ?? 0n;
+            const priceRaw = getPrice(col.vault.asset.address);
             const balance = Number(col.balance) / (10 ** col.vault.asset.decimals);
             const usdValue = balance * (Number(priceRaw) / 1e8);
             return {
@@ -800,7 +775,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
             address: debt.vault.asset.address,
             symbol: debt.vault.asset.symbol === "???" ? "unknown" : debt.vault.asset.symbol,
             decimals: debt.vault.asset.decimals,
-            balance: debt.balance,
+            price: getPrice(debt.vault.asset.address),
           }}
           totalCollateralUsd={totalCollateralUsd}
           totalDebtUsd={totalDebtUsd}
@@ -845,6 +820,8 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
     enrichedPositionGroups,
     hasLoadedOnce,
     isLoadingPositions,
+    balancesComplete,
+    positionsError,
     refetchPositions,
   } = useEulerLendingPositions(effectiveChainId, connectedAddress);
 
@@ -863,61 +840,30 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
     hasLoadedOnce
   );
 
-  // Extract unique token addresses and build address→symbol mapping for price fetching.
-  // Stabilize the tokenAddresses array by value (sorted join) so the downstream
-  // price query doesn't restart every time enrichedPositionGroups re-renders
-  // with the same token set but a new object reference.
-  const prevAddrKeyRef = useRef("");
-  const prevTokenAddressesRef = useRef<string[]>([]);
-
-  const { tokenAddresses, addressToSymbol } = useMemo(() => {
-    const addrs = new Set<string>();
-    const mapping: Record<string, string> = {};
-    for (const group of enrichedPositionGroups) {
-      if (group.debt?.vault.asset.address && group.debt.vault.asset.symbol !== "???") {
-        const addr = group.debt.vault.asset.address.toLowerCase();
-        addrs.add(addr);
-        mapping[addr] = group.debt.vault.asset.symbol.toLowerCase();
-      }
-      for (const col of group.collaterals) {
-        if (col.vault.asset.address && col.vault.asset.symbol !== "???") {
-          const addr = col.vault.asset.address.toLowerCase();
-          addrs.add(addr);
-          mapping[addr] = col.vault.asset.symbol.toLowerCase();
-        }
-      }
-    }
-    const sorted = Array.from(addrs).sort();
-    const key = sorted.join(",");
-    // Only produce a new array reference if the actual addresses changed
-    if (key !== prevAddrKeyRef.current) {
-      prevAddrKeyRef.current = key;
-      prevTokenAddressesRef.current = sorted;
-    }
-    return { tokenAddresses: prevTokenAddressesRef.current, addressToSymbol: mapping };
+  const positionAssets = useMemo(() => {
+    const assets = enrichedPositionGroups.flatMap(group => [
+      ...group.collaterals.map(col => col.vault.asset),
+      ...(group.debt ? [group.debt.vault.asset] : []),
+    ]);
+    return [...new Map(assets.map(asset => [asset.address.toLowerCase(), asset])).values()];
   }, [enrichedPositionGroups]);
-
-  // Fetch token prices by contract address (no symbol ambiguity)
-  const { pricesRaw: pricesRawByAddress, isLoading: isPricesLoading, isSuccess: hasPricesLoaded } = useTokenPricesByAddress(
-    effectiveChainId,
-    tokenAddresses,
-    { enabled: tokenAddresses.length > 0 },
+  const tokenAddresses = useMemo(() => positionAssets.map(asset => asset.address.toLowerCase()).sort(), [positionAssets]);
+  const { pricesRaw: directPrices, isLoading: isPricesLoading } = useTokenPricesByAddress(
+    effectiveChainId, tokenAddresses, { enabled: tokenAddresses.length > 0 },
   );
-
-  // Map address-keyed prices back to symbol keys (downstream code uses symbol lookups)
   const pricesRaw = useMemo(() => {
-    const result: Record<string, bigint> = {};
-    for (const [addr, price] of Object.entries(pricesRawByAddress)) {
-      const symbol = addressToSymbol[addr.toLowerCase()];
-      if (symbol) {
-        result[symbol] = price;
-      }
+    const prices = { ...directPrices };
+    for (const asset of positionAssets) {
+      const address = asset.address.toLowerCase();
+      if (prices[address] > 0n || !isPTToken(asset.symbol)) continue;
+      const usd = findProtocolYield(asset.address, asset.symbol)?.metadata?.ptPriceUsd;
+      if (usd && Number.isFinite(usd) && usd > 0) prices[address] = BigInt(Math.round(usd * 1e8));
     }
-    return result;
-  }, [pricesRawByAddress, addressToSymbol]);
+    return prices;
+  }, [directPrices, positionAssets, findProtocolYield]);
 
   // Check if we have meaningful price data (at least one non-zero price)
-  const hasPrices = hasPricesLoaded && Object.keys(pricesRaw).length > 0;
+  const hasPrices = Object.values(pricesRaw).some(price => price > 0n);
 
   // Helper: calculate USD value from balance and price (8 decimal prices)
   const calcUsdValue = (balance: bigint, decimals: number, priceRaw: bigint): number => {
@@ -925,88 +871,40 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
     return (Number(balance) / 10 ** decimals) * (Number(priceRaw) / 1e8);
   };
 
-  // Helper: sum collateral and debt USD values across position groups
-  const sumPositionValues = (groups: typeof enrichedPositionGroups) => {
-    let totalCollateral = 0;
-    let totalDebt = 0;
-    let debtCount = 0;
-    for (const group of groups) {
-      for (const col of group.collaterals) {
-        const sym = col.vault.asset.symbol;
-        const symLower = sym?.toLowerCase() ?? "";
-        let price = pricesRaw[symLower] ?? 0n;
-
-        // PT tokens often lack oracle prices — use Pendle's PT price as fallback
-        if (price === 0n && isPTToken(sym)) {
-          const ptYield = findProtocolYield(col.vault.asset.address, sym);
-          if (ptYield?.metadata?.ptPriceUsd && ptYield.metadata.ptPriceUsd > 0) {
-            price = BigInt(Math.round(ptYield.metadata.ptPriceUsd * 1e8));
-          }
-        }
-
-        totalCollateral += calcUsdValue(col.balance, col.vault.asset.decimals, price);
-      }
-      if (group.debt && group.debt.balance > 0n) {
-        debtCount++;
-        const symbol = group.debt.vault.asset.symbol?.toLowerCase();
-        const price = symbol ? (pricesRaw[symbol] ?? 0n) : 0n;
-        totalDebt += calcUsdValue(group.debt.balance, group.debt.vault.asset.decimals, price);
-      }
-    }
-    return { totalCollateral, totalDebt, debtCount };
-  };
-
-  // Compute metrics from enriched position groups using balances and prices
-  // This handles both positions with debt (have liquidity data) and supply-only positions
-  // Note: We still calculate metrics even while prices are loading to avoid UI flicker,
-  // but keepPreviousData in useTokenPrices ensures we show stale prices rather than $0
-  const metrics = useMemo((): PositionMetrics => {
-    if (!enrichedPositionGroups.length) return EMPTY_METRICS;
-    // If prices are still loading on initial load (no previous data), show null metrics
-    if (isPricesLoading && !hasPrices) return EMPTY_METRICS;
-
-    const { totalCollateral, totalDebt, debtCount } = sumPositionValues(enrichedPositionGroups);
-
-    // Aggregate supply/borrow positions across all sub-accounts for net yield calculation
-    const supplied: Array<{ balance: number; currentRate: number }> = [];
-    const borrowed: Array<{ balance: number; currentRate: number }> = [];
+  const valuation = useMemo(() => {
+    const supplied = [];
+    const borrowed = [];
+    let pricesComplete = true;
+    let ratesComplete = true;
     for (const group of enrichedPositionGroups) {
       for (const col of group.collaterals) {
-        const sym = col.vault.asset.symbol;
-        const symLower = sym?.toLowerCase() ?? "";
-        let price = pricesRaw[symLower] ?? 0n;
-
-        // PT tokens often lack oracle prices — use Pendle's PT price as fallback
-        if (price === 0n && isPTToken(sym)) {
-          const ptYield = findProtocolYield(col.vault.asset.address, sym);
-          if (ptYield?.metadata?.ptPriceUsd && ptYield.metadata.ptPriceUsd > 0) {
-            price = BigInt(Math.round(ptYield.metadata.ptPriceUsd * 1e8));
-          }
-        }
-
-        const balanceUsd = calcUsdValue(col.balance, col.vault.asset.decimals, price);
-        if (balanceUsd <= 0) continue;
-        const rate = getProtocolEffectiveRate(col.vault.asset.address, sym, (col.vault.supplyApy ?? 0) * 100);
-        supplied.push({ balance: balanceUsd, currentRate: rate });
+        if (col.balance <= 0n) continue;
+        const { address, decimals, symbol } = col.vault.asset;
+        if (col.vault.unreportedRates?.includes("supply")) ratesComplete = false;
+        const price = pricesRaw[address.toLowerCase()] ?? 0n;
+        if (price <= 0n) pricesComplete = false;
+        supplied.push({
+          balance: calcUsdValue(col.balance, decimals, price),
+          currentRate: getProtocolEffectiveRate(address, symbol, (col.vault.supplyApy ?? 0) * 100),
+          yieldMaturity: fixedYieldMaturity(address, findProtocolYield(address, symbol)),
+        });
       }
       if (group.debt && group.debt.balance > 0n) {
-        const symbol = group.debt.vault.asset.symbol?.toLowerCase() ?? "";
-        const price = pricesRaw[symbol] ?? 0n;
-        const balanceUsd = calcUsdValue(group.debt.balance, group.debt.vault.asset.decimals, price);
-        if (balanceUsd > 0) {
-          borrowed.push({ balance: balanceUsd, currentRate: (group.debt.vault.borrowApy ?? 0) * 100 });
-        }
+        const { address, decimals } = group.debt.vault.asset;
+        if (group.debt.vault.unreportedRates?.includes("borrow")) ratesComplete = false;
+        const price = pricesRaw[address.toLowerCase()] ?? 0n;
+        if (price <= 0n) pricesComplete = false;
+        borrowed.push({
+          balance: calcUsdValue(group.debt.balance, decimals, price),
+          currentRate: (group.debt.vault.borrowApy ?? 0) * 100,
+        });
       }
     }
-    const yieldMetrics = calculateNetYieldMetrics(supplied, borrowed);
-
-    return {
-      netBalance: totalCollateral - totalDebt,
-      netYield30d: yieldMetrics.netYield30d,
-      netApyPercent: yieldMetrics.netApyPercent,
-      positionsWithDebt: debtCount,
-    };
-  }, [enrichedPositionGroups, pricesRaw, isPricesLoading, hasPrices, getProtocolEffectiveRate, findProtocolYield]);
+    const totals = calculateNetYieldMetrics(supplied, borrowed);
+    return { ...totals, netYield30d: ratesComplete ? totals.netYield30d : null,
+      netApyPercent: ratesComplete ? totals.netApyPercent : null, pricesComplete, positionsWithDebt: borrowed.length };
+  }, [enrichedPositionGroups, pricesRaw, getProtocolEffectiveRate, findProtocolYield]);
+  const metrics: PositionMetrics = !enrichedPositionGroups.length || (isPricesLoading && !hasPrices) ? EMPTY_METRICS : valuation;
 
   // Compute all used sub-account indices (for debt swap to find next available)
   const usedSubAccountIndices = useMemo(() => {
@@ -1032,12 +930,8 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
 
   useEffect(() => {
     if (!hasLoadedOnce) return;
-    // Don't report $0 totals while prices are loading for the first time
-    if (isPricesLoading && !hasPrices) return;
-
-    const { totalCollateral, totalDebt } = sumPositionValues(enrichedPositionGroups);
-    setProtocolTotals("Euler", totalCollateral, totalDebt);
-  }, [hasLoadedOnce, enrichedPositionGroups, pricesRaw, setProtocolTotals, effectiveChainId, isPricesLoading, hasPrices, findProtocolYield]);
+    setProtocolTotals("Euler", valuation.totalSupplied, valuation.totalBorrowed, balancesComplete && valuation.pricesComplete);
+  }, [hasLoadedOnce, balancesComplete, valuation, setProtocolTotals]);
 
   // Use enrichedPositionGroups for hasPositions check - this comes from subgraph data
   // and ensures auto-expand works even before balance fetching completes
@@ -1085,9 +979,9 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
 
   // Build metrics array for the header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: metrics.netBalance, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
     {
       label: "Positions",
       value: metrics.positionsWithDebt,
@@ -1129,7 +1023,9 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
       {!isCollapsed && hasPositions && (
         <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
           <div className="card-body p-4">
-            {isLoadingPositions && !hasLoadedOnce ? (
+            {Boolean(positionsError) && !hasLoadedOnce ? (
+              <p role="status" className="p-4 text-sm">Euler positions are unavailable. <button className="link" onClick={refetchPositions}>Retry</button></p>
+            ) : isLoadingPositions && !hasLoadedOnce ? (
               <div className="flex justify-center py-4">
                 <LoadingSpinner />
               </div>

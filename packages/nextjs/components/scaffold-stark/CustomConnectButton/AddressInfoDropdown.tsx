@@ -9,7 +9,8 @@ import {
   ChevronDownIcon,
   DocumentDuplicateIcon,
 } from "@heroicons/react/24/outline";
-import { BlockieAvatar, isENS } from "~~/components/scaffold-stark";
+import { BlockieAvatar } from "../BlockieAvatar";
+import { isENS } from "~~/components/common/Input";
 import { useOutsideClick, useCopyToClipboard } from "~~/hooks/scaffold-stark";
 import { useScaffoldStarkProfile } from "~~/hooks/scaffold-stark/useScaffoldStarkProfile";
 import { truncateAddress } from "~~/utils/address";
@@ -57,20 +58,24 @@ export const AddressInfoDropdown = ({
       <details ref={dropdownRef} className="dropdown dropdown-end inline-block">
         <summary
           tabIndex={0}
-          className="flex min-w-0 cursor-pointer items-center gap-2 py-1 transition-opacity duration-200 hover:opacity-80"
+          aria-label={`Account menu, ${profile?.name || truncateAddress(address)}`}
+          className="flex min-h-9 min-w-8 cursor-pointer items-center justify-center rounded hover:bg-base-200 min-[390px]:gap-1.5 sm:gap-2"
         >
           <div className="flex-shrink-0">
             <BlockieAvatar address={address} size={24} ensImage={profile?.profilePicture || ensAvatar} />
           </div>
-          <span className="min-w-0 truncate text-sm font-medium">
+          <span className="hidden max-w-20 truncate text-xs font-medium min-[390px]:block sm:max-w-32 sm:text-sm">
             {isENS(displayName) ? displayName : profile?.name || truncateAddress(address)}
           </span>
-          <ChevronDownIcon className="text-base-content/70 size-4" />
+          <ChevronDownIcon className="hidden size-4 text-base-content/70 sm:block" />
         </summary>
         <ul
           tabIndex={0}
           className="dropdown-content menu shadow-center shadow-accent bg-base-200 rounded-box z-[2] mt-2 gap-1 p-2"
         >
+          <li className="border-b border-base-content/10 px-2 py-1 text-xs text-base-content/60 sm:hidden">
+            <span className="whitespace-nowrap font-mono">{truncateAddress(address)}</span>
+          </li>
           <NetworkOptions hidden={!selectingNetwork} />
           <li className={selectingNetwork ? "hidden" : ""}>
             <button

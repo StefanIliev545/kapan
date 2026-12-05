@@ -11,19 +11,18 @@ import * as schema from "./schema";
  * IMPORTANT: Only import this in server components or API routes.
  */
 
-const connectionString = process.env.DATABASE_URL || process.env.NEXT_DATABASE_URL;
+function createDb() {
+  const connectionString = process.env.DATABASE_URL || process.env.NEXT_DATABASE_URL;
+  if (!connectionString) throw new Error("Database connection is not configured");
 
-if (!connectionString) {
-  throw new Error("DATABASE_URL or NEXT_DATABASE_URL environment variable is not set");
+  return drizzle(postgres(connectionString, { prepare: false, max: 1 }), { schema });
 }
 
-// For serverless, use connection pooling settings
-const client = postgres(connectionString, {
-  prepare: false, // Required for Supabase transaction pooler
-  max: 1, // Serverless: one connection per invocation
-});
+let database: ReturnType<typeof createDb> | undefined;
 
-export const db = drizzle(client, { schema });
+// Only database-backed requests need credentials. Static pages can build without them.
+export function getDb() {
+  return database ??= createDb();
+}
 
-// Re-export schema for convenience
 export * from "./schema";

@@ -191,14 +191,14 @@ function findYieldFromSources(
  * Hook to fetch yields from all external sources
  * Returns a unified findYield function that checks all sources
  */
-export function useExternalYields(chainId?: number, enabled = true) {
+export function useExternalYields(chainId?: number, enabled = true, includePortfolio = true) {
   const pendle = usePendlePTYields(chainId, undefined, enabled);
   const maple = useMapleYields(enabled);
   const lst = useLSTYields(enabled);
   // Pendle user-specific portfolio: entry APY, valuation, unrealized P&L.
   // Connected-wallet only; falls back to market APY for users without a
   // position (which is the sensible default for the showAll markets view).
-  const portfolio = usePendlePortfolio();
+  const portfolio = usePendlePortfolio(undefined, enabled && includePortfolio);
 
   const isLoading = pendle.isLoading || maple.isLoading || lst.isLoading;
 
@@ -223,7 +223,7 @@ export function useExternalYields(chainId?: number, enabled = true) {
       };
     };
     const ptToExternal = (y: unknown): ExternalYield =>
-      ptYieldToExternal(y as PTYield, portfolioLookup, chainId);
+      ptYieldToExternal(y as PTYield, includePortfolio ? portfolioLookup : undefined, chainId);
 
     const sources: YieldSource<unknown>[] = [
       { isMatch: isPTToken, findYield: pendleFindYield, toExternal: ptToExternal },
@@ -232,7 +232,7 @@ export function useExternalYields(chainId?: number, enabled = true) {
     ];
     return (address?: string, symbol?: string): ExternalYield | undefined =>
       findYieldFromSources(sources, address, symbol);
-  }, [pendleFindYield, mapleFindYield, lstFindYield, portfolioByPt, chainId]);
+  }, [pendleFindYield, mapleFindYield, lstFindYield, portfolioByPt, chainId, includePortfolio]);
 
   /**
    * Get the effective supply rate for a token

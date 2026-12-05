@@ -72,9 +72,6 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
 
   let owner: Signer, user: Signer, solver: Signer;
   let router: Contract, morphoGateway: Contract;
-  let orderManager: Contract; // Old KapanOrderManager
-  let conditionalOrderManager: Contract; // New KapanConditionalOrderManager
-  let orderHandler: Contract;
   let settlement: Contract;
   let viewRouter: Contract, ltvTrigger: Contract;
   let usdc: Contract, wsteth: Contract;
@@ -117,37 +114,6 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
     morphoGateway = await MorphoGateway.deploy(routerAddress, await owner.getAddress(), MORPHO_BLUE);
     await router.addGateway("morpho-blue", await morphoGateway.getAddress());
     await syncGateway("morpho-blue", await morphoGateway.getAddress());
-
-    // Deploy KapanOrderManager (old, for backwards compat tests)
-    const OrderManager = await ethers.getContractFactory("KapanOrderManager");
-    orderManager = await OrderManager.deploy(
-      await owner.getAddress(),
-      routerAddress,
-      COW_PROTOCOL.composableCoW,
-      COW_PROTOCOL.settlement,
-      COW_PROTOCOL.hooksTrampoline,
-    );
-
-    // Deploy KapanOrderHandler
-    const OrderHandler = await ethers.getContractFactory("KapanOrderHandler");
-    orderHandler = await OrderHandler.deploy(await orderManager.getAddress());
-    await orderManager.setOrderHandler(await orderHandler.getAddress());
-
-    // Deploy KapanConditionalOrderManager (new trigger-based system)
-    const ConditionalOrderManager = await ethers.getContractFactory("KapanConditionalOrderManager");
-    conditionalOrderManager = await ConditionalOrderManager.deploy(
-      await owner.getAddress(),
-      routerAddress,
-      COW_PROTOCOL.composableCoW,
-      COW_PROTOCOL.settlement,
-      COW_PROTOCOL.hooksTrampoline,
-    );
-
-    // Router setup - authorize both managers
-    await router.setApprovedManager(await orderManager.getAddress(), true);
-    await router.setApprovedManager(await conditionalOrderManager.getAddress(), true);
-    await router.connect(user).setDelegate(await orderManager.getAddress(), true);
-    await router.connect(user).setDelegate(await conditionalOrderManager.getAddress(), true);
 
     // Deploy KapanViewRouter and LtvTrigger
     const ViewRouterFactory = await ethers.getContractFactory("KapanViewRouter");
@@ -319,7 +285,7 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       };
 
       const staticData = await ltvTrigger.encodeTriggerParams(params);
-      const [sellAmount, minBuyAmount] = await ltvTrigger.calculateExecution(staticData, userAddress);
+      const [sellAmount, minBuyAmount] = await ltvTrigger.calculateExecution(staticData, userAddress, 0);
 
       console.log(`  Calculated sell amount: ${ethers.formatEther(sellAmount)} wstETH`);
       console.log(`  Calculated min buy amount: ${ethers.formatUnits(minBuyAmount, 6)} USDC`);
@@ -365,7 +331,23 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
     });
   });
 
-  describe("ADL Flow with CoW Settlement", function () {
+  describe("Legacy fixed-chunk ADL flow with CoW settlement", function () {
+    let orderManager: Contract;
+    let orderHandler: Contract;
+
+    beforeEach(async function () {
+      const factory = await ethers.getContractFactory("KapanOrderManager");
+      orderManager = await factory.deploy(
+        await owner.getAddress(), await router.getAddress(), COW_PROTOCOL.composableCoW,
+        COW_PROTOCOL.settlement, COW_PROTOCOL.hooksTrampoline,
+      );
+      const managerAddress = await orderManager.getAddress();
+      orderHandler = await (await ethers.getContractFactory("KapanOrderHandler")).deploy(managerAddress);
+      await orderManager.setOrderHandler(await orderHandler.getAddress());
+      await router.setApprovedManager(managerAddress, true);
+      await router.connect(user).setDelegate(managerAddress, true);
+    });
+
     it("should deleverage Morpho position to target LTV", async function () {
       const context = encodeMarketContext();
       const orderManagerAddr = await orderManager.getAddress();
@@ -396,7 +378,7 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       };
 
       const staticData = await ltvTrigger.encodeTriggerParams(triggerParams);
-      const [calculatedSellAmount, calculatedMinBuy] = await ltvTrigger.calculateExecution(staticData, userAddress);
+      const [calculatedSellAmount, calculatedMinBuy] = await ltvTrigger.calculateExecution(staticData, userAddress, 0);
 
       console.log(`\n=== Calculated Deleverage ===`);
       console.log(`Sell amount: ${ethers.formatEther(calculatedSellAmount)} wstETH`);
@@ -585,7 +567,7 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       expect(isComplete).to.be.false;
     });
 
-    it("should return true when LTV is at or below target", async function () {
+    it("stays eligible for future polls without requesting a deleverage after the target is met", async function () {
       const context = encodeMarketContext();
       const currentLtv = await ltvTrigger.getCurrentLtv(MORPHO_BLUE_ID, userAddress, context);
 
@@ -606,14 +588,25 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       const staticData = await ltvTrigger.encodeTriggerParams(params);
       const isComplete = await ltvTrigger.isComplete(staticData, userAddress, 0);
 
-      expect(isComplete).to.be.true;
+      // Reaching the target pauses execution. The manager controls terminal iteration limits.
+      expect((await ltvTrigger.shouldExecute(staticData, userAddress))[0]).to.be.false;
+      expect(await ltvTrigger.calculateExecution(staticData, userAddress, 0)).to.deep.equal([0n, 0n]);
+      expect(isComplete).to.be.false;
     });
   });
 
   describe("KapanConditionalOrderManager (trigger-based)", function () {
     it("should create order with LtvTrigger and return tradeable order via getTradeableOrder", async function () {
       const context = encodeMarketContext();
+      const conditionalOrderManager = await ethers.deployContract("KapanConditionalOrderManager", [
+        await owner.getAddress(), await router.getAddress(), COW_PROTOCOL.composableCoW,
+        COW_PROTOCOL.settlement, COW_PROTOCOL.hooksTrampoline,
+      ]);
       const conditionalOrderManagerAddr = await conditionalOrderManager.getAddress();
+      const handler = await ethers.deployContract("KapanConditionalOrderHandler", [conditionalOrderManagerAddr]);
+      await conditionalOrderManager.setOrderHandler(await handler.getAddress());
+      await router.setApprovedManager(conditionalOrderManagerAddr, true);
+      await router.connect(user).setDelegate(conditionalOrderManagerAddr, true);
       const ltvTriggerAddr = await ltvTrigger.getAddress();
 
       // 1. Get initial LTV
@@ -681,7 +674,9 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
           [postInstructions.map(i => ({ protocolName: i.protocolName, data: i.data }))],
         ),
         appDataHash,
-        maxIterations: 10, // Up to 10 iterations to reach target
+        maxIterations: 10,
+        sellTokenRefundAddress: ethers.ZeroAddress,
+        isKindBuy: false,
       };
 
       const salt = ethers.keccak256(ethers.toUtf8Bytes("conditional-morpho-adl-" + Date.now()));
@@ -723,8 +718,8 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       console.log(`\n=== Calling getTradeableOrder ===`);
       const staticInput = coder.encode(["bytes32"], [orderHash]);
 
-      const tradeableOrder = await conditionalOrderManager.getTradeableOrder(
-        ethers.ZeroAddress, // owner (not used)
+      const tradeableOrder = await handler.getTradeableOrder(
+        conditionalOrderManagerAddr,
         ethers.ZeroAddress, // sender (not used)
         ethers.ZeroHash,    // ctx (not used)
         staticInput,
@@ -748,7 +743,8 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       // The amounts should match what trigger.calculateExecution returns
       const [expectedSellAmount, expectedMinBuy] = await ltvTrigger.calculateExecution(
         triggerStaticData,
-        userAddress
+        userAddress,
+        storedOrder.iterationCount,
       );
       expect(tradeableOrder.sellAmount).to.equal(expectedSellAmount);
       expect(tradeableOrder.buyAmount).to.equal(expectedMinBuy);
@@ -756,7 +752,7 @@ describe("Morpho Blue ADL Integration (Fork)", function () {
       console.log(`\n=== Verification ===`);
       console.log(`Amounts match trigger.calculateExecution()`);
       console.log(`The watch-tower would now submit this order to CoW Protocol`);
-      console.log(`After execution, order iterates until target LTV (${Number(targetLtvBps) / 100}%) is reached`);
+      expect(storedOrder.params.maxIterations).to.equal(10n);
     });
   });
 });

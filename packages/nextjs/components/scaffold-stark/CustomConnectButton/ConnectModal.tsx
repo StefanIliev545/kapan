@@ -129,9 +129,9 @@ const ConnectModal = () => {
     <>
       <button
         onClick={() => setIsOpen(true)}
-        className="text-primary dark:text-accent flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm font-semibold transition-opacity duration-200 hover:opacity-80"
+        className="text-primary dark:text-accent flex min-h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-sm font-semibold transition-opacity duration-200 hover:opacity-80"
       >
-        <span>Connect Starknet</span>
+        <span>Connect<span className="sr-only sm:not-sr-only"> Starknet</span></span>
       </button>
 
       {isOpen && (

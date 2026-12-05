@@ -1073,13 +1073,6 @@ export const MorphoMarketsSection: FC<MorphoMarketsSectionProps> = ({
     };
   }, [loopMarket]);
 
-  const loopModalMaxLtvBps = React.useMemo(() => {
-    if (!loopMarket) {
-      return 0n;
-    }
-    return BigInt(Math.floor(toNumberSafe(loopMarket.lltv) / 1e14));
-  }, [loopMarket]);
-
   const loopModalSupplyApyMap = React.useMemo(() => {
     if (!loopMarket?.collateralAsset) {
       return {};
@@ -1309,8 +1302,6 @@ export const MorphoMarketsSection: FC<MorphoMarketsSectionProps> = ({
           collaterals={loopModalCollaterals}
           debtOptions={loopModalDebtOptions}
           morphoContext={loopModalMorphoContext}
-          maxLtvBps={loopModalMaxLtvBps}
-          lltvBps={loopModalMaxLtvBps}
           supplyApyMap={loopModalSupplyApyMap}
           borrowApyMap={loopModalBorrowApyMap}
           disableAssetSelection={true}

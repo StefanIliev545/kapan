@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useState, useRef } from "react";
-import { CairoCustomEnum, CairoOption, CairoOptionVariant, CallData, uint256 } from "starknet";
-import { fetchBuildExecuteTransaction, fetchQuotes } from "@avnu/avnu-sdk";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { SEPOLIA_BASE_URL, fetchBuildExecuteTransaction, fetchQuotes } from "@avnu/avnu-sdk";
 import type { Quote } from "@avnu/avnu-sdk";
-import { useLendingAuthorizations, type BaseProtocolInstruction, type LendingAuthorization } from "~~/hooks/useLendingAuthorizations";
-import { buildVesuContextOption, createVesuContext, type VesuProtocolKey } from "~~/utils/vesu";
-import { buildModifyDelegationRevokeCalls } from "~~/utils/authorizations";
+import { CairoCustomEnum, CairoOption, CairoOptionVariant, CallData, constants, uint256 } from "starknet";
+import { useAccount } from "~~/hooks/useAccount";
 import { DEBOUNCE_DELAYS } from "~~/hooks/useDebouncedEffect";
+import {
+  type BaseProtocolInstruction,
+  type LendingAuthorization,
+  useLendingAuthorizations,
+} from "~~/hooks/useLendingAuthorizations";
+import { buildModifyDelegationRevokeCalls } from "~~/utils/authorizations";
+import { type VesuProtocolKey, buildVesuContextOption, createVesuContext } from "~~/utils/vesu";
 
 const SLIPPAGE = 0.05;
 const BUFFER_BPS = 500n; // 5%
@@ -34,12 +39,11 @@ export interface TokenInfo {
   icon: string;
 }
 
-type SwitchType = "collateral" | "debt";
+type SwitchType = "collateral" | "debt" | "close";
 
 interface UseVesuSwitchArgs {
   isOpen: boolean;
   type: SwitchType;
-  address?: string;
   currentCollateral: TokenInfo;
   currentDebt: TokenInfo;
   targetToken: TokenInfo | null;
@@ -49,10 +53,85 @@ interface UseVesuSwitchArgs {
   protocolKey: VesuProtocolKey;
 }
 
+type PreparedCalls = LendingAuthorization[];
+
+// AVNU's optional Unix expiry can arrive in seconds or milliseconds.
+function expiryMs(quote?: Quote) {
+  const expiry = quote?.expiry;
+  if (expiry == null) return Infinity;
+  return expiry < 1e12 ? expiry * 1000 : expiry;
+}
+
+async function prepareSwap(
+  request: Omit<BuildInstructionArgs, "quote" | "avnuData"> & {
+    chainId: bigint;
+    type: SwitchType;
+    routerAddress: string;
+  },
+  authorize: ReturnType<typeof useLendingAuthorizations>["getAuthorizations"],
+  signal: AbortSignal,
+) {
+  const { address, currentCollateral, currentDebt, targetToken, collateralBalance, debtBalance, chainId, type } =
+    request;
+  const exactIn = type === "collateral";
+  const sellTokenAddress = type === "debt" ? targetToken.address : currentCollateral.address;
+  const buyTokenAddress = exactIn ? targetToken.address : currentDebt.address;
+  const options = {
+    abortSignal: signal,
+    baseUrl: chainId === BigInt(constants.StarknetChainId.SN_SEPOLIA) ? SEPOLIA_BASE_URL : undefined,
+  };
+  const quotes = await fetchQuotes(
+    {
+      sellTokenAddress,
+      buyTokenAddress,
+      takerAddress: address,
+      ...(exactIn ? { sellAmount: collateralBalance } : { buyAmount: debtBalance }),
+    },
+    options,
+  );
+  const quote = quotes.find(
+    candidate =>
+      BigInt(candidate.chainId) === chainId &&
+      BigInt(candidate.sellTokenAddress) === BigInt(sellTokenAddress) &&
+      BigInt(candidate.buyTokenAddress) === BigInt(buyTokenAddress) &&
+      (exactIn ? candidate.sellAmount === collateralBalance : candidate.buyAmount === debtBalance),
+  );
+  if (!quote) throw new Error("No matching swap quote is available.");
+  if (expiryMs(quote) <= Date.now()) throw new Error("This quote expired. Request a new quote.");
+  const tx = await fetchBuildExecuteTransaction(quote.quoteId, address, SLIPPAGE, false, options);
+  const entrypoint = exactIn ? "multi_route_swap" : "swap_exact_token_to";
+  const calldata = tx.calls.find(call => call.entrypoint === entrypoint)?.calldata;
+  if (BigInt(tx.chainId) !== chainId || !Array.isArray(calldata) || !calldata.length) {
+    throw new Error("The swap provider returned an unsupported route.");
+  }
+  const builders = {
+    collateral: buildCollateralSwitchInstructions,
+    debt: buildDebtSwitchInstructions,
+    close: buildCloseInstructions,
+  };
+  const instructions = builders[type]({ ...request, quote, avnuData: calldata.map(value => BigInt(value.toString())) });
+  // Each Vesu operation in this transaction targets the same pool. Its withdrawal
+  // requires the same pool delegation as borrowing and reborrowing.
+  const withdrawal = instructions[0].instructions.find(instruction => instruction.activeVariant() === "Withdraw");
+  if (!withdrawal) throw new Error("Cannot prepare the Vesu withdrawal.");
+  signal.throwIfAborted();
+  const auths = await authorize([{ protocol_name: request.protocolKey, instructions: [withdrawal] }]);
+  if (!auths.length) throw new Error("Vesu delegation could not be verified.");
+  const calls: PreparedCalls = [
+    ...auths,
+    {
+      contractAddress: request.routerAddress,
+      entrypoint: "move_debt",
+      calldata: Array.from(CallData.compile({ instructions })),
+    },
+    ...buildModifyDelegationRevokeCalls(auths),
+  ];
+  return { quote, calls };
+}
+
 export const useVesuSwitch = ({
   isOpen,
   type,
-  address,
   currentCollateral,
   currentDebt,
   targetToken,
@@ -61,319 +140,200 @@ export const useVesuSwitch = ({
   poolKey,
   protocolKey,
 }: UseVesuSwitchArgs) => {
-  const { getAuthorizations, isReady: isAuthReady } = useLendingAuthorizations();
-
-  // ⚙️ Local state
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedQuote, setSelectedQuote] = useState<Quote | null>(null);
-  const [protocolInstructions, setProtocolInstructions] = useState<BaseProtocolInstruction[]>([]);
-  const [authInstructions, setAuthInstructions] = useState<BaseProtocolInstruction[]>([]);
-  const [fetchedAuthorizations, setFetchedAuthorizations] = useState<LendingAuthorization[]>([]);
-
-  // 🔒 Stabilized primitives for deps (avoid object identity churn)
-  const currentCollateralAddr = currentCollateral?.address;
-  const currentDebtAddr = currentDebt?.address;
-  const targetTokenAddr = targetToken?.address ?? null;
-
-  // 🧠 Internal refs to control request storms
-  // Track the currently in-flight request key to dedupe only while active.
-  const inflightKeyRef = useRef<string | null>(null);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const runIdRef = useRef(0); // increment to invalidate previous runs
-  const pendingCountRef = useRef(0); // number of active async runs
-
-  // 🔗 stabilize getAuthorizations usage
-  const getAuthRef = useRef(getAuthorizations);
+  const { address, chainId, isViewingOtherAddress } = useAccount();
+  const { getAuthorizations, isReady, routerAddress } = useLendingAuthorizations();
+  const collateralAddress = currentCollateral.address;
+  const debtAddress = currentDebt.address;
+  const targetAddress = targetToken?.address;
+  const request = useMemo(() => {
+    if (
+      !isOpen ||
+      !isReady ||
+      !routerAddress ||
+      isViewingOtherAddress ||
+      !address ||
+      !chainId ||
+      !targetAddress ||
+      collateralBalance <= 0n ||
+      (type !== "collateral" && debtBalance <= 0n)
+    )
+      return null;
+    return {
+      type,
+      address,
+      chainId,
+      routerAddress,
+      currentCollateral: { address: collateralAddress },
+      currentDebt: { address: debtAddress },
+      targetToken: { address: targetAddress },
+      collateralBalance,
+      debtBalance,
+      poolKey,
+      protocolKey,
+    };
+  }, [
+    isOpen,
+    isReady,
+    routerAddress,
+    isViewingOtherAddress,
+    address,
+    chainId,
+    targetAddress,
+    collateralAddress,
+    debtAddress,
+    collateralBalance,
+    debtBalance,
+    poolKey,
+    protocolKey,
+    type,
+  ]);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const [state, setState] = useState<{
+    request: typeof request;
+    attempt: number;
+    quote?: Quote;
+    calls?: PreparedCalls;
+    error?: string;
+  }>();
   useEffect(() => {
-    getAuthRef.current = getAuthorizations;
-  }, [getAuthorizations]);
-
-  // 🔄 Reset per open/type/target change
-  useEffect(() => {
-    setSelectedQuote(null);
-    setProtocolInstructions([]);
-    setFetchedAuthorizations([]);
-    setAuthInstructions([]);
-    setError(null);
-    inflightKeyRef.current = null; // ensure no stale dedupe blocks
-    setLoading(false); // avoid inheriting a stuck spinner when reopening
-  }, [isOpen, type, targetTokenAddr]);
-
-  // 🔎 Fetch quote + AVNU calldata (debounced, deduped, cancel-safe)
-  useEffect(() => {
-    if (!isOpen || !address || !targetTokenAddr) {
-      // nothing to do, guarantee not loading
-      setLoading(false);
-      return;
-    }
-
-    // Determine the "business" inputs as primitives
-    const repayAmount = debtBalance > 0n ? debtBalance : 0n;
-    const withdrawAmount = collateralBalance > 0n ? collateralBalance : 0n;
-
-    // Nothing meaningful to do — avoid noisy requests
-    const amount = type === "collateral" ? withdrawAmount : repayAmount;
-    if (amount === 0n) {
-      setSelectedQuote(null);
-      setProtocolInstructions([]);
-      setAuthInstructions([]);
-      setLoading(false);
-      return;
-    }
-
-    const sellTokenAddress = type === "collateral" ? currentCollateralAddr : targetTokenAddr;
-    const buyTokenAddress = type === "collateral" ? targetTokenAddr : currentDebtAddr;
-
-    if (!sellTokenAddress || !buyTokenAddress) return;
-
-    // Use a primitive-only key so identical inputs dedupe properly
-    const requestKey = `${sellTokenAddress}-${buyTokenAddress}-${amount.toString()}-${address}-${poolKey}-${protocolKey}-${type}`;
-
-    // If an identical request is already in-flight, skip scheduling another
-    if (inflightKeyRef.current === requestKey) {
-      return;
-    }
-
-    // Debounce to avoid burst calls during typing / fast prop changes
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-
-    debounceTimerRef.current = setTimeout(async () => {
-      const myRunId = ++runIdRef.current; // invalidate prior runs
-      inflightKeyRef.current = requestKey;
-      pendingCountRef.current += 1;
-      setLoading(true);
-      setError(null);
-
+    if (!request) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        // Build quote request with minimal stable fields
-        const quoteRequest =
-          type === "collateral"
-            ? { sellTokenAddress, buyTokenAddress, sellAmount: amount, takerAddress: address }
-            : { sellTokenAddress, buyTokenAddress, buyAmount: amount, takerAddress: address };
-
-        const quotes = await fetchQuotes(quoteRequest as any);
-        if (!quotes || quotes.length === 0) throw new Error("Unable to fetch AVNU quote");
-
-        const quote = quotes[0];
-        if (runIdRef.current !== myRunId) return; // outdated
-
-        const tx = await fetchBuildExecuteTransaction(quote.quoteId, address, SLIPPAGE, false);
-        const swapCall = tx.calls?.find((call: any) =>
-          ["swap_exact_token_to", "multi_route_swap", "swap_exact_in"].includes(call.entrypoint),
-        );
-        if (!swapCall) throw new Error("Failed to extract AVNU calldata");
-
-        const calldata = (swapCall.calldata as any[]).map(v => BigInt(v.toString()));
-
-        // Build protocol instructions (pure; safe to run multiple times)
-        // targetToken is guaranteed to exist due to early return on !targetTokenAddr above
-        if (!targetToken) return;
-
-        const instructions =
-          type === "collateral"
-            ? buildCollateralSwitchInstructions({
-                address,
-                poolKey,
-                currentCollateral,
-                currentDebt,
-                targetToken,
-                collateralBalance,
-                debtBalance,
-                quote,
-                avnuData: calldata,
-                protocolKey,
-              })
-            : buildDebtSwitchInstructions({
-                address,
-                poolKey,
-                currentCollateral,
-                currentDebt,
-                targetToken,
-                collateralBalance,
-                debtBalance,
-                quote,
-                avnuData: calldata,
-                protocolKey,
-              });
-
-        if (runIdRef.current !== myRunId) return; // outdated
-
-        setSelectedQuote(quote);
-        setProtocolInstructions(instructions);
-
-        // Build minimal authorization instruction set
-        if (type === "collateral") {
-          const withdrawOnly = new CairoCustomEnum({
-            Deposit: undefined,
-            Borrow: undefined,
-            Repay: undefined,
-            Withdraw: {
-              basic: {
-                token: currentCollateral.address,
-                amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)),
-                user: address,
-              },
-              withdraw_all: true,
-              context: toContextOption(protocolKey, poolKey, currentDebt.address),
-            },
-            Redeposit: undefined,
-            Reborrow: undefined,
-            Swap: undefined,
-            SwapExactIn: undefined,
-            Reswap: undefined,
-            ReswapExactIn: undefined,
+        const prepared = await prepareSwap(request, getAuthorizations, controller.signal);
+        if (!controller.signal.aborted) setState({ request, attempt, ...prepared });
+      } catch (failure) {
+        if (!controller.signal.aborted)
+          setState({
+            request,
+            attempt,
+            error: failure instanceof Error ? failure.message : "Could not prepare the transaction.",
           });
-          setAuthInstructions([{ protocol_name: protocolKey, instructions: [withdrawOnly] }]);
-        } else {
-          const withdrawOnly = new CairoCustomEnum({
-            Deposit: undefined,
-            Borrow: undefined,
-            Repay: undefined,
-            Withdraw: {
-              basic: {
-                token: currentCollateral.address,
-                amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)),
-                user: address,
-              },
-              withdraw_all: true,
-              context: toContextOption(protocolKey, poolKey, currentDebt.address),
-            },
-            Redeposit: undefined,
-            Reborrow: undefined,
-            Swap: undefined,
-            SwapExactIn: undefined,
-            Reswap: undefined,
-            ReswapExactIn: undefined,
-          });
-          const borrowAmount = withBuffer(quote.sellAmount, BUFFER_BPS);
-          const borrowOnly = new CairoCustomEnum({
-            Deposit: undefined,
-            Borrow: {
-              basic: { token: targetToken.address, amount: uint256.bnToUint256(borrowAmount), user: address },
-              context: toContextOption(protocolKey, poolKey, currentCollateral.address),
-            },
-            Repay: undefined,
-            Withdraw: undefined,
-            Redeposit: undefined,
-            Reborrow: undefined,
-            Swap: undefined,
-            SwapExactIn: undefined,
-            Reswap: undefined,
-            ReswapExactIn: undefined,
-          });
-          setAuthInstructions([{ protocol_name: protocolKey, instructions: [withdrawOnly, borrowOnly] }]);
-        }
-      } catch (e: any) {
-        // Always surface the latest error; stale ones are harmless
-        if (runIdRef.current === myRunId) {
-          setError(e?.message ?? "Failed to prepare switch instructions");
-        }
-      } finally {
-        // Clear in-flight key if it belongs to this run
-        if (inflightKeyRef.current === requestKey) inflightKeyRef.current = null;
-        // Decrement pending and update loading accordingly (prevents stuck spinner)
-        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
-        if (pendingCountRef.current === 0) setLoading(false);
       }
     }, DEBOUNCE_MS);
-
-    // Cleanup: cancel scheduled work and invalidate previous run
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      // Invalidate any in-flight async completions
-      runIdRef.current++;
+      clearTimeout(timer);
+      controller.abort();
     };
-    // ✅ Only primitive deps here (objects removed to avoid identity churn)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, address, type, targetTokenAddr, currentCollateralAddr, currentDebtAddr, collateralBalance, debtBalance, poolKey, protocolKey]);
-
-  // 🔐 Fetch authorizations only when needed (stable getAuthorizations)
+  }, [request, getAuthorizations, attempt]);
+  const current = request && state?.request === request && state.attempt === attempt ? state : undefined;
+  const expiresAt = expiryMs(current?.quote);
+  const canSubmit = () => !!current?.calls?.length && Date.now() < expiresAt;
   useEffect(() => {
-    if (!isOpen || !isAuthReady || authInstructions.length === 0) {
-      setFetchedAuthorizations([]);
-      return;
-    }
-    let active = true;
-    (async () => {
-      try {
-        const auths = await getAuthRef.current(authInstructions as any);
-        if (active) setFetchedAuthorizations(auths);
-      } catch {
-        if (active) setFetchedAuthorizations([]);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [isOpen, isAuthReady, authInstructions]);
-
-  // 📞 Build final calls (auths + move_debt)
-  const calls = useMemo(() => {
-    if (protocolInstructions.length === 0) return [];
-    const revokeAuthorizations = buildModifyDelegationRevokeCalls(fetchedAuthorizations);
-    return [
-      ...(fetchedAuthorizations as any),
-      {
-        contractName: "RouterGateway" as const,
-        functionName: "move_debt" as const,
-        args: CallData.compile({ instructions: protocolInstructions }),
-      },
-      ...(revokeAuthorizations as any),
-    ];
-  }, [protocolInstructions, fetchedAuthorizations]);
-
-  const swapSummary = useMemo(() => {
-    if (!selectedQuote || !targetToken) return null as
-      | null
-      | {
-          sellToken: TokenInfo;
-          buyToken: TokenInfo;
-          sellAmount: bigint;
-          buyAmount: bigint;
-        };
-    if (type === "collateral") {
-      return {
-        sellToken: currentCollateral,
-        buyToken: targetToken,
-        sellAmount: selectedQuote.sellAmount,
-        buyAmount: selectedQuote.buyAmount,
-      };
-    }
-    return {
-      sellToken: targetToken,
-      buyToken: currentDebt,
-      sellAmount: selectedQuote.sellAmount,
-      buyAmount: selectedQuote.buyAmount,
-    };
-  }, [selectedQuote, type, currentCollateral, targetToken, currentDebt]);
-
+    if (!current?.quote || !Number.isFinite(expiresAt)) return;
+    const timeLeft = expiresAt - Date.now();
+    // Browser timer delays are limited to signed 32-bit milliseconds.
+    if (timeLeft > 2_147_483_647) return;
+    const timer = setTimeout(
+      () => setState({ request, attempt, error: "This quote expired. Request a new quote." }),
+      Math.max(0, timeLeft),
+    );
+    return () => clearTimeout(timer);
+  }, [current, expiresAt, request, attempt]);
+  const selectedQuote = current?.quote;
+  const swapSummary =
+    selectedQuote && targetToken
+      ? {
+          sellToken: type === "debt" ? targetToken : currentCollateral,
+          buyToken: type === "collateral" ? targetToken : currentDebt,
+          sellAmount: selectedQuote.sellAmount,
+          buyAmount: selectedQuote.buyAmount,
+        }
+      : null;
   return {
-    loading,
-    error,
+    loading: !!request && !current,
+    error: current?.error,
     selectedQuote,
     swapSummary,
-    authInstructions,
-    protocolInstructions,
-    fetchedAuthorizations,
-    calls,
-  } as const;
+    calls: current?.calls ?? [],
+    retry,
+    canSubmit,
+  };
 };
 
-/* ---------- the two builders remain unchanged below ---------- */
+const buildCloseInstructions = ({
+  address,
+  poolKey,
+  protocolKey,
+  currentCollateral,
+  currentDebt,
+  collateralBalance,
+  debtBalance,
+  avnuData,
+}: BuildInstructionArgs): BaseProtocolInstruction[] => {
+  const repayContext = toContextOption(protocolKey, poolKey, currentCollateral.address);
+  const withdrawContext = toContextOption(protocolKey, poolKey, currentDebt.address);
 
-// ... keep buildCollateralSwitchInstructions and buildDebtSwitchInstructions as in your original file
+  const repayAmount = debtBalance;
 
+  const repayInstruction = new CairoCustomEnum({
+    Deposit: undefined,
+    Borrow: undefined,
+    Repay: {
+      basic: { token: currentDebt.address, amount: uint256.bnToUint256(repayAmount), user: address },
+      repay_all: true,
+      context: repayContext,
+    },
+    Withdraw: undefined,
+    Redeposit: undefined,
+    Reborrow: undefined,
+    Swap: undefined,
+    SwapExactIn: undefined,
+    Reswap: undefined,
+  });
+
+  const withdrawInstruction = new CairoCustomEnum({
+    Deposit: undefined,
+    Borrow: undefined,
+    Repay: undefined,
+    Withdraw: {
+      basic: {
+        token: currentCollateral.address,
+        amount: uint256.bnToUint256(collateralBalance + collateralBalance / 100n), // add 1% on top
+        user: address,
+      },
+      withdraw_all: true,
+      context: withdrawContext,
+    },
+    Redeposit: undefined,
+    Reborrow: undefined,
+    Swap: undefined,
+    SwapExactIn: undefined,
+    Reswap: undefined,
+  });
+
+  const reswapInstruction = new CairoCustomEnum({
+    Deposit: undefined,
+    Borrow: undefined,
+    Repay: undefined,
+    Withdraw: undefined,
+    Redeposit: undefined,
+    Reborrow: undefined,
+    Swap: undefined,
+    SwapExactIn: undefined,
+    Reswap: {
+      exact_out: { instruction_index: 0, output_index: 0 },
+      max_in: { instruction_index: 1, output_index: 0 },
+      user: address,
+      should_pay_out: false,
+      should_pay_in: true,
+      context: new CairoOption(CairoOptionVariant.Some, avnuData),
+    },
+  });
+
+  return [
+    { protocol_name: protocolKey, instructions: [repayInstruction, withdrawInstruction] },
+    { protocol_name: "avnu", instructions: [reswapInstruction] },
+  ];
+};
 
 interface BuildInstructionArgs {
   address: string;
   poolKey: string;
-  currentCollateral: TokenInfo;
-  currentDebt: TokenInfo;
-  targetToken: TokenInfo;
+  currentCollateral: Pick<TokenInfo, "address">;
+  currentDebt: Pick<TokenInfo, "address">;
+  targetToken: Pick<TokenInfo, "address">;
   collateralBalance: bigint;
   debtBalance: bigint;
   quote: Quote;
@@ -428,7 +388,11 @@ const buildCollateralSwitchInstructions = ({
     Borrow: undefined,
     Repay: undefined,
     Withdraw: {
-      basic: { token: currentCollateral.address, amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)), user: address },
+      basic: {
+        token: currentCollateral.address,
+        amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)),
+        user: address,
+      },
       withdraw_all: true,
       context: toContextOption(protocolKey, poolKey, currentDebt.address),
     },
@@ -559,7 +523,11 @@ const buildDebtSwitchInstructions = ({
     Borrow: undefined,
     Repay: undefined,
     Withdraw: {
-      basic: { token: currentCollateral.address, amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)), user: address },
+      basic: {
+        token: currentCollateral.address,
+        amount: uint256.bnToUint256(withBuffer(collateralBalance, 100n)),
+        user: address,
+      },
       withdraw_all: true,
       context: toContextOption(protocolKey, poolKey, currentDebt.address),
     },
@@ -641,5 +609,3 @@ const buildDebtSwitchInstructions = ({
 
   return instructions;
 };
-
-

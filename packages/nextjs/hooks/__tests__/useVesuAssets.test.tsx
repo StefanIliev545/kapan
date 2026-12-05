@@ -1,3 +1,5 @@
+import { createElement, type PropsWithChildren } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useVesuAssets } from "../useVesuAssets";
@@ -10,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock("~~/hooks/common", () => ({ useLogError: () => {} }));
+vi.mock("~~/hooks/common", () => ({ useLogError: vi.fn() }));
 vi.mock("~~/hooks/scaffold-stark", () => ({
   useScaffoldReadContract: ({ functionName }: { functionName: string }) => ({
     data: [],
@@ -29,7 +31,7 @@ beforeEach(() => {
   mocks.refetchDebts.mockReset();
   mocks.fetch.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -50,7 +52,9 @@ describe("Vesu asset retries", () => {
   it("retries V2 metadata and recovers a failed rates request", async () => {
     mocks.fetch.mockRejectedValueOnce(new Error("rates unavailable"));
     mocks.fetch.mockResolvedValueOnce(Response.json({ data: { assets: [] } }));
-    const { result } = renderHook(() => useVesuV2Assets("0x1"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useVesuV2Assets("0x1"), { wrapper });
     await waitFor(() => expect(result.current.assetsError).toBeInstanceOf(Error));
     act(() => { result.current.refetchAssets(); });
     await waitFor(() => expect(result.current.assetsError).toBeNull());

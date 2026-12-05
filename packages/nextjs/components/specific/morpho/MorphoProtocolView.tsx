@@ -10,19 +10,18 @@ import {
 import { useMorphoPositionsRefresh } from "~~/hooks/useMorphoPositionsRefresh";
 import { MorphoPositionsSection } from "./MorphoPositionsSection";
 import { MorphoMarketsSection } from "./MorphoMarketsSection";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { getEffectiveChainId } from "~~/utils/forkChain";
 import { useSetProtocolTotals } from "~~/contexts/DashboardTotalsContext";
 import { useExternalYields, hasExternalYield, type ExternalYield } from "~~/hooks/useExternalYields";
 import { BaseProtocolHeader, type HeaderMetric } from "../common";
 import { useTxCompletedListenerDelayed } from "~~/hooks/common";
 import { CollapsibleSection } from "~~/components/common/CollapsibleSection";
-import { MetricColors } from "~~/utils/protocolMetrics";
 
 /** Metrics computed from user positions */
 interface PositionMetrics {
   netBalance: number;
-  netYield30d: number;
+  netYield30d: number | null;
   netApyPercent: number | null;
   positionCount: number;
   // totalSupplied / totalBorrowed are propagated here so the dashboard
@@ -46,36 +45,26 @@ const EMPTY_METRICS: PositionMetrics = {
 };
 
 /**
- * Get the external yield for a given collateral asset (PT tokens, syrupUSDC, etc.).
- * Returns 0 if the collateral has no external yield data.
- */
-function getExternalTokenYield(
-  collateralSymbol: string,
-  collateralAddress: string,
-  findYield: (address?: string, symbol?: string) => ExternalYield | undefined
-): number {
-  if (!hasExternalYield(collateralSymbol)) {
-    return 0;
-  }
-  const externalYield = findYield(collateralAddress, collateralSymbol);
-  return externalYield?.fixedApy ?? 0;
-}
-
-/**
  * Build supplied positions array from rows.
  * Collateral in Morpho doesn't earn yield (0% APY) UNLESS it has external yield (PT token, syrupUSDC, etc.).
  */
 function buildSuppliedPositions(
   rows: MorphoPositionRow[],
   findYield: (address?: string, symbol?: string) => ExternalYield | undefined
-): Array<{ balance: number; currentRate: number }> {
-  return rows.map((row) => {
+) {
+  return rows.flatMap((row) => {
     const collateralAddr = row.market.collateralAsset?.address?.toLowerCase() || "";
-    const currentRate = getExternalTokenYield(row.collateralSymbol, collateralAddr, findYield);
-    return {
-      balance: row.collateralBalanceUsd,
-      currentRate,
-    };
+    const earnsExternalYield = hasExternalYield(row.collateralSymbol);
+    const external = earnsExternalYield ? findYield(collateralAddr, row.collateralSymbol) : undefined;
+    return [
+      {
+        balance: row.collateralBalanceUsd,
+        currentRate: external?.apy ?? 0,
+        rateKnown: !earnsExternalYield || Number.isFinite(external?.apy),
+        yieldMaturity: fixedYieldMaturity(collateralAddr, external),
+      },
+      { balance: row.supplyBalanceUsd, currentRate: row.supplyApy, rateKnown: Number.isFinite(row.supplyApy) },
+    ];
   });
 }
 
@@ -108,11 +97,13 @@ function calculatePositionMetrics(
   const suppliedPositions = buildSuppliedPositions(rows, findYield);
   const borrowedPositions = buildBorrowedPositions(rows);
   const yieldMetrics = calculateNetYieldMetrics(suppliedPositions, borrowedPositions);
+  const ratesComplete = suppliedPositions.every(position => !(position.balance > 0) || position.rateKnown)
+    && borrowedPositions.every(position => Number.isFinite(position.currentRate));
 
   return {
     netBalance: yieldMetrics.netBalance,
-    netYield30d: yieldMetrics.netYield30d,
-    netApyPercent: yieldMetrics.netApyPercent,
+    netYield30d: ratesComplete ? yieldMetrics.netYield30d : null,
+    netApyPercent: ratesComplete ? yieldMetrics.netApyPercent : null,
     positionCount: rows.length,
     totalSupplied: yieldMetrics.totalSupplied,
     totalBorrowed: yieldMetrics.totalBorrowed,
@@ -167,7 +158,7 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
 
   // Use refresh hook for fast updates after transactions
   const refreshEnabled = hasLoadedOnce && marketsWithPositions.length > 0;
-  const { rows: refreshedRows, isFetching: isRefreshing, isLoading: isRefreshLoading, refetch: refetchPositions } = useMorphoPositionsRefresh(
+  const { rows: refreshedRows, hasSnapshot, refetch: refetchPositions } = useMorphoPositionsRefresh(
     marketsWithPositions,
     effectiveChainId,
     refreshEnabled // Only enable after initial load
@@ -180,18 +171,10 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
     refreshEnabled
   );
 
-  // Prioritize on-chain data over API data
-  // The API (GraphQL) lags, so once on-chain query completes, trust it even if empty
-  const rows = useMemo(() => {
-    // If refresh is enabled and has completed (not loading/fetching), trust on-chain result
-    // This ensures that if on-chain shows no position but API does, we show no position
-    if (refreshEnabled && !isRefreshLoading && !isRefreshing && refreshedRows.length > 0) {
-      return refreshedRows;
-    }
-    // Fall back to API data before on-chain query completes or if on-chain returned empty
-    // (avoids flash of "no positions" while on-chain data is loading)
-    return apiRows;
-  }, [refreshedRows, apiRows, isRefreshing, isRefreshLoading, refreshEnabled]);
+  const rows = refreshEnabled && hasSnapshot ? refreshedRows : apiRows;
+  const pricesComplete = rows.every(row =>
+    (row.collateralBalance === 0n || (row.market.collateralAsset?.priceUsd ?? 0) > 0) &&
+    ((row.borrowBalance === 0n && row.supplyBalance === 0n) || (row.market.loanAsset?.priceUsd ?? 0) > 0));
 
   // Compute totals and metrics using extracted helper
   const metrics = useMemo(
@@ -211,8 +194,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
     // `totalBorrowed` off the same `metrics` object, computed by
     // `calculateNetYieldMetrics`. Header now equals dashboard, by
     // construction.
-    setProtocolTotals("Morpho", metrics.totalSupplied, metrics.totalBorrowed);
-  }, [hasLoadedOnce, metrics.totalSupplied, metrics.totalBorrowed, setProtocolTotals, effectiveChainId]);
+    setProtocolTotals("Morpho", metrics.totalSupplied, metrics.totalBorrowed, pricesComplete);
+  }, [hasLoadedOnce, pricesComplete, metrics.totalSupplied, metrics.totalBorrowed, setProtocolTotals, effectiveChainId]);
 
   const hasPositions = rows.length > 0;
 
@@ -251,23 +234,14 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
 
   // Build metrics array for the header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
-    {
-      label: "Positions",
-      value: metrics.positionCount,
-      type: "custom",
-      customRender: (hasData: boolean) => (
-        <span className={`font-mono text-xs font-bold tabular-nums ${hasData ? "text-base-content" : MetricColors.MUTED}`}>
-          {hasData ? metrics.positionCount : "\u2014"}
-        </span>
-      ),
-    },
-  ], [metrics]);
+    { label: "Net value", value: pricesComplete ? metrics.netBalance : null, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: pricesComplete ? metrics.netYield30d : null, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: pricesComplete ? metrics.netApyPercent : null, type: "apy" },
+    { label: "Positions", value: metrics.positionCount, type: "custom" },
+  ], [metrics, pricesComplete]);
 
   return (
-    <div className={`hide-scrollbar flex w-full flex-col ${isCollapsed ? 'p-1' : 'space-y-2 py-2 sm:p-3'}`}>
+    <div className="flex w-full min-w-0 flex-col gap-2">
       {/* Protocol Header */}
       <BaseProtocolHeader
         protocolName="Morpho Blue"
@@ -326,9 +300,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
         />
       </CollapsibleSection>
 
-      {/* Positions Container - collapsible with animation */}
-      <CollapsibleSection isOpen={!isCollapsed}>
-        {(rows.length > 0 || !positionsError) && <MorphoPositionsSection
+      {!isCollapsed && (rows.length > 0 || !positionsError) && (
+        <MorphoPositionsSection
           title="Your Positions"
           rows={rows}
           markets={markets}
@@ -337,8 +310,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
           isUpdating={isUpdating}
           chainId={chainId}
           findYield={findYield}
-        />}
-      </CollapsibleSection>
+        />
+      )}
     </div>
   );
 };

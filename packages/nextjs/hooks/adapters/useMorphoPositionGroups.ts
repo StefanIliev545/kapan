@@ -21,7 +21,7 @@ function morphoCollateralToToken(row: MorphoPositionRow): TokenPosition {
     rawBalance: row.collateralBalance,
     usdValue: row.collateralBalanceUsd,
     priceRaw: BigInt(Math.floor((row.market.collateralAsset?.priceUsd || 0) * 1e8)),
-    rate: row.supplyApy,
+    rate: 0, // Pledged collateral earns no Morpho lending yield.
     rateLabel: "APY",
   };
 }

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { Address, formatUnits } from "viem";
 import { useAccount, useReadContracts } from "wagmi";
 import { Abi } from "abitype";
-import { useQueryClient } from "@tanstack/react-query";
 import { useScaffoldContract, useScaffoldReadContract } from "~~/hooks/scaffold-eth";
 import { sanitizeSymbol } from "~~/utils/tokenSymbols";
-import { compoundRateToAPR, decimalsFromScale } from "~~/utils/protocolRates";
+import { compoundRateToAPR } from "~~/utils/protocolRates";
 import { useTokenPricesByAddress } from "~~/hooks/useTokenPrice";
 import { useTxCompletedListener } from "~~/hooks/common";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
@@ -80,7 +79,6 @@ export interface CompoundAcceptedCollateral {
 
 export function useCompoundLendingPositions(chainId?: number) {
   const { address: connectedAddress } = useAccount();
-  const queryClient = useQueryClient();
   const queryAddress = (connectedAddress || ZERO_ADDRESS) as Address;
 
   // Contracts
@@ -90,13 +88,13 @@ export function useCompoundLendingPositions(chainId?: number) {
   const uiHelperAddress = uiHelper?.address as Address | undefined;
 
   // Fetch active base tokens
-  const { data: activeBaseTokens } = useScaffoldReadContract({
+  const { data: activeBaseTokens, isError: registryError } = useScaffoldReadContract({
     contractName: "CompoundGatewayView",
     functionName: "allActiveBaseTokens",
     chainId: chainId as any,
   });
   const baseTokens: Address[] = useMemo(
-    () => ((activeBaseTokens as Address[] | undefined) || []) as Address[],
+    () => Array.from(new Map((activeBaseTokens ?? []).map(token => [token.toLowerCase(), token])).values()),
     [activeBaseTokens],
   );
 
@@ -129,13 +127,6 @@ export function useCompoundLendingPositions(chainId?: number) {
     [baseTokenDecimalsRaw],
   );
 
-  // Tx completed listener for refetching
-  const handleTxCompleted = useCallback(() => {
-    queryClient.refetchQueries({ queryKey: [chainId, "readContract"], type: "active" });
-    queryClient.refetchQueries({ queryKey: [chainId, "readContracts"], type: "active" });
-  }, [chainId, queryClient]);
-  useTxCompletedListener(handleTxCompleted);
-
   // Batch getCompoundData(baseToken, user) per market
   const compoundCalls = useMemo(() => {
     if (!gatewayAddress || !gateway || baseTokens.length === 0) return [] as any[];
@@ -147,22 +138,11 @@ export function useCompoundLendingPositions(chainId?: number) {
       chainId,
     }));
   }, [gatewayAddress, gateway, baseTokens, queryAddress, chainId]);
-  const { data: compoundResults, isFetched: compoundFetched } = useReadContracts({
+  const { data: compoundResults, isError: baseReadError, isFetched: compoundFetched, refetch: refetchBase } = useReadContracts({
     allowFailure: true,
     contracts: compoundCalls,
     query: { enabled: compoundCalls.length > 0 },
   });
-
-  // Loading state
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  useEffect(() => {
-    setHasLoadedOnce(false);
-  }, [chainId]);
-  useEffect(() => {
-    if (compoundFetched && !hasLoadedOnce) {
-      setHasLoadedOnce(true);
-    }
-  }, [compoundFetched, hasLoadedOnce]);
 
   // ── Accepted collaterals for ALL markets (needed by markets table) ──
   // Batch getCollateralFactors for every base token, not just active ones
@@ -244,125 +224,56 @@ export function useCompoundLendingPositions(chainId?: number) {
     return map;
   }, [allCollateralAddresses, collDecimalsAllResults]);
 
-  // Active markets (those with user positions)
-  const activeMarketsForCollateral = useMemo(() => {
-    if (!compoundResults || baseTokens.length === 0) return [] as { baseToken: Address; idx: number }[];
-    return baseTokens.reduce((acc, baseToken, idx) => {
-      const compound = compoundResults[idx]?.result as [bigint, bigint, bigint, bigint, bigint, bigint] | undefined;
-      const balanceRaw = compound?.[2] ?? 0n;
-      const borrowBalanceRaw = compound?.[3] ?? 0n;
-      if (balanceRaw > 0n || borrowBalanceRaw > 0n) {
-        acc.push({ baseToken, idx });
-      }
-      return acc;
-    }, [] as { baseToken: Address; idx: number }[]);
-  }, [baseTokens, compoundResults]);
-
-  const depositedIndexByBase = useMemo(() => {
-    const indexMap = new Map<number, number>();
-    activeMarketsForCollateral.forEach((market, order) => indexMap.set(market.idx, order));
-    return indexMap;
-  }, [activeMarketsForCollateral]);
-
-  // Batch collateral data for active markets
-  const depositedCalls = useMemo(() => {
-    if (!gatewayAddress || !gateway || activeMarketsForCollateral.length === 0) return [] as any[];
-    return activeMarketsForCollateral.map(({ baseToken }) => ({
+  // A Comet account may hold collateral without having supplied or borrowed its base asset.
+  const depositedCalls = useMemo(() => (
+    !gatewayAddress || !gateway || !connectedAddress ? [] : baseTokens.map(baseToken => ({
       address: gatewayAddress,
       abi: gateway.abi as Abi,
-      functionName: "getDepositedCollaterals" as const,
-      args: [baseToken, queryAddress],
+      functionName: "getPossibleCollaterals" as const,
+      args: [baseToken, connectedAddress],
       chainId,
-    }));
-  }, [gatewayAddress, gateway, activeMarketsForCollateral, queryAddress, chainId]);
-  const { data: depositedResults } = useReadContracts({
-    allowFailure: true,
+    }))
+  ), [gatewayAddress, gateway, baseTokens, connectedAddress, chainId]);
+  const { data: depositedResults, refetch: refetchDeposits } = useReadContracts({
     contracts: depositedCalls,
     query: { enabled: depositedCalls.length > 0 },
   });
 
-  // Batch collateral prices
-  const pricesCalls = useMemo(() => {
-    if (!gatewayAddress || !gateway || !depositedResults) return [] as any[];
-    const calls: any[] = [];
-    (depositedResults as any[]).forEach((res, i) => {
-      const baseToken = activeMarketsForCollateral[i]?.baseToken;
-      const colls = ((res?.result?.[0] as Address[] | undefined) || []) as Address[];
-      if (colls.length > 0 && baseToken) {
-        calls.push({
-          address: gatewayAddress,
-          abi: gateway.abi as Abi,
-          functionName: "getPrices" as const,
-          args: [baseToken, colls],
-          chainId,
-        });
-      }
-    });
-    return calls;
-  }, [gatewayAddress, gateway, depositedResults, activeMarketsForCollateral, chainId]);
+  // Keep the originating market index alongside every dependent multicall.
+  const heldMarkets = useMemo(() => baseTokens.flatMap((baseToken, idx) => {
+    const deposit = depositedResults?.[idx]?.result as [Address[], bigint[], string[], number[]] | undefined;
+    return deposit?.[0].length ? [{ baseToken, idx, collateral: deposit[0] }] : [];
+  }), [baseTokens, depositedResults]);
+  const heldMarketIndex = useMemo(() => new Map(heldMarkets.map((m, i) => [m.idx, i])), [heldMarkets]);
+  const pricesCalls = useMemo(() => !gateway ? [] : heldMarkets.map(({ baseToken, collateral }) => ({
+    address: gateway.address,
+    abi: gateway.abi as Abi,
+    functionName: "getPrices",
+    args: [baseToken, collateral],
+    chainId,
+  })), [gateway, heldMarkets, chainId]);
   const { data: pricesResults } = useReadContracts({
-    allowFailure: true,
     contracts: pricesCalls,
     query: { enabled: pricesCalls.length > 0 },
   });
-
-  // Batch collateral decimals
-  const collDecimalsCalls = useMemo(() => {
-    if (!uiHelperAddress || !uiHelper || !depositedResults) return [] as any[];
-    const calls: any[] = [];
-    (depositedResults as any[]).forEach(res => {
-      const colls = ((res?.result?.[0] as Address[] | undefined) || []) as Address[];
-      if (colls.length > 0) {
-        calls.push({
-          address: uiHelperAddress,
-          abi: uiHelper.abi as Abi,
-          functionName: "getDecimals" as const,
-          args: [colls],
-          chainId,
-        });
-      }
-    });
-    return calls;
-  }, [uiHelperAddress, uiHelper, depositedResults, chainId]);
-  const { data: collDecimalsResults } = useReadContracts({
-    allowFailure: true,
-    contracts: collDecimalsCalls,
-    query: { enabled: collDecimalsCalls.length > 0 },
-  });
-
-  // Batch collateral factors for active markets
-  const factorsCalls = useMemo(() => {
-    if (!gatewayAddress || !gateway || activeMarketsForCollateral.length === 0) return [] as any[];
-    return activeMarketsForCollateral.map(({ baseToken }) => ({
-      address: gatewayAddress,
-      abi: gateway.abi as Abi,
-      functionName: "getCollateralFactors" as const,
-      args: [baseToken],
-      chainId,
-    }));
-  }, [gatewayAddress, gateway, activeMarketsForCollateral, chainId]);
-  const { data: factorsResults } = useReadContracts({
-    allowFailure: true,
-    contracts: factorsCalls,
-    query: { enabled: factorsCalls.length > 0 },
-  });
-
-  // On-chain liquidation LTV for active markets (reliable — handles price denomination correctly)
-  const lltvBpsCalls = useMemo(() => {
-    if (!gatewayAddress || !gateway || activeMarketsForCollateral.length === 0) return [] as any[];
-    return activeMarketsForCollateral.map(({ baseToken }) => ({
-      address: gatewayAddress,
-      abi: gateway.abi as Abi,
-      functionName: "getLiquidationLtvBps" as const,
-      args: [baseToken, queryAddress],
-      chainId,
-    }));
-  }, [gatewayAddress, gateway, activeMarketsForCollateral, queryAddress, chainId]);
-  const { data: lltvBpsResults } = useReadContracts({
-    allowFailure: true,
+  const lltvBpsCalls = useMemo(() => !gateway ? [] : heldMarkets.map(({ baseToken }) => ({
+    address: gateway.address,
+    abi: gateway.abi as Abi,
+    functionName: "getLiquidationLtvBps",
+    args: [baseToken, queryAddress],
+    chainId,
+  })), [gateway, heldMarkets, queryAddress, chainId]);
+  const { data: lltvBpsResults, refetch: refetchLtv } = useReadContracts({
     contracts: lltvBpsCalls,
     query: { enabled: lltvBpsCalls.length > 0 },
   });
+
+  const handleTxCompleted = useCallback(() => {
+    if (compoundCalls.length) void refetchBase();
+    if (depositedCalls.length) void refetchDeposits();
+    if (lltvBpsCalls.length) void refetchLtv();
+  }, [compoundCalls.length, depositedCalls.length, lltvBpsCalls.length, refetchBase, refetchDeposits, refetchLtv]);
+  useTxCompletedListener(handleTxCompleted);
 
   // USD prices from CoinGecko by contract address (no symbol ambiguity)
   const priceAddresses = useMemo(() => {
@@ -389,16 +300,12 @@ export function useCompoundLendingPositions(chainId?: number) {
       const compound = compoundResults?.[idx]?.result as [bigint, bigint, bigint, bigint, bigint, bigint] | undefined;
       const symbol = symbols[idx] || "";
       const decimals = Number((baseTokenDecimals?.[idx] as unknown as bigint) ?? 18n);
-      if (!compound) {
+      if ((!compound && !heldMarketIndex.has(idx)) || baseTokenDecimals[idx] === undefined) {
         return null;
       }
 
-      const [supplyRate, borrowRate, balanceRaw, borrowBalanceRaw, priceRawOnchain, priceScale] = compound;
-      const priceDecimals = decimalsFromScale(priceScale ?? 1n);
-      // Always use CoinGecko for the base token USD price.
-      // The on-chain oracle (getPrice) returns the base token price in its OWN units
-      // (e.g., WETH market returns 1.0 since WETH/WETH = 1), not USD.
-      // Only USDC-like markets have a USD-equivalent oracle price.
+      const [supplyRate, borrowRate, balanceRaw, borrowBalanceRaw, priceRawOnchain] = compound ?? [0n, 0n, 0n, 0n, 0n];
+      // Comets may use different oracle quote assets. Request an address-scoped USD price.
       const apiUsdPrice = usdPriceByAddress[base.toLowerCase()];
       const priceUsd = typeof apiUsdPrice === "number" && apiUsdPrice > 0
         ? apiUsdPrice
@@ -417,25 +324,12 @@ export function useCompoundLendingPositions(chainId?: number) {
       const baseIcon = tokenNameToLogo(safeName) || "/logos/token.svg";
 
       // Build collaterals for this market
-      const depositResultIndex = depositedIndexByBase.get(idx);
-      const depRes = depositResultIndex === undefined
-        ? undefined
-        : (depositedResults?.[depositResultIndex]?.result as [Address[], bigint[], string[]] | undefined);
-      const colls = depRes?.[0] ?? [];
-      const balances = depRes?.[1] ?? [];
-      const collNames = depRes?.[2] ?? [];
-
-      let marketPrices: bigint[] = [];
-      let collDecs: bigint[] = [];
-      if (depositResultIndex !== undefined) {
-        marketPrices = (pricesResults?.[depositResultIndex]?.result as bigint[] | undefined) ?? [];
-        collDecs = (collDecimalsResults?.[depositResultIndex]?.result as bigint[] | undefined) ?? [];
-      }
-
-      // Build factor map for this market
-      const factorResult = depositResultIndex !== undefined
-        ? (factorsResults?.[depositResultIndex]?.result as [string[], bigint[], bigint[]] | undefined)
-        : undefined;
+      const depositResultIndex = heldMarketIndex.get(idx);
+      const depRes = depositedResults?.[idx]?.result as [Address[], bigint[], string[], number[]] | undefined;
+      const [colls, balances, collNames, collDecs] = depRes ?? [[], [], [], []];
+      const marketPrices = depositResultIndex === undefined ? [] :
+        (pricesResults?.[depositResultIndex]?.result as bigint[] | undefined) ?? [];
+      const factorResult = allFactorsResults?.[idx]?.result as [string[], bigint[], bigint[]] | undefined;
       const factorMap = new Map<string, { ltvBps: bigint; lltvBps: bigint }>();
       if (factorResult) {
         const [assets, ltvList, lltvList] = factorResult;
@@ -454,10 +348,9 @@ export function useCompoundLendingPositions(chainId?: number) {
         const bal = Number(formatUnits(balRaw, dec));
         const collName = collNames[i] || "Collateral";
         // Prefer CoinGecko price by contract address; fall back to on-chain oracle.
-        // NOTE: getPrices() returns collateral prices denominated in the BASE token
-        // (e.g., ETH for WETH Comet), not USD. Must multiply by base token USD price.
+        // Divide the two Comet prices to cancel their shared quote unit, then convert base to USD.
         const directUsdPrice = usdPriceByAddress[(collAddr as string).toLowerCase()];
-        const oraclePriceInBase = Number(formatUnits(marketPrices[i] ?? 0n, priceDecimals));
+        const oraclePriceInBase = priceRawOnchain > 0n ? Number(marketPrices[i] ?? 0n) / Number(priceRawOnchain) : 0;
         const oraclePriceUsd = oraclePriceInBase * priceUsd;
         const collateralUsdPrice = typeof directUsdPrice === "number" && directUsdPrice > 0
           ? directUsdPrice
@@ -558,19 +451,26 @@ export function useCompoundLendingPositions(chainId?: number) {
     baseTokenDecimals,
     depositedResults,
     pricesResults,
-    collDecimalsResults,
-    factorsResults,
     lltvBpsResults,
-    depositedIndexByBase,
+    heldMarketIndex,
+    collDecimalsByAddress,
     usdPriceByAddress,
     allFactorsResults,
     collSymbolByAddress,
   ]);
 
-  const isLoading = !compoundFetched;
+  const hasLoadedOnce = activeBaseTokens !== undefined && (baseTokens.length === 0 || compoundResults !== undefined);
+  const totalsComplete = hasLoadedOnce && markets.length === baseTokens.length &&
+    baseTokens.every((_, i) => compoundResults?.[i]?.status === "success") &&
+    (!connectedAddress || baseTokens.every((_, i) => depositedResults?.[i]?.status === "success")) &&
+    markets.every(m => ((m.supplyBalance === 0n && m.borrowBalance === 0n) || m.priceUsd > 0) &&
+      m.collaterals.every(c => c.balance === 0n || c.usdValue > 0));
+  const isLoading = !hasLoadedOnce && !compoundFetched;
 
   return {
     markets,
+    totalsComplete,
+    readError: registryError || baseReadError,
     hasLoadedOnce,
     isLoading,
   };
