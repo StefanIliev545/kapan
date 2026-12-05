@@ -1,0 +1,59 @@
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 50% 20%, rgb(59 130 246 / 10%), transparent 72%),
+    radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 60%) 100%),
+    #0a0a0a;
+}
+
+.scene {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0.38;
+  fill: none;
+}
+
+.farWire,
+.nearWire,
+.tail,
+.beam,
+.tip {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.farWire {
+  stroke: #5d7c42;
+  stroke-opacity: 0.48;
+}
+
+.nearWire {
+  stroke: #5d7c42;
+  stroke-opacity: 0.76;
+}
+
+.nodes {
+  fill: #779659;
+  fill-opacity: 0.8;
+}
+
+.tail,
+.beam,
+.tip {
+  stroke: #c3ff6b;
+  stroke-linecap: round;
+}
+
+.tail { stroke-opacity: 0.22; }
+.beam { stroke-opacity: 0.58; }
+.tip { stroke-opacity: 0.95; }
+
+@media (max-width: 40rem) {
+  .scene {
+    opacity: 0.30;
+  }
+}

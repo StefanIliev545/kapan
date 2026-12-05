@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
@@ -36,5 +36,19 @@ jobs:
       - run: yarn next:size
       - name: Install Chromium for browser verification
         run: yarn workspace @se-2/nextjs exec playwright install --with-deps --only-shell chromium
+      - name: Prepare visual comparison tools
+        if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') }}
+        run: command -v montage >/dev/null || sudo apt-get install -y --no-install-recommends imagemagick
       - name: Smoke-test the production frontend
+        env:
+          COMPARE_LIVE_HOMEPAGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') && '1' || '0' }}
         run: yarn workspace @se-2/nextjs test:browser
+      - name: Upload the deployed and PR homepage comparison
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-review') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: homepage-comparison-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          path: packages/nextjs/.next/homepage-comparison/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

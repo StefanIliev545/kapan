@@ -72,7 +72,7 @@ const protocols = [
 ];
 const dimensions: Record<string, readonly string[]> = {
   action: ["borrow", "deposit", "withdraw", "repay"],
-  button: ["landing header", "landing hero", "about page cta", "info page cta"],
+  button: ["landing header", "landing hero", "landing start", "about page cta", "info page cta"],
   connector: [
     "metamask",
     "coinbase wallet",

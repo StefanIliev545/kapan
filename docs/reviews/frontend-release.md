@@ -19,6 +19,16 @@ Integrated the subsequent changes on `main` through `ed5c8bee`, including extern
 | Code reachability and assets | The frontend Knip file scan identified no remaining orphan files after 36 retired files were removed. All 428 public asset paths were preserved. Re-encoding 23 images saved 1,611,001 bytes with decoded pixel equivalence. Storybook uses production components for the seven rewritten modal scenarios and retains 134 stories. |
 | Tooling | Restored the missing Forge submodule mapping for CI checkout without changing its pinned commit. Fixed the pre-commit executable bit, propagated failed quality checks to callers and replaced shell-interpolated Storybook capture commands. Remaining strict static-analysis findings need individual review. |
 
+## What the public examples demonstrate
+
+The homepage follows an existing loan through changes the wallet can actually request. The refinance flow repays the source loan using temporary liquidity, moves the selected collateral and opens replacement debt in a compatible market on the same chain. The closing flow can sell some of the posted collateral to repay debt. EVM position rows expose these actions when the protocol and deployment support them. [Refinance flow](../../packages/nextjs/components/modals/RefinanceModalEvm.tsx) · [Position actions](../../packages/nextjs/components/ProtocolView.tsx) · [Router](../../packages/hardhat/contracts/v2/KapanRouter.sol)
+
+Eligible EVM positions can also request orders that sell collateral to reduce debt above a chosen loan-to-value threshold or borrow to add collateral below one. Execution depends on the position, liquidity and a fill. A price-limited order specifies acceptable exchange terms. [Automation UI](../../packages/nextjs/components/modals/LTVAutomationModal.tsx) · [Deleverage condition](../../packages/hardhat/contracts/v2/triggers/LtvTrigger.sol) · [Leverage condition](../../packages/hardhat/contracts/v2/triggers/AutoLeverageTrigger.sol) · [Exchange terms](../../packages/hardhat/contracts/v2/triggers/LimitPriceTrigger.sol)
+
+On Starknet, the router builds a flash-funded move between supported Vesu and Nostra positions. The Vesu position view also exposes collateral changes, debt changes and closing with collateral for eligible pairs. The wallet flow composes permissions and router calls. The destination pool and quote still matter. [Starknet router](../../packages/snfoundry/contracts/src/gateways/RouterGateway.cairo) · [Refinance hook](../../packages/nextjs/hooks/useStarknetMovePositionLegacy.ts) · [Vesu actions](../../packages/nextjs/hooks/useVesuSwitch.ts)
+
+The contract test job exposed three legacy EVM suites that still request the retired `KapanOrderManager` and `KapanOrderHandler` artifacts. Their historical interfaces differ from the current conditional-order contracts. The latest run at the time of this review passed 24 EVM tests and failed three suite setups. Those cases are open for the contract phase. [Contract test run](https://github.com/StefanIliev545/kapan/actions/runs/47529310891)
+
 ## What to validate before promotion
 
 | Area | Evidence to collect |

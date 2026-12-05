@@ -1,11 +1,13 @@
 # Getting Kapan’s first visitors
 
-**Kapan brings lending markets and existing positions into one place.** Compare supply and borrowing rates by asset and network. Connect a wallet to see collateral, debt and the actions each supported position offers. For a first visit, lead with “How do USDC lending markets on Base compare today?”
+**Kapan helps you change a DeFi position you already have.** Suppose you owe USDC against ETH collateral. You can compare the current cost of that debt across markets, open your position and see which changes it supports. That might mean moving the collateral and debt together to another protocol, switching the asset you owe, or selling some collateral to repay. Those are different decisions about the same loan.
+
+Give first-time visitors a smaller part of that experience they can try immediately. “How do USDC lending markets on Base compare today?” The public comparison earns the introduction. The reason for a borrower to come back is what they can do with the position after seeing the rates.
 
 | Who to reach | What to offer |
 | --- | --- |
 | **First audience.** People already holding or supplying USDC on Base | A shareable comparison. Open USDC in the filtered explorer and compare supply APY and utilization across two markets. |
-| **Next audience.** Borrowers using a supported lending protocol | A walkthrough of Positions. Find an existing debt and inspect the repayment preview. |
+| **Next audience.** Borrowers using a supported lending protocol | Lead with the decision the borrower faces. Find their loan and preview a same-chain refinance, a collateral or debt swap, or repayment from collateral, according to the actions that position shows. |
 
 ## A ten-day founder launch
 
@@ -31,13 +33,13 @@ Follow the moderator’s preferred format. Leave it there if they decline or don
 
 ### Borrower demo, spoken over the screen
 
-> “Here’s a position I can show with permission. In Positions I’ll select its network, open the protocol and find the debt token. This row shows what’s outstanding. I’ll open Repay so we can inspect what the wallet would be asked to do, then close the preview. When you check your own loan, which part do you look for first?”
+> “Here’s a USDC loan backed by collateral. The rates page tells me what another market quotes, but I still need to know what happens to the loan I already have. I’ll open the position, choose Move and check which destination accepts this debt and collateral. Here are the assets that would move and the permissions I’d review. I’ll close the preview here. What else would you need before deciding to move?”
 
-Demonstrate a position that offers Repay. Crop wallet identifiers from recordings and stop before signing. Send this link for an opt-in community demo. [Open Positions](https://kapan.finance/app?utm_source=partner&utm_medium=community&utm_campaign=position-review)
+Use a consenting borrower’s position or your own and verify a valid route first. If Move is unavailable, choose a supported repayment preview and describe that action instead. Crop addresses and stop before signing. [Open Positions](https://kapan.finance/app?utm_source=partner&utm_medium=community&utm_campaign=position-review)
 
 ## Decide what to repeat
 
-Keep one line per placement with its date, channel, visits, market openings and an anonymous reader remark. In Vercel Analytics, filter tagged Markets pageviews and `Market explored` events by campaign. For the latter, select `network=base`. Each expansion counts, including repeats. The event omits the symbol. Tags persist in the browser session when storage is available. For borrowers, `token_action_modal_open` with `action=repay` records a preview. Ask whether they found the expected debt. [Attribution rules](../packages/nextjs/utils/campaign.ts) · [Event fields](../packages/nextjs/utils/analytics.ts)
+Keep one line per placement with its date, channel, visits, market openings and an anonymous reader remark. In Vercel Analytics, filter tagged Markets pageviews and `Market explored` events by campaign. For the latter, select `network=base`. Each expansion counts, including repeats. The event omits the symbol. Tags persist in the browser session when storage is available. For borrowers, `refinance_modal_open` records the refinance preview. For a repayment walkthrough, use `token_action_modal_open` with `action=repay`. Ask the person whether they found the expected debt and destination. [Attribution rules](../packages/nextjs/utils/campaign.ts) · [Event fields](../packages/nextjs/utils/analytics.ts)
 
 | What happened | Next move |
 | --- | --- |
@@ -47,3 +49,16 @@ Keep one line per placement with its date, channel, visits, market openings and 
 | Borrowers could locate their debt and asked how to change it | Make the next demo about the specific action they requested on a supported position. |
 
 Keep figures out of evergreen copy. If the recording shows rates, label its date, network and displayed unit. Interactive Markets shows lending APY, while the public Rates directory reports APR from selected sources. Describe only the rows that loaded. Rates can change and a displayed rate cannot establish realized savings.
+
+
+## What to demonstrate in a follow-up
+
+Use these as replies to actual reader questions. Verify the named market, connected account, route and current quote before recording. The links point to the controls and readers behind each claim.
+
+| Reader’s question | Demonstration and limit |
+| --- | --- |
+| “Why are there two yields on this row?” | In Markets, expand the asset to compare supply and borrow APY, utilization and supplied value where available. A lending rate and a token’s own yield are separate figures. For a Pendle principal token, show its maturity and any quoted implied APY alongside the variable borrowing cost. Vesu V2’s displayed supply yield can include staking and incentive rewards. [Market rows and yield sources](../packages/nextjs/components/markets/useMarketDirectory.ts) · [PT labels](../packages/nextjs/components/common/TokenSymbolDisplay.tsx) · [Vesu yield breakdown](../packages/nextjs/hooks/useVesuV2Assets.ts) |
+| “Do I have to unwind my loan myself?” | From Positions, open an eligible position to review moving its debt and collateral to another same-chain market. Other positions offer separate collateral or debt swaps, closing debt with collateral, or adding leverage. Some routes use flash liquidity to bundle steps. A first-use approval may be separate. A supported Pendle pair can use a Pendle conversion route in the leverage flow. [Positions by network](../packages/nextjs/app/(wallet)/app/page.tsx) · [Refinance](../packages/nextjs/components/modals/RefinanceModal.tsx) · [Leverage and Pendle quotes](../packages/nextjs/components/modals/MultiplyEvmModal.tsx) |
+| “Can I set conditions instead of watching?” | On eligible EVM routes, compare a market swap with a CoW limit order. For leverage automation, set the loan-to-value trigger and target for adding or reducing leverage. Show the difference between an open order, a fill and a cancellation. A trigger does not guarantee a fill or prevent liquidation. [Swap controls](../packages/nextjs/components/modals/common/useDebtSwapConfig.tsx) · [LTV controls](../packages/nextjs/components/modals/LTVAutomationModal.tsx) · [Order status](../packages/nextjs/app/(wallet)/orders/page.tsx) |
+| “Can I move wallet funds or pay gas in another token?” | The EVM Wallet section opens a swap or a LI.FI bridge from an eligible token balance. A bridge transfers wallet assets between supported chains. The refinance flow moves a lending position on one chain. On Starknet, the gas selector lists paymaster-supported tokens when available and falls back to STRK. [Wallet actions](../packages/nextjs/components/specific/wallet/WalletSection.tsx) · [Bridge networks](../packages/nextjs/components/modals/BridgeModal.tsx) · [Gas selector](../packages/nextjs/components/GasTokenSelector.tsx) |
+| “Can I collect those rewards?” | Explain what the figure measures. The supported Uniswap and Aerodrome liquidity-position views show balances and uncollected fees. Vesu incentives contribute to reported yield. Referral links attribute invitations. These displays do not establish a general claim, payout or LP-management feature. [Liquidity positions](../packages/nextjs/components/lp/LpProtocolView.tsx) · [Referral controls](../packages/nextjs/components/referral/ReferralDropdownSection.tsx) |

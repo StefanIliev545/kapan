@@ -5,7 +5,7 @@ const baseURL = "http://127.0.0.1:4173";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "public.spec.mjs",
+  testMatch: process.env.COMPARE_LIVE_HOMEPAGE === "1" ? ["public.spec.mjs", "homepage-comparison.spec.mjs"] : "public.spec.mjs",
   outputDir: "../../.next/browser-smoke",
   workers: 1,
   reporter: "line",

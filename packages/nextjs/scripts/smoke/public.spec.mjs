@@ -15,7 +15,7 @@ test.describe("server-rendered discovery", () => {
     expect(home.status()).toBe(200);
     const main = page.getByRole("main");
     const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await expect(main.getByRole("heading", { level: 1, name: /lend|borrow/i })).toBeVisible();
+    await expect(main.getByRole("heading", { level: 1, name: "Your DeFi. Your move." })).toBeVisible();
     await expect(main.getByRole("link", { name: "Compare markets" })).toHaveAttribute("href", "/markets");
 
     await expect(main.getByRole("link", { name: "USDC on Base" })).toHaveAttribute("href", "/markets?network=base&q=USDC");

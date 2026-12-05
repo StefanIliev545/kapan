@@ -88,4 +88,8 @@ jobs:
       - name: Run snforge tests against mainnet fork
         if: env.FORK_URL != ''
         working-directory: packages/snfoundry/contracts
-        run: snforge test
+        run: |
+          # StarkWare's archive contains the exact Ekubo commit pinned in Scarb.lock.
+          git config --global --add url.https://github.com/starkware-libs/ekubo-abis.insteadOf https://github.com/ekuboprotocol/abis
+          git config --global --add url.https://github.com/starkware-libs/ekubo-abis.insteadOf https://github.com/EkuboProtocol/abis
+          snforge test
