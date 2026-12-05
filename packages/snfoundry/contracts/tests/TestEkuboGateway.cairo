@@ -23,7 +23,7 @@ use starknet::{
     contract_address_const
 };
 use starknet::syscalls::call_contract_syscall;
-use snforge_std_deprecated::{
+use snforge_std::{
     declare, 
     ContractClassTrait, 
     DeclareResultTrait,

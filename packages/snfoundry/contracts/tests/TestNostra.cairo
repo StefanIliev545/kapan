@@ -20,7 +20,7 @@ use starknet::{
     get_caller_address,
     class_hash::ClassHash
 };
-use snforge_std_deprecated::{
+use snforge_std::{
     declare, 
     ContractClassTrait, 
     DeclareResultTrait,

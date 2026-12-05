@@ -3,7 +3,7 @@ use starknet::{ContractAddress, contract_address_const};
 use kapan::gateways::VesuGatewayV2::{
     IVesuViewerDispatcher, IVesuViewerDispatcherTrait, IVesuGatewayAdminDispatcher, IVesuGatewayAdminDispatcherTrait,
 };
-use snforge_std_deprecated::{declare, ContractClassTrait, DeclareResultTrait, cheat_caller_address, CheatSpan};
+use snforge_std::{declare, ContractClassTrait, DeclareResultTrait, cheat_caller_address, CheatSpan};
 use core::array::ArrayTrait;
 use openzeppelin::utils::serde::SerializedAppend;
 
