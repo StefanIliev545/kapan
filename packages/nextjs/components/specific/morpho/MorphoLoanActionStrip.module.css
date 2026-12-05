@@ -1,0 +1,56 @@
+.row {
+  display: none;
+}
+
+@container morpho-loan (min-width: 52rem) {
+  .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid #343438;
+  }
+}
+
+.leg {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.leg + .leg,
+.leg button + button {
+  border-left: 1px solid #343438;
+}
+
+.leg button {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.35rem;
+  color: #c4c4cb;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.leg button span {
+  flex: none;
+}
+
+.leg button:not(:disabled):hover,
+.leg button:focus-visible {
+  color: #fff;
+  background-color: #242428;
+}
+
+.leg button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.leg button:disabled {
+  cursor: not-allowed;
+  color: #929298;
+}

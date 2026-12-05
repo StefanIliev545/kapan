@@ -25,7 +25,7 @@ import { hasExternalYield, type ExternalYield } from "~~/hooks/useExternalYields
 import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { formatCurrencyCompact } from "~~/utils/formatNumber";
 import { formatSignedPercent } from "../utils";
-import { MorphoLoanActions } from "./MorphoLoanActions";
+import { MorphoLoanActions, MorphoLoanActionStrip } from "./MorphoLoanActions";
 import { MorphoLoanCard } from "./MorphoLoanCard";
 import styles from "./MorphoLoanCard.module.css";
 import { MorphoPairName } from "./MorphoPairName";
@@ -444,6 +444,8 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
                 metrics={positionYieldMetrics}
                 marketUrl={morphoUrl}
                 automation={automation}
+                automationActive={hasAnyAutomation}
+                actionStrip={<MorphoLoanActionStrip collateralActions={collateralActions} debtActions={debtActions} />}
                 manage={
                   <MorphoLoanActions
                     pair={`${row.collateralSymbol}/${row.loanSymbol}`}
@@ -753,8 +755,13 @@ export const MorphoPositionsSection: FC<MorphoPositionsSectionProps> = ({
 
   return (
     <>
-      <section aria-label={title} className="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,33rem),1fr))]">
-        {renderPositions()}
+      <section aria-label={title} className={rows.length > 0 ? styles.positions : undefined}>
+        {rows.length > 0 && (
+          <h3 className={styles.sectionTitle}>{title}
+            <span className={styles.count}>{rows.length} {rows.length === 1 ? "market" : "markets"}</span>
+          </h3>
+        )}
+        <div className={styles.rows}>{renderPositions()}</div>
       </section>
 
       {/* Collateral Swap Modal */}

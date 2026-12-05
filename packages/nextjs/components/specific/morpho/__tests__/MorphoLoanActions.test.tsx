@@ -33,7 +33,7 @@ describe("funded Morpho loans", () => {
       manage: <button>Manage loan</button>, marketUrl: "https://app.morpho.org/base/market/example",
     };
     render(<>
-      <MorphoLoanCard {...props} />
+      <MorphoLoanCard {...props} automationActive automation={<button>Deleverage threshold met</button>} />
       <MorphoLoanCard {...props} collateral={{ ...collateral, name: "wstETH", tokenPrice: 0n }}
         collateralRateKnown={false} currentLtv={null} />
     </>);
@@ -44,31 +44,42 @@ describe("funded Morpho loans", () => {
     expect(priced.getByText("50.0%")).toBeVisible();
     expect(priced.getByText("Liquidation threshold")).toBeVisible();
     expect(priced.getByText("86.67%")).toBeVisible();
-    expect(priced.getByText("Collateral APY")).not.toBeVisible();
-    expect(priced.getByText("Net value")).not.toBeVisible();
-    expect(priced.getByText("Est. net (30d)")).not.toBeVisible();
     const toggle = priced.getByRole("button", { name: "Loan details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(priced.getByText("Annualized at current rates")).not.toBeVisible();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     for (const [label, value] of [
-      ["Collateral APY", "0.00%"], ["Borrow APY", "4.00%"], ["Net value", "$1.00K"], ["Net APY", "-4.00%"],
+      ["APY", "0.00%"], ["Borrow APY", "4.00%"], ["Net value", "$1.00K"], ["Net APY", "-4.00%"],
       ["Est. net (30d)", "-$3.29"], ["Annualized at current rates", "-$40.00"],
     ]) {
       expect(priced.getByText(label).nextElementSibling).toHaveTextContent(value);
-      expect(priced.getByText(label)).toBeVisible();
     }
+    expect(priced.getByText("-$1.00K")).toHaveAttribute("data-sign", "negative");
+    expect(priced.getByText("$2.00K")).toHaveAttribute("data-sign", "positive");
     expect(priced.getByRole("link", { name: "View WETH/USDC on Morpho" })).toHaveAttribute("href", props.marketUrl);
     const partialToggle = partial.getByRole("button", { name: "Loan details" });
     expect(partialToggle).toHaveAttribute("aria-expanded", "false");
-    expect(partial.getByText("Loan-to-value").nextElementSibling).toHaveTextContent("Unavailable");
+    expect(partial.getByTitle("Loan-to-value").parentElement?.nextElementSibling).toHaveTextContent("Unavailable");
     expect(partial.getByText("86.67%")).toBeVisible();
     fireEvent.click(partialToggle);
-    for (const label of ["Collateral APY", "Net APY", "Net value", "Est. net (30d)"]) {
+    for (const label of ["APY", "Net APY", "Net value", "Est. net (30d)"]) {
       expect(partial.getByText(label).nextElementSibling).toHaveTextContent("Unavailable");
     }
     expect(partial.getByText("Borrow APY").nextElementSibling).toHaveTextContent("4.00%");
-    fireEvent.click(toggle);
-    expect(priced.getByText("-$3.29")).not.toBeVisible();
+    const fold = priced.getByRole("button", { name: "Collapse WETH/USDC position" });
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(priced.getByText("86.67%")).toBeVisible();
+    expect(priced.getByTitle("Loan-to-value")).toBeVisible();
+    expect(priced.getByTitle("1 WETH")).not.toBeVisible();
+    expect(priced.getByText("Annualized at current rates")).not.toBeVisible();
+    expect(priced.getByRole("button", { name: "Manage loan" })).toBeVisible();
+    expect(priced.getByRole("button", { name: "Deleverage threshold met" })).toBeVisible();
+    expect(partial.getByTitle("1 wstETH")).toBeVisible();
+    fireEvent.click(priced.getByRole("button", { name: "Expand WETH/USDC position" }));
+    expect(priced.getByTitle("1 WETH")).toBeVisible();
+
   });
 
   it("uses the current handlers and restrictions for the two different move and swap operations", async () => {

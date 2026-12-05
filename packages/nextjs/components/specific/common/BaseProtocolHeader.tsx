@@ -100,17 +100,15 @@ function HeaderStat({ metric, hasPositions }: { metric: HeaderMetric; hasPositio
   const { colorClass, formattedValue } = resolveMetric(metric, hasPositions);
   return (
     <div className="min-w-0">
-      <dt className="text-xs leading-tight text-base-content/75">
+      <dt className={styles.metricLabel}>
         {metric.mobileLabel ? (
           <>
             <span className="sm:hidden">{metric.mobileLabel}</span>
             <span className="hidden sm:inline">{metric.label}</span>
           </>
-        ) : (
-          metric.label
-        )}
+        ) : metric.label}
       </dt>
-      <dd className="mt-1 text-sm font-semibold tabular-nums leading-tight">
+      <dd className={styles.metricValue}>
         {metric.customRender ? metric.customRender(hasPositions) : <span className={colorClass}>{formattedValue}</span>}
       </dd>
     </div>
@@ -157,34 +155,27 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
 
   return (
     <div
-      className={`${styles.frame} cursor-pointer border-y border-base-content/10 bg-base-200/50 text-base-content ${className}`}
+      className={`${styles.frame} ${className}`}
       onClick={onToggleCollapsed}
     >
       <div className={styles.layout}>
-        <h3 className={`${styles.identity} flex min-w-0 items-center gap-2.5 text-base font-semibold leading-tight`}>
-          <Image
-            src={protocolIcon}
-            alt={iconAlt ?? ""}
-            width={28}
-            height={28}
-            className="size-7 shrink-0 object-contain"
-            onError={handleImageError}
-          />
-          {protocolUrl ? (
-            <a
-              href={protocolUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={stopPropagation}
-              className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary focus-visible:outline"
-            >
-              {protocolName}
-              <ArrowTopRightOnSquareIcon className="size-3 shrink-0 text-base-content/60" aria-hidden="true" />
-            </a>
-          ) : (
-            protocolName
-          )}
-        </h3>
+        <div className={styles.identity}>
+          <span className={styles.protocolTile}>
+            <Image src={protocolIcon} alt={iconAlt ?? ""} width={26} height={26} onError={handleImageError} />
+          </span>
+          <div className="min-w-0">
+            <span aria-hidden="true" className={styles.protocolLabel}>Protocol</span>
+            <h3 className={styles.protocolName}>
+              {protocolUrl ? (
+                <a href={protocolUrl} target="_blank" rel="noopener noreferrer" onClick={stopPropagation}
+                  className="inline-flex items-center gap-1 hover:underline focus-visible:outline">
+                  {protocolName}
+                  <ArrowTopRightOnSquareIcon aria-hidden="true" className="size-3 shrink-0 text-base-content/60" />
+                </a>
+              ) : protocolName}
+            </h3>
+          </div>
+        </div>
         <div className={`${styles.controls} flex items-center justify-end gap-1`}>
           {headerExtra && <div onClick={stopPropagation}>{headerExtra}</div>}
           {showMarkets && (
@@ -192,7 +183,7 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
               type="button"
               onClick={toggleMarkets}
               aria-expanded={showMarketsPanel}
-              className="inline-flex min-h-9 items-center gap-1 rounded px-2 text-sm font-medium text-base-content/80 hover:bg-base-300 focus-visible:outline"
+              className={styles.marketsButton}
             >
               Markets
               <ChevronDownIcon aria-hidden="true" className={`size-3.5 ${showMarketsPanel ? "rotate-180" : ""}`} />

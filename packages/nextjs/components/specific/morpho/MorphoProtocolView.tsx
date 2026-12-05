@@ -17,12 +17,11 @@ import { useExternalYields, hasExternalYield, type ExternalYield } from "~~/hook
 import { BaseProtocolHeader, type HeaderMetric } from "../common";
 import { useTxCompletedListenerDelayed } from "~~/hooks/common";
 import { CollapsibleSection } from "~~/components/common/CollapsibleSection";
-import { MetricColors } from "~~/utils/protocolMetrics";
 
 /** Metrics computed from user positions */
 interface PositionMetrics {
   netBalance: number;
-  netYield30d: number;
+  netYield30d: number | null;
   netApyPercent: number | null;
   positionCount: number;
   // totalSupplied / totalBorrowed are propagated here so the dashboard
@@ -55,10 +54,16 @@ function buildSuppliedPositions(
 ) {
   return rows.flatMap((row) => {
     const collateralAddr = row.market.collateralAsset?.address?.toLowerCase() || "";
-    const external = hasExternalYield(row.collateralSymbol) ? findYield(collateralAddr, row.collateralSymbol) : undefined;
+    const earnsExternalYield = hasExternalYield(row.collateralSymbol);
+    const external = earnsExternalYield ? findYield(collateralAddr, row.collateralSymbol) : undefined;
     return [
-      { balance: row.collateralBalanceUsd, currentRate: external?.apy ?? 0, yieldMaturity: fixedYieldMaturity(collateralAddr, external) },
-      { balance: row.supplyBalanceUsd, currentRate: row.supplyApy },
+      {
+        balance: row.collateralBalanceUsd,
+        currentRate: external?.apy ?? 0,
+        rateKnown: !earnsExternalYield || Number.isFinite(external?.apy),
+        yieldMaturity: fixedYieldMaturity(collateralAddr, external),
+      },
+      { balance: row.supplyBalanceUsd, currentRate: row.supplyApy, rateKnown: Number.isFinite(row.supplyApy) },
     ];
   });
 }
@@ -92,11 +97,13 @@ function calculatePositionMetrics(
   const suppliedPositions = buildSuppliedPositions(rows, findYield);
   const borrowedPositions = buildBorrowedPositions(rows);
   const yieldMetrics = calculateNetYieldMetrics(suppliedPositions, borrowedPositions);
+  const ratesComplete = suppliedPositions.every(position => !(position.balance > 0) || position.rateKnown)
+    && borrowedPositions.every(position => Number.isFinite(position.currentRate));
 
   return {
     netBalance: yieldMetrics.netBalance,
-    netYield30d: yieldMetrics.netYield30d,
-    netApyPercent: yieldMetrics.netApyPercent,
+    netYield30d: ratesComplete ? yieldMetrics.netYield30d : null,
+    netApyPercent: ratesComplete ? yieldMetrics.netApyPercent : null,
     positionCount: rows.length,
     totalSupplied: yieldMetrics.totalSupplied,
     totalBorrowed: yieldMetrics.totalBorrowed,
@@ -230,16 +237,7 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
     { label: "Net value", value: pricesComplete ? metrics.netBalance : null, type: "currency" },
     { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: pricesComplete ? metrics.netYield30d : null, type: "currency" },
     { label: "Net annual rate", mobileLabel: "Net rate", value: pricesComplete ? metrics.netApyPercent : null, type: "apy" },
-    {
-      label: "Positions",
-      value: metrics.positionCount,
-      type: "custom",
-      customRender: (hasData: boolean) => (
-        <span className={`font-mono text-xs font-bold tabular-nums ${hasData ? "text-base-content" : MetricColors.MUTED}`}>
-          {hasData ? metrics.positionCount : "\u2014"}
-        </span>
-      ),
-    },
+    { label: "Positions", value: metrics.positionCount, type: "custom" },
   ], [metrics, pricesComplete]);
 
   return (

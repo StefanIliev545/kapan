@@ -85,10 +85,10 @@ export function DashboardMetrics({
   else if (unavailable) coverage = "Balances unavailable";
   else if (partial) coverage = "Partial totals";
   return (
-    <section aria-label={region} className="border-base-content/15 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 border-y py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-8 sm:py-4">
+    <section aria-label={region} className="border-base-content/15 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 border-y py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-8 sm:py-3">
       <dl className="relative col-start-1 row-start-1 m-0 min-w-0">
         <dt className="text-base-content/75 text-xs font-medium sm:text-sm">Net value</dt>
-        <dd className="text-base-content m-0 mt-0.5 whitespace-nowrap font-mono text-2xl font-semibold leading-none tracking-tight tabular-nums sm:whitespace-normal sm:break-words sm:text-4xl">
+        <dd className="text-base-content m-0 mt-0.5 whitespace-nowrap font-mono text-2xl font-semibold leading-none tracking-tight tabular-nums sm:whitespace-normal sm:break-words sm:text-[1.875rem]">
           {unavailable ? "—" : <MetricAmount label="Net value" value={netWorth} primary />}
         </dd>
       </dl>

@@ -42,7 +42,7 @@ vi.mock("~~/hooks/useMorphoPositionsRefresh", () => ({
 }));
 vi.mock("~~/hooks/useExternalYields", () => ({
   useExternalYields: () => ({ findYield: mocks.findYield }),
-  hasExternalYield: () => false,
+  hasExternalYield: (symbol: string) => symbol?.startsWith("PT-") ?? false,
 }));
 vi.mock("~~/hooks/common", () => ({ useTxCompletedListenerDelayed: () => undefined }));
 vi.mock("~~/utils/forkChain", () => ({ getEffectiveChainId: (chainId: number) => chainId }));
@@ -117,6 +117,23 @@ describe("Morpho variable-position loading failures", () => {
       expect.objectContaining({ label: "Net annual rate", value: null }),
       expect.objectContaining({ label: "Positions", value: 1 }),
     ]);
+  });
+  it("preserves the balance and distinguishes a missing collateral yield from zero", () => {
+    const row = {
+      key: "PT-USDai/USDC", collateralSymbol: "PT-USDai", collateralBalance: 1n, collateralBalanceUsd: 200,
+      hasCollateral: true, hasDebt: true, supplyBalance: 0n, supplyBalanceUsd: 0, borrowBalance: 100n,
+      borrowBalanceUsd: 100, borrowApy: 5, market: { collateralAsset: { priceUsd: 200 }, loanAsset: { priceUsd: 1 } },
+    };
+    const loaded = () => lendingResult({ hasLoadedOnce: true, positionsError: null, rows: [row] });
+    mocks.lendingPositions.mockReturnValue(loaded());
+    const { rerender } = render(<MorphoProtocolView chainId={8453} />);
+    const values = () => (mocks.headerMetrics.mock.lastCall?.[0] as BaseProtocolHeaderProps["metrics"]).map(metric => metric.value);
+    expect(values()).toEqual([100, null, null, 1]);
+
+    mocks.findYield.mockReturnValueOnce({ apy: 0, fixedApy: 0, source: "other" });
+    mocks.lendingPositions.mockReturnValue(loaded());
+    rerender(<MorphoProtocolView chainId={8453} />);
+    expect(values()).toEqual([100, -5 * (30 / 365), -5, 1]);
   });
   it("counts supplied loan tokens and clears a closed market when the gateway confirms zero", () => {
     mocks.lendingPositions.mockReturnValue(lendingResult({ hasLoadedOnce: true, positionsError: null, rows: [{

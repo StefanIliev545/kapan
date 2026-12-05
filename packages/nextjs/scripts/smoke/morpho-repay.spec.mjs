@@ -84,7 +84,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     expect(Math.abs(left.y - right.y)).toBeLessThan(2);
     expect(left.x + left.width).toBeLessThanOrEqual(right.x);
     expect(right.x + right.width).toBeLessThanOrEqual(viewport.width);
+    const collateralActions = ethLoan.getByRole("group", { name: "Collateral actions", exact: true });
+    const debtActions = ethLoan.getByRole("group", { name: "Debt actions", exact: true });
+    const directRepay = debtActions.getByRole("button", { name: "Repay debt", exact: true });
     if (onPhone) {
+      await expect(collateralActions).toBeHidden();
+      await expect(debtActions).toBeHidden();
       // Check the printed quantities, independently of exact values in titles and screen-reader text.
       for (const [amount, expected] of [[collateral, "1 WETH"], [debt, "1,000 USDC"]]) {
         const printed = amount.locator(":scope > span[aria-hidden=true]");
@@ -94,10 +99,26 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
         expect(await amount.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       }
     } else {
-      const [first, second] = await Promise.all([ethLoan.boundingBox(), btcLoan.boundingBox()]);
-      expect(Math.abs(first.y - second.y), "Funded loan cards share a desktop row").toBeLessThan(2);
-      expect(first.x + first.width).toBeLessThanOrEqual(second.x);
-      expect(second.x + second.width).toBeLessThanOrEqual(viewport.width);
+      await expect(collateralActions).toBeVisible();
+      await expect(directRepay).toBeEnabled();
+      const positions = page.getByRole("region", { name: /^your positions$/i }).filter({ has: ethLoan });
+      const [list, first, second, collateralBar, debtBar] = await Promise.all([
+        positions.boundingBox(), ethLoan.boundingBox(), btcLoan.boundingBox(),
+        collateralActions.boundingBox(), debtActions.boundingBox(),
+      ]);
+      expect(first.width, "Each loan fills the positions panel").toBeGreaterThan(list.width * 0.9);
+      expect(Math.abs(first.x - second.x)).toBeLessThan(2);
+      expect(Math.abs(first.width - second.width)).toBeLessThan(2);
+      expect(first.y + first.height, "The second loan starts below the first").toBeLessThanOrEqual(second.y + 1);
+      expect(Math.abs(collateralBar.y - debtBar.y)).toBeLessThan(2);
+      expect(collateralBar.y).toBeGreaterThanOrEqual(left.y + left.height);
+      expect(debtBar.y).toBeGreaterThanOrEqual(right.y + right.height);
+      expect(collateralBar.x + collateralBar.width).toBeLessThanOrEqual(debtBar.x + 1);
+      for (const [amount, actions] of [[left, collateralBar], [right, debtBar]]) {
+        const center = amount.x + amount.width / 2;
+        expect(center).toBeGreaterThanOrEqual(actions.x);
+        expect(center).toBeLessThanOrEqual(actions.x + actions.width);
+      }
     }
     await assertPortfolioFits(page, viewport.width);
     if (capture) {
@@ -117,8 +138,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await page.keyboard.press("Escape");
     await expect(manage).toBeFocused();
 
-    await manage.click();
-    await menu.getByRole("button", { name: "Repay debt", exact: true }).click();
+    if (onPhone) {
+      await manage.click();
+      await menu.getByRole("button", { name: "Repay debt", exact: true }).click();
+    } else {
+      await directRepay.click();
+    }
     const preview = page.getByRole("dialog", { name: "Repay USDC", exact: true });
     await expect(preview.getByText(/^Balance:\s*600(?:\.0+)?$/)).toBeVisible();
     const before = preview.getByText("Before", { exact: true }).locator("..");
@@ -135,7 +160,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(confirm).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(preview).toHaveCount(0);
-    await expect(manage).toBeFocused();
+    await expect(onPhone ? manage : directRepay).toBeFocused();
     expect(await page.evaluate(() => window.testWalletWrites)).toEqual([]);
   });
 }

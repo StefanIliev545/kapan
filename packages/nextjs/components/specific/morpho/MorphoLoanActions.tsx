@@ -1,7 +1,8 @@
-import { useId, useRef } from "react";
+import { type MouseEvent, useId, useRef } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDownIcon } from "@heroicons/react/20/solid";
 import type { SegmentedAction } from "~~/components/common/SegmentedActionBar";
+import strip from "./MorphoLoanActionStrip.module.css";
 import styles from "./MorphoLoanCard.module.css";
 
 const collateralLabels: Record<string, string> = {
@@ -24,6 +25,55 @@ type Props = {
   collateralActions: SegmentedAction[];
   debtActions: SegmentedAction[];
 };
+
+// The full Manage menu also offers asset swaps. These shortcuts sit under their respective balances.
+const collateralShortcuts: Record<string, string> = {
+  deposit: "Deposit",
+  withdraw: "Withdraw",
+  move: collateralLabels.move,
+};
+const debtShortcuts: Record<string, string> = {
+  repay: debtLabels.repay,
+  borrow: debtLabels.borrow,
+  move: debtLabels.move,
+  close: debtLabels.close,
+};
+
+function focusActionOpener(event: MouseEvent<HTMLButtonElement>) {
+  // Establish the dialog's return target even when the browser doesn't focus pointer clicks.
+  event.currentTarget.focus({ preventScroll: true });
+}
+
+export function MorphoLoanActionStrip({ collateralActions, debtActions }: Omit<Props, "pair">) {
+  const groups = [
+    { name: "Collateral actions", actions: collateralActions, labels: collateralShortcuts },
+    { name: "Debt actions", actions: debtActions, labels: debtShortcuts },
+  ].map(group => ({ ...group, actions: group.actions.filter(action => Object.hasOwn(group.labels, action.key)) }));
+
+  if (groups.every(group => !group.actions.length)) return null;
+
+  return (
+    <div className={strip.row}>
+      {groups.map(({ name, actions, labels }) => (
+        <div key={name} role={actions.length ? "group" : undefined} aria-label={actions.length ? name : undefined} className={strip.leg}>
+          {actions.map(action => (
+            <button
+              key={action.key}
+              type="button"
+              title={action.title}
+              disabled={action.disabled}
+              onClickCapture={focusActionOpener}
+              onClick={action.onClick}
+            >
+              {action.icon && <span aria-hidden="true">{action.icon}</span>}
+              {labels[action.key]}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function MorphoLoanActions({ pair, collateralActions, debtActions }: Props) {
   const titleId = useId();
