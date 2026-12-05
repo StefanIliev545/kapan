@@ -139,7 +139,7 @@ interface ADLModalState {
   debtTokenAddress: string;
   debtTokenSymbol: string;
   debtTokenDecimals: number;
-  debtBalance: bigint;
+  debtTokenPrice: bigint;
   debtBalanceUsd: number;
 }
 
@@ -386,7 +386,7 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
       debtTokenAddress: row.market.loanAsset.address,
       debtTokenSymbol: row.loanSymbol,
       debtTokenDecimals: row.borrowDecimals,
-      debtBalance: row.borrowBalance,
+      debtTokenPrice: priceToRaw(row.market.loanAsset?.priceUsd ?? undefined),
       debtBalanceUsd: row.borrowBalanceUsd,
     });
   }, [onADLRequest, row]);
@@ -564,6 +564,7 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
       debtContent={
         borrowPosition ? (
           <BorrowPosition
+            rateLabel="APY"
             {...borrowPosition}
             protocolName="morpho-blue"
             networkType="evm"
@@ -760,8 +761,15 @@ export const MorphoPositionsSection: FC<MorphoPositionsSectionProps> = ({
       const marketId = row.market.uniqueKey?.toLowerCase();
       const adlInfo = marketId ? adlInfoByMarketId.get(marketId) ?? EMPTY_ADL_INFO : EMPTY_ADL_INFO;
       return (
-        <MorphoPositionRowComponent
-          key={row.key}
+        <div key={row.key}>
+          {row.supplyBalance > 0n && (
+            <div className="flex flex-wrap justify-between gap-2 rounded-lg border border-base-300 p-4 text-sm">
+              <strong>Supplied {row.loanSymbol}</strong>
+              <span>{formatUnits(row.supplyBalance, row.borrowDecimals)} {row.loanSymbol}</span>
+              <span>{(row.market.loanAsset.priceUsd ?? 0) > 0 ? formatCurrencyCompact(row.supplyBalanceUsd) : "USD value unavailable"}</span>
+            </div>
+          )}
+          {(row.hasCollateral || row.hasDebt) && <MorphoPositionRowComponent
           row={row}
           positionGroup={positionGroups[idx]}
           chainId={chainId}
@@ -780,7 +788,8 @@ export const MorphoPositionsSection: FC<MorphoPositionsSectionProps> = ({
           autoLevTriggerLtvBps={adlInfo.autoLevTriggerLtvBps}
           autoLevTargetLtvBps={adlInfo.autoLevTargetLtvBps}
           isBelowAutoLevTrigger={adlInfo.isBelowAutoLevTrigger}
-        />
+        />}
+        </div>
       );
     });
   };
@@ -917,7 +926,7 @@ export const MorphoPositionsSection: FC<MorphoPositionsSectionProps> = ({
             address: adlModalState.debtTokenAddress,
             symbol: adlModalState.debtTokenSymbol,
             decimals: adlModalState.debtTokenDecimals,
-            balance: adlModalState.debtBalance,
+            price: adlModalState.debtTokenPrice,
           }}
           morphoContext={adlModalState.morphoContext ?? undefined}
           totalCollateralUsd={BigInt(Math.round(adlModalState.collateralBalanceUsd * 1e8))}

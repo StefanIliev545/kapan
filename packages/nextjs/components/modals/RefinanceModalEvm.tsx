@@ -1,4 +1,4 @@
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import React, {
   FC,
   useCallback,
@@ -205,24 +205,6 @@ const preSimulateFlow = async (
     console.error("[Refinance] Simulation error details:", { message: e?.message, cause: e?.cause, data: e?.data });
     throw simError;
   }
-};
-
-/** Execute flow with batching preference, falling back to unbatched if needed */
-const executeFlowWithFallback = async (
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  flow: any[],
-  batchPref: boolean,
-  revokePerms: boolean,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  executeFn: (f: any[], b: boolean, o: { revokePermissions: boolean }) => Promise<{ kind: string } | null>,
-): Promise<boolean> => {
-  const res = await executeFn(flow, batchPref, { revokePermissions: revokePerms });
-  let batchingUsed = res?.kind === "batch";
-  if (!res) {
-    const fallbackResult = await executeFn(flow, false, { revokePermissions: revokePerms });
-    batchingUsed = batchingUsed || fallbackResult?.kind === "batch";
-  }
-  return batchingUsed;
 };
 
 /** Resolve the borrow context based on destination protocol */
@@ -619,7 +601,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   ]);
 
   /* --------------------------- EVM Router helpers --------------------------- */
-  const { createMoveBuilder, executeFlowBatchedIfPossible, canDoAtomicBatch, simulateInstructions } = useKapanRouterV2();
+  const { createMoveBuilder, executeFlowBatchedIfPossible, canDoAtomicBatch, simulateInstructions } = useKapanRouterV2({ chainId });
 
   useEffect(() => {
     if (!isOpen) {
@@ -632,19 +614,20 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   const [revokePermissions, setRevokePermissions] = useState(false);
 
   // Check for active conditional orders (ADL) - don't revoke permissions if active
-  const { hasActiveOrders: hasActiveADLOrders } = useHasActiveConditionalOrders();
+  const { hasActiveOrders: hasActiveADLOrders, canRevokePermissions, checkCanRevokePermissions } =
+    useHasActiveConditionalOrders({ chainId, enabled: isOpen });
 
   // Auto-enable revoke permissions when batching is enabled (unless ADL is active)
   useEffect(() => {
-    if (preferBatching && !hasActiveADLOrders) {
+    if (preferBatching && canRevokePermissions) {
       setRevokePermissions(true);
-    } else if (hasActiveADLOrders) {
+    } else if (!canRevokePermissions) {
       setRevokePermissions(false); // Force disable if ADL is active
     }
-  }, [preferBatching, hasActiveADLOrders]);
+  }, [preferBatching, canRevokePermissions]);
 
   // Compute effective revoke permissions (disabled if ADL orders exist)
-  const effectiveRevokePermissions = revokePermissions && !hasActiveADLOrders;
+  const effectiveRevokePermissions = revokePermissions && canRevokePermissions;
 
   const debtInputRef = useRef<HTMLInputElement>(null);
 
@@ -916,8 +899,8 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
     return false;
   }, [debtConfirmed, selectedProtocol, addedCollaterals, isMorphoSelected, selectedMorphoMarket, morphoSupportedCollaterals, isEulerSelected, eulerContext, eulerSupportedCollaterals, effectiveSupportedMap, selectedEulerVault, eulerContextsByCollateral]);
 
-  const handleExecuteMove = useCallback(async () => {
-    if (!debtConfirmed || !selectedProtocol) {
+  const handleExecuteMove = async () => {
+    if (isActionDisabled || isSubmitting || !userAddress || !selectedProtocol) {
       return;
     }
 
@@ -975,7 +958,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       // Build collateral move instructions using extracted context helpers
       Object.entries(addedCollaterals).forEach(([addr, amt]) => {
         const meta = collaterals.find(c => addrKey(c.address) === addrKey(addr));
-        if (!meta) return;
+        if (!meta) throw new Error("The selected collateral is no longer available.");
         const isMax = collateralIsMaxMap[addr] === true;
         const toContext = resolveDestContext(addr, isEulerSelected, eulerContextsByCollateral, morphoEncodedContext, meta.symbol);
         const fromCtx = resolveSourceCtx(addr, isFromEuler, eulerSourceContextsMap, defaultSourceContext, meta.symbol);
@@ -1011,7 +994,10 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       });
 
       await preSimulateFlow(flow, simulateInstructions);
-      batchingUsed = await executeFlowWithFallback(flow, preferBatching, effectiveRevokePermissions, executeFlowBatchedIfPossible as any);
+      const revoke = effectiveRevokePermissions && await checkCanRevokePermissions();
+      const result = await executeFlowBatchedIfPossible(flow, preferBatching, { revokePermissions: revoke });
+      if (!result) throw new Error("The wallet did not return a transaction.");
+      batchingUsed = result.kind === "batch";
 
       const successProps = { ...baseProps, batchingUsed, status: "success" };
       appendOptionalTrackingFields(successProps, optionalFields);
@@ -1027,29 +1013,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [
-    debtConfirmed,
-    selectedProtocol,
-    fromProtocol,
-    position,
-    preferBatching,
-    chainId,
-    isMorphoSelected,
-    selectedMorphoMarket,
-    isEulerSelected,
-    eulerContext,
-    eulerContextsByCollateral,
-    debtAmountBigInt,
-    addedCollaterals,
-    collaterals,
-    selectedProvider,
-    selectedPool,
-    onClose,
-    createMoveBuilder,
-    hookSelectedProvider,
-    simulateInstructions,
-    executeFlowBatchedIfPossible,
-  ]);
+  };
 
   // Determine source pool name
   // For EVM, we don't need to exclude source pool by name
@@ -1058,7 +1022,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   const handleDebtAmountChange = useCallback((value: string) => {
     setDebtAmount(value);
     setIsDebtMaxClicked(false);
-  }, []);
+  }, [setDebtAmount, setIsDebtMaxClicked]);
 
   return (
     <RefinanceModalContent
@@ -1115,7 +1079,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       preferBatching={preferBatching}
       setPreferBatching={setPreferBatching}
       revokePermissions={revokePermissions}
-      setRevokePermissions={setRevokePermissions}
+      setRevokePermissions={canRevokePermissions || hasActiveADLOrders ? setRevokePermissions : undefined}
       hasActiveADLOrders={hasActiveADLOrders}
       apiProbes={null}
       // Morpho-specific props

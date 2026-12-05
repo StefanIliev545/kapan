@@ -9,10 +9,43 @@
 
 import type { ReactNode } from "react";
 import type { Address } from "viem";
-import type { SwapAsset, SwapRouter } from "../SwapModalShell";
 import type { FlashLoanProviderOption } from "~~/hooks/useMovePositionData";
 import type { ChunkInstructions } from "~~/hooks/useCowLimitOrder";
 import type { ProtocolInstruction } from "~~/utils/v2/instructionHelpers";
+
+// Shared asset type
+export interface SwapAsset {
+  symbol: string;
+  address: Address;
+  decimals: number;
+  rawBalance: bigint;
+  balance: number;
+  icon: string;
+  usdValue?: number;
+  price?: bigint;
+  /** Euler-specific: the collateral vault address for this asset */
+  eulerCollateralVault?: string;
+  /** Optional secondary label shown in the token picker to disambiguate multiple vaults that
+   *  share the same underlying token (e.g. Euler "eUSD₮0-1" vs "eUSD₮0-2", or PT maturities). */
+  vaultLabel?: string;
+}
+
+// Swap router options
+export type SwapRouter = "1inch" | "kyber" | "pendle";
+
+/** Euler collateral info for debt swap with sub-account migration */
+export interface EulerCollateralInfo {
+  /** Vault address (where shares are held) */
+  vaultAddress: string;
+  /** Underlying token address */
+  tokenAddress: string;
+  /** Underlying token symbol */
+  tokenSymbol: string;
+  /** Token decimals */
+  decimals: number;
+  /** User's collateral balance (shares) */
+  balance: bigint;
+}
 
 // ============================================================================
 // Core Configuration Types

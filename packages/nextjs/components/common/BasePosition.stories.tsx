@@ -234,6 +234,8 @@ export const BorrowPositionExpanded: Story = {
   ),
 };
 
+const compoundRate = { protocol: "Compound", rate: 3.8 };
+
 export const BorrowPositionWithOptimalRate: Story = {
   name: "Borrow Position - Optimal Rate Available",
   render: () => (
@@ -252,7 +254,7 @@ export const BorrowPositionWithOptimalRate: Story = {
       actions={borrowActions}
       balanceClassName="text-error"
       isNegativeBalance={true}
-      optimalRateOverride={{ protocol: "Compound", rate: 3.8 }}
+      optimalRateOverride={compoundRate}
     />
   ),
 };
@@ -308,6 +310,11 @@ export const PositionWithSubtitle: Story = {
   ),
 };
 
+const healthStats = [
+  { label: "Health", value: <span className="text-success">2.45</span> },
+  { label: "LTV", value: "65%" },
+];
+
 export const PositionWithExtraStats: Story = {
   name: "Position - With Extra Stats",
   render: () => (
@@ -326,10 +333,7 @@ export const PositionWithExtraStats: Story = {
       actions={supplyActions}
       balanceClassName="text-success"
       isNegativeBalance={false}
-      extraStats={[
-        { label: "Health", value: <span className="text-success">2.45</span> },
-        { label: "LTV", value: "65%" },
-      ]}
+      extraStats={healthStats}
     />
   ),
 };

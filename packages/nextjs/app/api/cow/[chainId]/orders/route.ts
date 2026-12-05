@@ -1,127 +1,30 @@
-import { NextRequest, NextResponse } from "next/server";
-import { COW_API_URLS } from "~~/utils/constants";
+import type { NextRequest } from "next/server";
+import { type Params, address, failure, forward, orderbook, uid } from "../../orderbook.server";
+import { z } from "zod";
 
-/**
- * Proxy for CoW Protocol orders API
- *
- * POST /api/cow/[chainId]/orders - Submit an order to the orderbook
- * GET /api/cow/[chainId]/orders/[uid] - Get order details
- */
-
-/**
- * POST /api/cow/[chainId]/orders
- * Submit an order to the CoW Protocol orderbook
- */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ chainId: string }> }
-) {
-  try {
-    const { chainId: chainIdStr } = await params;
-    const chainId = parseInt(chainIdStr, 10);
-    
-    const apiUrl = COW_API_URLS[chainId];
-    if (!apiUrl) {
-      return NextResponse.json(
-        { error: `Chain ${chainId} not supported` },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json();
-    
-    console.log(`[cow/orders] Submitting order to ${apiUrl}/api/v1/orders`);
-    console.log(`[cow/orders] Order data:`, JSON.stringify(body, null, 2));
-    
-    const response = await fetch(`${apiUrl}/api/v1/orders`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-    const responseText = await response.text();
-    console.log(`[cow/orders] Response status: ${response.status}`);
-    console.log(`[cow/orders] Response body: ${responseText}`);
-    
-    // Try to parse as JSON
-    let responseData;
-    try {
-      responseData = JSON.parse(responseText);
-    } catch {
-      responseData = { raw: responseText };
-    }
-
-    return NextResponse.json(responseData, { status: response.status });
-  } catch (error) {
-    console.error("[cow/orders] Proxy error:", error);
-    return NextResponse.json(
-      { error: `Proxy error: ${error}` },
-      { status: 500 }
-    );
-  }
+export async function POST(request: NextRequest, { params }: Params) {
+  const api = orderbook((await params).chainId);
+  if (!api) return failure("Unsupported chain");
+  const body = z.record(z.unknown()).safeParse(await request.json().catch(() => null));
+  if (!body.success) return failure("Invalid order body");
+  return forward(`${api}/api/v1/orders`, request, data => uid.safeParse(data).data, body.data);
 }
 
-/**
- * GET /api/cow/[chainId]/orders?uid=xxx
- * Get order details from the CoW Protocol orderbook
- */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ chainId: string }> }
-) {
-  try {
-    const { chainId: chainIdStr } = await params;
-    const chainId = parseInt(chainIdStr, 10);
-    
-    const apiUrl = COW_API_URLS[chainId];
-    if (!apiUrl) {
-      return NextResponse.json(
-        { error: `Chain ${chainId} not supported` },
-        { status: 400 }
-      );
-    }
-
-    const { searchParams } = new URL(request.url);
-    const uid = searchParams.get("uid");
-    const owner = searchParams.get("owner");
-    
-    let endpoint: string;
-    if (uid) {
-      endpoint = `${apiUrl}/api/v1/orders/${uid}`;
-    } else if (owner) {
-      endpoint = `${apiUrl}/api/v1/account/${owner}/orders`;
-    } else {
-      return NextResponse.json(
-        { error: "Either uid or owner parameter required" },
-        { status: 400 }
-      );
-    }
-    
-    const response = await fetch(endpoint, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
+export async function GET(request: NextRequest, { params }: Params) {
+  const api = orderbook((await params).chainId);
+  if (!api) return failure("Unsupported chain");
+  const query = request.nextUrl.searchParams;
+  if (query.has("uid")) {
+    const id = uid.safeParse(query.get("uid"));
+    if (!id.success) return failure("Invalid order UID");
+    return forward(`${api}/api/v1/orders/${id.data}`, request, data => {
+      const parsed = z.object({ uid }).passthrough().safeParse(data);
+      return parsed.success && parsed.data.uid.toLowerCase() === id.data.toLowerCase() ? parsed.data : undefined;
     });
-
-    const responseText = await response.text();
-    
-    // Try to parse as JSON
-    let responseData;
-    try {
-      responseData = JSON.parse(responseText);
-    } catch {
-      responseData = { raw: responseText };
-    }
-
-    return NextResponse.json(responseData, { status: response.status });
-  } catch (error) {
-    console.error("[cow/orders] Proxy error:", error);
-    return NextResponse.json(
-      { error: `Proxy error: ${error}` },
-      { status: 500 }
-    );
   }
+  const owner = address.safeParse(query.get("owner"));
+  if (!owner.success) return failure("A valid uid or owner is required");
+  return forward(`${api}/api/v1/account/${owner.data}/orders`, request, data =>
+    Array.isArray(data) ? data : undefined,
+  );
 }

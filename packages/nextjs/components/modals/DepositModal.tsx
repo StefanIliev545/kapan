@@ -18,7 +18,7 @@ export const DepositModal: FC<EvmDepositModalProps> = ({
   chainId,
   context,
 }) => {
-  const { buildDepositFlow } = useKapanRouterV2();
+  const { buildDepositFlow } = useKapanRouterV2({ chainId });
   const normalizedProtocolName = protocolName.toLowerCase();
 
   // Use shared hook for common deposit modal configuration
@@ -36,10 +36,10 @@ export const DepositModal: FC<EvmDepositModalProps> = ({
         normalizedProtocolName,
         token.address,
         amount,
-        token.decimals || decimals || 18,
+        decimals,
         context,
       ),
-    [buildDepositFlow, context, decimals, normalizedProtocolName, token.address, token.decimals],
+    [buildDepositFlow, context, decimals, normalizedProtocolName, token.address],
   );
 
   const { handleConfirm: handleDeposit, batchingPreference } = useEvmTransactionFlow({

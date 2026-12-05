@@ -1,48 +1,23 @@
 import { useCallback, useMemo } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { formatUnits } from "viem";
-import type { ProtocolPosition } from "~~/components/ProtocolView";
+import type { ProtocolPosition } from "~~/components/protocol-view/protocolView.types";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
 import { qk } from "~~/lib/queryKeys";
+import { type MorphoMarket, sortMarketsByLiquidityDesc } from "~~/utils/morpho/markets";
+import { fetchMorphoMarkets as fetchMorphoMarketsApi } from "~~/utils/morpho/marketApi";
+export { sortMarketsByLiquidityDesc, type MorphoMarket, type MorphoMarketAsset, type MorphoMarketState } from "~~/utils/morpho/markets";
 import { logger } from "~~/utils/logger";
 
 // ============ Types ============
-
-export interface MorphoMarketAsset {
-  address: string;
-  symbol: string;
-  decimals: number;
-  priceUsd: number | null;
-}
-
-export interface MorphoMarketState {
-  supplyAssets: number;
-  borrowAssets: number;
-  utilization: number;
-  supplyApy: number;
-  borrowApy: number;
-  // Prefer these if the API returns them
-  liquidityAssets?: number;
-  liquidityAssetsUsd?: number;
-  supplyAssetsUsd?: number;
-  borrowAssetsUsd?: number;
-}
-
-export interface MorphoMarket {
-  id: string;
-  uniqueKey: string;
-  collateralAsset: MorphoMarketAsset | null;
-  loanAsset: MorphoMarketAsset;
-  oracle: { address: string } | null;
-  irmAddress: string;
-  lltv: string; // BigInt string like "860000000000000000"
-  state: MorphoMarketState;
-}
 
 export interface MorphoPosition {
   market: MorphoMarket;
   supplyShares: string;
   supplyAssets: number;
+  supplyAssetsRaw?: string;
+  borrowAssetsRaw?: string;
+  collateralRaw?: string;
   borrowShares: string;
   borrowAssets: number;
   collateral: number;
@@ -88,6 +63,8 @@ export interface MorphoPositionRow {
   collateralBalance: bigint;
   collateralBalanceUsd: number;
   collateralDecimals: number;
+  supplyBalance: bigint;
+  supplyBalanceUsd: number;
   // Borrow position  
   borrowBalance: bigint;
   borrowBalanceUsd: number;
@@ -105,50 +82,7 @@ export interface MorphoPositionRow {
   hasDebt: boolean;
 }
 
-// ============ Liquidity Sorting ============
-
-/**
- * Get USD-normalized liquidity for a market (preferred sort key)
- */
-function getLiquidityUsd(m: MorphoMarket): number {
-  // Best: direct USD metric from the API
-  const apiUsd = m.state.liquidityAssetsUsd;
-  if (typeof apiUsd === "number" && Number.isFinite(apiUsd)) return apiUsd;
-
-  // Fallback #1: compute liquidityAssets * priceUsd (loan token)
-  const liquidityAssets =
-    (typeof m.state.liquidityAssets === "number" && Number.isFinite(m.state.liquidityAssets))
-      ? m.state.liquidityAssets
-      : Math.max(0, (m.state.supplyAssets || 0) - (m.state.borrowAssets || 0));
-
-  const loanPrice = m.loanAsset.priceUsd ?? 0;
-  return liquidityAssets * loanPrice;
-}
-
-/**
- * Sort markets by liquidity (USD-first, asset fallback)
- * Stable sort (preserves original order on ties)
- */
-export function sortMarketsByLiquidityDesc(markets: MorphoMarket[]): MorphoMarket[] {
-  return markets
-    .map((m, i) => ({ m, i, liqUsd: getLiquidityUsd(m) }))
-    .sort((a, b) => {
-      if (b.liqUsd !== a.liqUsd) return b.liqUsd - a.liqUsd;
-
-      // Secondary tie-breakers (nice-to-have):
-      const bSupplyUsd = b.m.state.supplyAssetsUsd ?? 0;
-      const aSupplyUsd = a.m.state.supplyAssetsUsd ?? 0;
-      if (bSupplyUsd !== aSupplyUsd) return bSupplyUsd - aSupplyUsd;
-
-      return a.i - b.i;
-    })
-    .map(x => x.m);
-}
-
 // ============ API Fetchers ============
-
-// fetchMorphoMarkets is imported from ~~/utils/morpho/marketApi
-import { fetchMorphoMarkets as fetchMorphoMarketsApi } from "~~/utils/morpho/marketApi";
 
 async function fetchMorphoPositions(
   chainId: number,
@@ -240,16 +174,16 @@ export function useMorphoLendingPositions(
     }
 
     return positions
-      .filter((pos) => pos.collateral > 0 || pos.borrowAssets > 0)
+      .filter((pos) => pos.collateral > 0 || pos.borrowAssets > 0 || pos.supplyAssets > 0)
       .map((pos): MorphoPositionRow => {
         const market = pos.market;
         const context = createMorphoContext(market);
 
-        const collateralDecimals = market.collateralAsset?.decimals || 18;
+        const collateralDecimals = market.collateralAsset?.decimals ?? 18;
         const loanDecimals = market.loanAsset.decimals;
 
-        const collateralBalance = BigInt(Math.floor(pos.collateral));
-        const borrowBalance = BigInt(Math.floor(pos.borrowAssets));
+        const collateralBalance = BigInt(pos.collateralRaw ?? Math.floor(pos.collateral));
+        const borrowBalance = BigInt(pos.borrowAssetsRaw ?? Math.floor(pos.borrowAssets));
 
         const collateralPriceUsd = market.collateralAsset?.priceUsd || 0;
         const loanPriceUsd = market.loanAsset.priceUsd || 0;
@@ -257,6 +191,8 @@ export function useMorphoLendingPositions(
         const collateralBalanceNum = Number(
           formatUnits(collateralBalance, collateralDecimals)
         );
+        const supplyBalance = BigInt(pos.supplyAssetsRaw ?? Math.floor(pos.supplyAssets));
+        const supplyBalanceUsd = Number(formatUnits(supplyBalance, loanDecimals)) * loanPriceUsd;
         const borrowBalanceNum = Number(formatUnits(borrowBalance, loanDecimals));
 
         const collateralBalanceUsd = collateralBalanceNum * collateralPriceUsd;
@@ -278,6 +214,8 @@ export function useMorphoLendingPositions(
           collateralBalance,
           collateralBalanceUsd,
           collateralDecimals,
+          supplyBalance,
+          supplyBalanceUsd,
           borrowBalance,
           borrowBalanceUsd,
           borrowDecimals: loanDecimals,
@@ -295,21 +233,24 @@ export function useMorphoLendingPositions(
 
   // Convert to ProtocolPosition format for compatibility
   const suppliedPositions = useMemo<ProtocolPosition[]>(() => {
-    return rows
-      .filter((r) => r.hasCollateral)
-      .map((row) => ({
-        icon: tokenNameToLogo(row.collateralSymbol.toLowerCase()),
-        name: row.collateralSymbol,
-        balance: row.collateralBalanceUsd,
-        tokenBalance: row.collateralBalance,
-        currentRate: row.supplyApy,
-        tokenAddress: row.market.collateralAsset?.address || "",
-        tokenDecimals: row.collateralDecimals,
-        tokenPrice: BigInt(
-          Math.floor((row.market.collateralAsset?.priceUsd || 0) * 1e8)
-        ),
-        tokenSymbol: row.collateralSymbol,
-      }));
+    return rows.flatMap(row => {
+      const assets: ProtocolPosition[] = [];
+      if (row.hasCollateral) assets.push({
+        icon: tokenNameToLogo(row.collateralSymbol.toLowerCase()), name: row.collateralSymbol,
+        balance: row.collateralBalanceUsd, tokenBalance: row.collateralBalance,
+        currentRate: 0, tokenAddress: row.market.collateralAsset?.address ?? "",
+        tokenDecimals: row.collateralDecimals, tokenSymbol: row.collateralSymbol,
+        tokenPrice: BigInt(Math.floor((row.market.collateralAsset?.priceUsd ?? 0) * 1e8)),
+      });
+      if (row.supplyBalance > 0n) assets.push({
+        icon: tokenNameToLogo(row.loanSymbol.toLowerCase()), name: row.loanSymbol,
+        balance: row.supplyBalanceUsd, tokenBalance: row.supplyBalance,
+        currentRate: row.supplyApy, tokenAddress: row.market.loanAsset.address,
+        tokenDecimals: row.borrowDecimals, tokenSymbol: row.loanSymbol,
+        tokenPrice: BigInt(Math.floor((row.market.loanAsset.priceUsd ?? 0) * 1e8)),
+      });
+      return assets;
+    });
   }, [rows]);
 
   const borrowedPositions = useMemo<ProtocolPosition[]>(() => {

@@ -1,31 +1,9 @@
-/**
- * Server-side (viem, no wallet) reader for Aave/Spark/Compound/Venus lending rates.
- *
- * This is the SSR/ISR counterpart of the client hook `hooks/useAllProtocolRates.ts`: it reads the
- * same deployed gateway VIEW contracts using a dummy zero address for the `user` arg, so no wallet
- * connection is needed. It powers the programmatic /rates/[chain]/[token] pages (server-rendered so
- * crawlers see real rate content in the initial HTML).
- *
- * NOTE (deliberate scope): this returns the RAW on-chain supply/borrow APYs only. The client hook
- * additionally layers external supply-side yields (Pendle PT / Maple / LST) via React hooks that
- * hit browser-only APIs — those are NOT ported here. Off-chain protocols (Morpho/Euler/Pendle) also
- * aren't included yet; their fetchers use relative `/api/...` URLs that throw in a Server Component.
- * Adding them server-side is a follow-up (export the fetchers + use absolute URLs). See the SEO plan.
- */
+import { serverAlchemyKey } from "~~/utils/server/alchemy";
 import { cache } from "react";
-import { createPublicClient, http, type Abi, type Address, type Chain } from "viem";
+import { unstable_cache } from "next/cache";
+import { type Abi, type Address, type Chain, createPublicClient, erc20Abi, http, parseAbi, zeroAddress } from "viem";
 import { arbitrum, base, linea, mainnet, optimism } from "viem/chains";
-import deployedContracts from "~~/contracts/deployedContracts";
-import scaffoldConfig from "~~/scaffold.config";
-import { aaveRateToAPY, compoundRateToAPR, venusRateToAPY } from "~~/utils/protocolRates";
-import { canonicalizeTokenName } from "~~/utils/tokenSymbols";
-
-const ZERO = "0x0000000000000000000000000000000000000000" as Address;
-// Probe (caller) address for the user-scoped view calls. Aave's getAllTokensInfo PANICS for the
-// zero address on some chains (its user-account math assumes a real account), so we read rates as a
-// non-zero account that holds nothing — balances come back 0, rates are unaffected.
-const PROBE_USER = "0x0000000000000000000000000000000000000001" as Address;
-const ALCHEMY_KEY = scaffoldConfig.alchemyApiKey;
+import deployments from "~~/contracts/hardhat/deployedContracts";
 
 export type RatesProtocol = "aave" | "spark" | "compound" | "venus";
 
@@ -33,181 +11,196 @@ export interface ProtocolRateRow {
   protocol: RatesProtocol;
   symbol: string;
   tokenAddress: string;
-  /** Supply APY as a percentage, e.g. 4.2 for 4.2%. */
-  supplyApy: number;
-  /** Borrow APR/APY as a percentage. */
-  borrowApy: number;
+  /** Nominal annual percentages, excluding incentives and external asset yields. */
+  supplyApr: number;
+  borrowApr: number;
 }
 
-// Only chains that have at least one gateway view deployed. http(undefined) falls back to the
-// chain's public RPC if no Alchemy key is set (fine for current-rate reads — no historical block).
-const CHAIN_RPC: Record<number, { chain: Chain; rpcUrl?: string }> = {
-  1: { chain: mainnet, rpcUrl: ALCHEMY_KEY ? `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined },
-  10: { chain: optimism, rpcUrl: ALCHEMY_KEY ? `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined },
-  8453: { chain: base, rpcUrl: ALCHEMY_KEY ? `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined },
-  42161: { chain: arbitrum, rpcUrl: ALCHEMY_KEY ? `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined },
-  59144: { chain: linea, rpcUrl: ALCHEMY_KEY ? `https://linea-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined },
+export interface ChainRateSnapshot {
+  rows: ProtocolRateRow[];
+  complete: boolean;
+  fetchedAt: string;
+}
+
+type ReadResult = Pick<ChainRateSnapshot, "rows" | "complete">;
+type Gateway = { address: Address; abi: Abi };
+type GatewayName = "AaveGatewayView" | "SparkGatewayView" | "CompoundGatewayView" | "VenusGatewayView";
+const gatewayDeployments: Record<number, Partial<Record<GatewayName, Gateway>>> = deployments;
+const networks: Record<number, { chain: Chain; alchemyName: string }> = {
+  [mainnet.id]: { chain: mainnet, alchemyName: "eth-mainnet" },
+  [arbitrum.id]: { chain: arbitrum, alchemyName: "arb-mainnet" },
+  [base.id]: { chain: base, alchemyName: "base-mainnet" },
+  [optimism.id]: { chain: optimism, alchemyName: "opt-mainnet" },
+  [linea.id]: { chain: linea, alchemyName: "linea-mainnet" },
 };
+const probe = "0x0000000000000000000000000000000000000001";
+// A nonzero probe works for gateways whose account math rejects the zero address.
+const venusClockAbi = parseAbi([
+  "function interestRateModel() view returns (address)",
+  "function blocksOrSecondsPerYear() view returns (uint256)",
+  "function blocksPerYear() view returns (uint256)",
+]);
+type Client = ReturnType<typeof createPublicClient>;
+const annualize = (rate: bigint, slots: bigint) => Number(rate * slots) / 1e16;
 
-type ViemClient = ReturnType<typeof createPublicClient>;
-
-function getClient(chainId: number): ViemClient | null {
-  const cfg = CHAIN_RPC[chainId];
-  if (!cfg) return null;
-  return createPublicClient({ chain: cfg.chain, transport: http(cfg.rpcUrl) });
-}
-
-type GatewayName = "AaveGatewayView" | "SparkGatewayView" | "VenusGatewayView" | "CompoundGatewayView";
-
-function getGateway(chainId: number, name: GatewayName): { address: Address; abi: Abi } | null {
-  const c = (deployedContracts as any)?.[chainId]?.[name];
-  if (!c?.address || !c?.abi) return null;
-  return { address: c.address as Address, abi: c.abi as Abi };
-}
-
-/** Run a per-protocol reader, swallowing failures so one bad protocol can't blank the page. */
-async function safe(label: string, fn: () => Promise<ProtocolRateRow[]>): Promise<ProtocolRateRow[]> {
-  try {
-    return await fn();
-  } catch (error) {
-    console.error(`[protocolRates.server] ${label} failed:`, error);
-    return [];
-  }
-}
-
-// Aave V3 and Spark share the same gateway interface: getAllTokensInfo(user) -> TokenInfo[]
-async function readAaveLike(
-  client: ViemClient,
-  gateway: { address: Address; abi: Abi },
-  protocol: RatesProtocol,
-): Promise<ProtocolRateRow[]> {
-  const data = (await client.readContract({
-    address: gateway.address,
-    abi: gateway.abi,
+async function readAave(
+  client: Client,
+  blockNumber: bigint,
+  gateway: Gateway,
+  protocol: "aave" | "spark",
+): Promise<ReadResult> {
+  const tokens = (await client.readContract({
+    ...gateway,
+    blockNumber,
     functionName: "getAllTokensInfo",
-    args: [PROBE_USER],
-  })) as any[];
-
-  return (data ?? [])
-    .map(t => ({
-      protocol,
-      symbol: String(t.symbol ?? ""),
-      tokenAddress: String(t.token ?? "").toLowerCase(),
-      supplyApy: aaveRateToAPY(BigInt(t.supplyRate ?? 0)),
-      borrowApy: aaveRateToAPY(BigInt(t.borrowRate ?? 0)),
-    }))
-    .filter(r => r.tokenAddress && r.tokenAddress !== ZERO);
+    args: [probe],
+  })) as { token: Address; symbol: string; supplyRate: bigint; borrowRate: bigint }[];
+  return {
+    complete: true,
+    rows: tokens
+      .filter(token => token.token !== zeroAddress)
+      .map(token => ({
+        protocol,
+        symbol: token.symbol,
+        tokenAddress: token.token.toLowerCase(),
+        supplyApr: Number(token.supplyRate) / 1e25,
+        borrowApr: Number(token.borrowRate) / 1e25,
+      })),
+  };
 }
 
-// Venus: getAllVenusMarkets() -> [vTokens, tokens, symbols, ...]; getMarketRates(vTokens) -> [prices, supply, borrow]
-async function readVenus(client: ViemClient, gateway: { address: Address; abi: Abi }): Promise<ProtocolRateRow[]> {
-  const markets = (await client.readContract({
-    address: gateway.address,
-    abi: gateway.abi,
-    functionName: "getAllVenusMarkets",
-    args: [],
-  })) as any[];
-
-  const vTokens = (markets?.[0] ?? []) as Address[];
-  const tokens = (markets?.[1] ?? []) as Address[];
-  const symbols = (markets?.[2] ?? []) as string[];
-  if (!vTokens.length) return [];
-
-  const rates = (await client.readContract({
-    address: gateway.address,
-    abi: gateway.abi,
-    functionName: "getMarketRates",
-    args: [vTokens],
-  })) as any[];
-  const supplyRates = (rates?.[1] ?? []) as bigint[];
-  const borrowRates = (rates?.[2] ?? []) as bigint[];
-
-  const rows: ProtocolRateRow[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const token = String(tokens[i] ?? "").toLowerCase();
-    if (!token || token === ZERO) continue;
-    rows.push({
-      protocol: "venus",
-      symbol: String(symbols[i] ?? ""),
-      tokenAddress: token,
-      supplyApy: venusRateToAPY(BigInt(supplyRates[i] ?? 0)),
-      borrowApy: venusRateToAPY(BigInt(borrowRates[i] ?? 0)),
-    });
-  }
-  return rows;
-}
-
-// Compound: allActiveBaseTokens() -> address[]; getCompoundData(token, user) -> [supplyRate, borrowRate, ...]
-// Compound's output carries no symbol, so we backfill from the Aave/Venus symbol map.
-async function readCompound(
-  client: ViemClient,
-  gateway: { address: Address; abi: Abi },
-  symbolByAddress: Map<string, string>,
-): Promise<ProtocolRateRow[]> {
-  const baseTokens = (await client.readContract({
-    address: gateway.address,
-    abi: gateway.abi,
+async function readCompound(client: Client, blockNumber: bigint, gateway: Gateway): Promise<ReadResult> {
+  const tokens = (await client.readContract({
+    ...gateway,
+    blockNumber,
     functionName: "allActiveBaseTokens",
-    args: [],
   })) as Address[];
-  if (!baseTokens?.length) return [];
-
-  const results = await client.multicall({
-    contracts: baseTokens.map(token => ({
-      address: gateway.address,
-      abi: gateway.abi,
-      functionName: "getCompoundData",
-      args: [token, PROBE_USER],
-    })),
-    allowFailure: true,
-  });
-
+  if (!tokens.length) return { rows: [], complete: true };
+  const [rates, symbols] = await Promise.all([
+    client.multicall({
+      blockNumber,
+      contracts: tokens.map(token => ({
+        ...gateway,
+        functionName: "getCompoundData",
+        args: [token, probe],
+      })),
+    }),
+    client.multicall({
+      blockNumber,
+      contracts: tokens.map(address => ({
+        address,
+        abi: erc20Abi,
+        functionName: "symbol" as const,
+      })),
+    }),
+  ]);
   const rows: ProtocolRateRow[] = [];
-  results.forEach((res, i) => {
-    if (res.status !== "success" || !res.result) return;
-    const r = res.result as any[]; // [supplyRate, borrowRate, ...]
-    const token = String(baseTokens[i]).toLowerCase();
+  tokens.forEach((token, i) => {
+    const rate = rates[i];
+    const symbol = symbols[i];
+    if (rate.status !== "success" || symbol.status !== "success" || !symbol.result) return;
+    const [supply, borrow] = rate.result as readonly bigint[];
     rows.push({
       protocol: "compound",
-      symbol: symbolByAddress.get(token) ?? "",
-      tokenAddress: token,
-      supplyApy: compoundRateToAPR(BigInt(r[0] ?? 0)),
-      borrowApy: compoundRateToAPR(BigInt(r[1] ?? 0)),
+      symbol: symbol.result,
+      tokenAddress: token.toLowerCase(),
+      supplyApr: annualize(supply, 31536000n),
+      borrowApr: annualize(borrow, 31536000n),
     });
   });
-  return rows;
+  return { rows, complete: rows.length === tokens.length };
 }
 
-/**
- * Read all on-chain protocol rates for a chain. Wrapped in React `cache()` so a single request
- * (generateMetadata + the page render) shares one set of RPC calls.
- */
-export const getChainRates = cache(async (chainId: number): Promise<ProtocolRateRow[]> => {
-  const client = getClient(chainId);
-  if (!client) return [];
-
+async function readVenus(client: Client, blockNumber: bigint, gateway: Gateway): Promise<ReadResult> {
+  const [vTokens, tokens, symbols] = (await client.readContract({
+    ...gateway,
+    blockNumber,
+    functionName: "getAllVenusMarkets",
+  })) as readonly [Address[], Address[], string[], ...unknown[]];
+  if (!vTokens.length) return { rows: [], complete: true };
+  const [rates, models] = await Promise.all([
+    client.readContract({ ...gateway, blockNumber, functionName: "getMarketRates", args: [vTokens] }),
+    client.multicall({
+      blockNumber,
+      contracts: vTokens.map(address => ({
+        address,
+        abi: venusClockAbi,
+        functionName: "interestRateModel" as const,
+      })),
+    }),
+  ]);
+  const [, supplyRates, borrowRates] = rates as readonly bigint[][];
+  const modelAddresses = [...new Set(models.flatMap(model => (model.status === "success" ? [model.result] : [])))];
+  const clocks = new Map<Address, bigint>();
+  if (modelAddresses.length) {
+    // Older block-based models expose blocksPerYear. Modern models expose their deployed clock mode's slots/year.
+    const values = await client.multicall({
+      blockNumber,
+      contracts: modelAddresses.flatMap(address =>
+        (["blocksOrSecondsPerYear", "blocksPerYear"] as const).map(functionName => ({
+          address,
+          abi: venusClockAbi,
+          functionName,
+        })),
+      ),
+    });
+    modelAddresses.forEach((address, i) => {
+      const modern = values[2 * i];
+      const legacy = values[2 * i + 1];
+      const slots = modern.status === "success" ? modern.result : legacy.result;
+      if (slots && slots > 0n) clocks.set(address, slots);
+    });
+  }
   const rows: ProtocolRateRow[] = [];
+  let complete = true;
+  tokens.forEach((token, i) => {
+    if (token === zeroAddress) return;
+    const model = models[i];
+    const slots = model.status === "success" && clocks.get(model.result);
+    if (!slots || !symbols[i]) {
+      complete = false;
+      return;
+    }
+    rows.push({
+      protocol: "venus",
+      symbol: symbols[i],
+      tokenAddress: token.toLowerCase(),
+      supplyApr: annualize(supplyRates[i], slots),
+      borrowApr: annualize(borrowRates[i], slots),
+    });
+  });
+  return { rows, complete };
+}
 
-  const aaveGw = getGateway(chainId, "AaveGatewayView");
-  if (aaveGw) rows.push(...(await safe("aave", () => readAaveLike(client, aaveGw, "aave"))));
+async function readSnapshot(chainId: number): Promise<ChainRateSnapshot> {
+  const fetchedAt = new Date().toISOString();
+  const network = networks[chainId];
+  const gateways = gatewayDeployments[chainId];
+  if (!network || !gateways) return { rows: [], complete: false, fetchedAt };
+  const key = serverAlchemyKey();
+  const rpcUrl = key ? `https://${network.alchemyName}.g.alchemy.com/v2/${key}` : undefined;
+  const client = createPublicClient({
+    chain: network.chain,
+    transport: http(rpcUrl, { timeout: 5000, retryCount: 1 }),
+  });
+  let blockNumber: bigint;
+  try {
+    blockNumber = await client.getBlockNumber();
+  } catch {
+    return { rows: [], complete: false, fetchedAt };
+  }
+  const reads: Promise<ReadResult>[] = [];
+  if (gateways.AaveGatewayView) reads.push(readAave(client, blockNumber, gateways.AaveGatewayView, "aave"));
+  if (gateways.SparkGatewayView) reads.push(readAave(client, blockNumber, gateways.SparkGatewayView, "spark"));
+  if (gateways.CompoundGatewayView) reads.push(readCompound(client, blockNumber, gateways.CompoundGatewayView));
+  if (gateways.VenusGatewayView) reads.push(readVenus(client, blockNumber, gateways.VenusGatewayView));
+  const results = await Promise.allSettled(reads);
+  return {
+    rows: results.flatMap(result => (result.status === "fulfilled" ? result.value.rows : [])),
+    complete: reads.length > 0 && results.every(result => result.status === "fulfilled" && result.value.complete),
+    fetchedAt,
+  };
+}
 
-  const sparkGw = getGateway(chainId, "SparkGatewayView");
-  if (sparkGw) rows.push(...(await safe("spark", () => readAaveLike(client, sparkGw, "spark"))));
-
-  const venusGw = getGateway(chainId, "VenusGatewayView");
-  if (venusGw) rows.push(...(await safe("venus", () => readVenus(client, venusGw))));
-
-  // Backfill Compound symbols from what Aave/Venus already resolved for the same addresses.
-  const symbolByAddress = new Map(rows.filter(r => r.symbol).map(r => [r.tokenAddress, r.symbol]));
-  const compoundGw = getGateway(chainId, "CompoundGatewayView");
-  if (compoundGw) rows.push(...(await safe("compound", () => readCompound(client, compoundGw, symbolByAddress))));
-
-  return rows;
-});
-
-/** Rows for a single canonical token on a chain (e.g. "usdc", "eth"). */
-export const getTokenRates = cache(async (chainId: number, tokenSlug: string): Promise<ProtocolRateRow[]> => {
-  const all = await getChainRates(chainId);
-  const target = tokenSlug.toLowerCase();
-  return all.filter(r => r.symbol && canonicalizeTokenName(r.symbol).toLowerCase() === target);
-});
+// A token page, its chain hub, and the markets API share one chain read per cache window.
+export const getChainRateSnapshot = cache(unstable_cache(readSnapshot, ["chain-rate-snapshot-v1"], { revalidate: 60 }));

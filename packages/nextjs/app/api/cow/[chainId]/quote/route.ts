@@ -1,53 +1,57 @@
-import { NextRequest, NextResponse } from "next/server";
-import { COW_API_URLS } from "~~/utils/constants";
+import type { NextRequest } from "next/server";
+import { type Params, address, amount, failure, forward, orderbook } from "../../orderbook.server";
+import { z } from "zod";
 
-/**
- * Proxy for CoW Protocol quote API
- * This bypasses browser-level interference (extensions, CORS, etc.)
- */
+const requestSchema = z
+  .object({
+    sellToken: address,
+    buyToken: address,
+    from: address,
+    kind: z.enum(["buy", "sell"]),
+    sellAmountBeforeFee: amount.optional(),
+    sellAmountAfterFee: amount.optional(),
+    buyAmountAfterFee: amount.optional(),
+  })
+  .passthrough();
+const quoteSchema = z
+  .object({
+    quote: z
+      .object({
+        sellToken: address,
+        buyToken: address,
+        sellAmount: amount,
+        buyAmount: amount,
+        feeAmount: amount,
+        kind: z.enum(["buy", "sell"]),
+      })
+      .passthrough(),
+  })
+  .passthrough();
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ chainId: string }> }
-) {
-  try {
-    const { chainId: chainIdStr } = await params;
-    const chainId = parseInt(chainIdStr, 10);
-    
-    const apiUrl = COW_API_URLS[chainId];
-    if (!apiUrl) {
-      return NextResponse.json(
-        { error: `Chain ${chainId} not supported` },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json();
-    
-    const response = await fetch(`${apiUrl}/api/v1/quote`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-    const responseText = await response.text();
-    
-    // Try to parse as JSON
-    let responseData;
-    try {
-      responseData = JSON.parse(responseText);
-    } catch {
-      responseData = { raw: responseText };
-    }
-
-    return NextResponse.json(responseData, { status: response.status });
-  } catch (error) {
-    console.error("[cow/quote] Proxy error:", error);
-    return NextResponse.json(
-      { error: `Proxy error: ${error}` },
-      { status: 500 }
-    );
-  }
+export async function POST(request: NextRequest, { params }: Params) {
+  const api = orderbook((await params).chainId);
+  if (!api) return failure("Unsupported chain");
+  const input = requestSchema.safeParse(await request.json().catch(() => null));
+  if (!input.success) return failure("Invalid quote request");
+  const details = input.data;
+  const size =
+    details.kind === "buy" ? details.buyAmountAfterFee : (details.sellAmountBeforeFee ?? details.sellAmountAfterFee);
+  if (!size || BigInt(size) === 0n) return failure("A positive order amount is required");
+  return forward(
+    `${api}/api/v1/quote`,
+    request,
+    data => {
+      const parsed = quoteSchema.safeParse(data);
+      if (!parsed.success) return undefined;
+      const { quote } = parsed.data;
+      return quote.kind === details.kind &&
+        quote.sellToken.toLowerCase() === details.sellToken.toLowerCase() &&
+        quote.buyToken.toLowerCase() === details.buyToken.toLowerCase() &&
+        BigInt(quote.sellAmount) > 0n &&
+        BigInt(quote.buyAmount) > 0n
+        ? parsed.data
+        : undefined;
+    },
+    input.data,
+  );
 }

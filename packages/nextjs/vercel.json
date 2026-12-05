@@ -46,10 +46,5 @@
         }
       ]
     }
-  ],
-  "git": {
-    "deploymentEnabled": {
-      "codex/kapan-production-review": false
-    }
-  }
+  ]
 }

@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -9,7 +11,7 @@ import {
   useAccount as useStarknetReactAccount,
 } from "@starknet-react/core";
 import { AccountInterface, constants } from "starknet";
-import { useSearchParams } from "next/navigation";
+import { QueryParamEffect } from "~~/components/QueryParamEffect";
 import { normalizeUserAddress } from "~~/utils/address";
 import { createSafeContext } from "./createSafeContext";
 
@@ -28,7 +30,6 @@ type AccountProviderProps = {
 export const AccountProvider = ({ children }: AccountProviderProps) => {
   const starknetAccount = useStarknetReactAccount();
   const { account, address, status } = starknetAccount;
-  const searchParams = useSearchParams();
 
   const correctedStatus = useMemo(() => {
     if (status === "connected" && !account) {
@@ -41,11 +42,9 @@ export const AccountProvider = ({ children }: AccountProviderProps) => {
   const [accountChainId, setAccountChainId] = useState<bigint>(0n);
   const [overrideAddress, setOverrideAddress] = useState<`0x${string}` | undefined>();
 
-  const addressParam = searchParams?.get("address");
-
-  useEffect(() => {
-    setOverrideAddress(normalizeUserAddress(addressParam));
-  }, [addressParam]);
+  const updateOverride = useCallback((value: string | null) => {
+    setOverrideAddress(normalizeUserAddress(value));
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -150,6 +149,7 @@ export const AccountProvider = ({ children }: AccountProviderProps) => {
 
   return (
     <AccountContext.Provider value={contextValue}>
+      <Suspense fallback={null}><QueryParamEffect name="address" onChange={updateOverride} /></Suspense>
       {children}
     </AccountContext.Provider>
   );

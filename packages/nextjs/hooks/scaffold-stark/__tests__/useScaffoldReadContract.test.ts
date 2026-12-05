@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock("~~/hooks/scaffold-stark", () => ({
+vi.mock("../useDeployedContractInfo", () => ({
   useDeployedContractInfo: () => ({ data: mocks.deployed }),
 }));
 vi.mock("../useBlockNumberContext", () => ({ useStarkBlockNumber: () => mocks.block }));
@@ -42,10 +42,12 @@ const clients: QueryClient[] = [];
 function wrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  return ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children);
+  return function QueryWrapper({ children }: PropsWithChildren) {
+    return createElement(QueryClientProvider, { client }, children);
+  };
 }
 const config = { contractName: "Eth", functionName: "symbol", args: ["0xAlice"], watch: true } as const;
-const read = (options: Record<string, unknown> = {}) => useScaffoldReadContract({ ...config, ...options } as any);
+const useRead = (options: Record<string, unknown> = {}) => useScaffoldReadContract({ ...config, ...options } as any);
 const captured = () => mocks.read.mock.calls.at(-1)![0];
 const deferred = () => {
   let resolve!: (value: unknown) => void;
@@ -64,7 +66,7 @@ afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear())
 
 describe("useScaffoldReadContract", () => {
   it("forwards partial nested overrides at the SDK's top level without losing defaults", async () => {
-    const hook = renderHook(() => read({ refetchOnReconnect: false, query: {
+    const hook = renderHook(() => useRead({ refetchOnReconnect: false, query: {
       staleTime: 123, retry: false, meta: { source: "test" },
     } }), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
@@ -80,14 +82,14 @@ describe("useScaffoldReadContract", () => {
     ["missing argument", { args: [undefined], query: { enabled: true } }],
     ["missing nested argument", { args: [["0x1", undefined]], enabled: true }],
   ])("does not fetch when %s", (_, options) => {
-    renderHook(() => read(options), { wrapper: wrapper() });
+    renderHook(() => useRead(options), { wrapper: wrapper() });
     expect(captured().enabled).toBe(false);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("disables missing contracts but enables no-argument functions", async () => {
     mocks.deployed = undefined;
-    const hook = renderHook(() => read({ args: undefined, watch: false }), { wrapper: wrapper() });
+    const hook = renderHook(() => useRead({ args: undefined, watch: false }), { wrapper: wrapper() });
     expect(captured().enabled).toBe(false);
     mocks.deployed = { address: "0x123", abi: [{ name: "symbol" }] };
     hook.rerender();
@@ -98,7 +100,7 @@ describe("useScaffoldReadContract", () => {
   it("retains settled data while the next block is pending, then shows the new result", async () => {
     const next = deferred();
     mocks.fetch.mockResolvedValueOnce([10]).mockReturnValueOnce(next.promise);
-    const hook = renderHook(() => read(), { wrapper: wrapper() });
+    const hook = renderHook(() => useRead(), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
     mocks.block = 2n;
     hook.rerender();
@@ -112,7 +114,7 @@ describe("useScaffoldReadContract", () => {
   it("keeps successful data after a watched refresh fails, without changing the query key", async () => {
     const failure = new Error("RPC unavailable");
     mocks.fetch.mockResolvedValueOnce([10]).mockRejectedValueOnce(failure);
-    const hook = renderHook(() => read(), { wrapper: wrapper() });
+    const hook = renderHook(() => useRead(), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
     hook.rerender();
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
@@ -127,7 +129,7 @@ describe("useScaffoldReadContract", () => {
   it("does not cancel or duplicate an in-flight read when another block arrives", async () => {
     const next = deferred();
     mocks.fetch.mockResolvedValueOnce([10]).mockReturnValue(next.promise);
-    const hook = renderHook(() => read(), { wrapper: wrapper() });
+    const hook = renderHook(() => useRead(), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
     mocks.block = 2n;
     hook.rerender();
@@ -140,7 +142,7 @@ describe("useScaffoldReadContract", () => {
   });
 
   it("preserves explicit historical block identifiers and does not refresh unwatched reads", async () => {
-    const hook = renderHook(() => read({ watch: false, blockIdentifier: 42 }), { wrapper: wrapper() });
+    const hook = renderHook(() => useRead({ watch: false, blockIdentifier: 42 }), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
     mocks.block = 2n;
     hook.rerender();
@@ -153,7 +155,7 @@ describe("useScaffoldReadContract", () => {
       const next = deferred();
       mocks.fetch.mockResolvedValueOnce([10]).mockReturnValue(next.promise);
       let options: Record<string, unknown> = {};
-      const hook = renderHook(() => read(options), { wrapper: wrapper() });
+      const hook = renderHook(() => useRead(options), { wrapper: wrapper() });
       await waitFor(() => expect(hook.result.current.data).toEqual([10]));
       if (boundary === "account") {
         options = { args: ["0xBob"] };
@@ -185,7 +187,7 @@ describe("useScaffoldReadContract", () => {
     mocks.fetch.mockResolvedValueOnce([10]).mockReturnValue(next.promise);
     let account = "0xAlice";
     let atBlock = 1;
-    const hook = renderHook(() => read({ args: [account], watch: false, blockIdentifier: atBlock,
+    const hook = renderHook(() => useRead({ args: [account], watch: false, blockIdentifier: atBlock,
       query: { placeholderData: placeholder } }), { wrapper: wrapper() });
     await waitFor(() => expect(hook.result.current.data).toEqual([10]));
     atBlock = 2;

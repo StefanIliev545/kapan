@@ -97,7 +97,7 @@ async function fetchTokenPrice(symbol: string): Promise<number> {
 /**
  * Fetch prices for multiple token symbols in a single request
  */
-async function fetchTokenPrices(symbols: string[]): Promise<Record<string, number>> {
+export async function fetchTokenPrices(symbols: string[]): Promise<Record<string, number>> {
   const validSymbols = symbols.map(s => s.trim()).filter(Boolean);
   if (validSymbols.length === 0) return {};
 

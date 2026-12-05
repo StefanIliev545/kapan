@@ -1,6 +1,6 @@
 import { Address as AddressType } from "@starknet-react/chains";
-import { QRCodeModalBase } from "~~/components/common";
-import { Address } from "~~/components/scaffold-stark";
+import { QRCodeModalBase } from "~~/components/common/QRCodeModalBase";
+import { Address } from "../Address";
 
 type AddressQRCodeModalProps = {
   address: AddressType;

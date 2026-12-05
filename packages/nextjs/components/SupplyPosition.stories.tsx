@@ -279,6 +279,10 @@ export const SupplyWithSubtitle: Story = {
   ),
 };
 
+const utilizationStats = [
+  { label: "Utilization", value: "78%" },
+];
+
 export const SupplyWithExtraStats: Story = {
   name: "Supply - With Extra Stats",
   render: () => (
@@ -294,9 +298,7 @@ export const SupplyWithExtraStats: Story = {
       protocolName="Aave"
       networkType="evm"
       chainId={42161}
-      extraStats={[
-        { label: "Utilization", value: "78%" },
-      ]}
+      extraStats={utilizationStats}
     />
   ),
 };
@@ -328,6 +330,12 @@ export const SupplyCustomActions: Story = {
   ),
 };
 
+const depositOnly = {
+  deposit: true,
+  withdraw: false,
+  move: false,
+};
+
 export const SupplyLimitedActions: Story = {
   name: "Supply - Limited Actions (Deposit Only)",
   render: () => (
@@ -343,11 +351,7 @@ export const SupplyLimitedActions: Story = {
       protocolName="Aave"
       networkType="evm"
       chainId={42161}
-      availableActions={{
-        deposit: true,
-        withdraw: false,
-        move: false,
-      }}
+      availableActions={depositOnly}
       defaultExpanded={true}
     />
   ),

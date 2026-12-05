@@ -198,7 +198,7 @@ type UseScaffoldArgsParam<
 
 export type UseDeployedContractConfig<TContractName extends ContractName> = {
   contractName: TContractName;
-  chainId?: AllowedChainIds;
+  chainId?: number;
 };
 
 export type UseScaffoldWriteConfig<TContractName extends ContractName> = {

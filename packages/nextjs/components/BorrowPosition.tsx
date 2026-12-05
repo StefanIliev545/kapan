@@ -2,7 +2,7 @@ import React, { FC, useMemo } from "react";
 import { Address } from "viem";
 import { MinusIcon, PlusIcon, ArrowPathIcon, XMarkIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
 import { FiatBalance } from "./FiatBalance";
-import { ProtocolPosition } from "./ProtocolView";
+import type { ProtocolPosition } from "./protocol-view/protocolView.types";
 import { BorrowModal } from "./modals/BorrowModal";
 import { RefinanceModal } from "./modals/RefinanceModal";
 import { RepayModal } from "./modals/RepayModal";
@@ -345,6 +345,8 @@ export const BorrowPosition: FC<BorrowPositionProps> = ({
   name,
   tokenBalance,
   currentRate,
+  rateUnavailable = false,
+  rateLabel,
   protocolName,
   tokenAddress,
   tokenPrice,
@@ -555,9 +557,10 @@ export const BorrowPosition: FC<BorrowPositionProps> = ({
         protocolName={protocolName}
         networkType={networkType}
         currentRate={currentRate}
+        rateUnavailable={rateUnavailable}
         // Position type
         positionType="borrow"
-        rateLabel="APR"
+        rateLabel={rateLabel ?? "APR"}
         // UI customization
         containerClassName={containerClassName}
         hideBalanceColumn={hideBalanceColumn}

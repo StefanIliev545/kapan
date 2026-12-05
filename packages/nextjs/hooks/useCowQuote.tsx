@@ -116,15 +116,14 @@ export function useCowQuote({
         });
 
         if (!response.ok) {
-          const errorText = await response.text();
-          logger.warn("[useCowQuote] Quote failed:", response.status, errorText);
+          logger.warn("[useCowQuote] Quote failed:", response.status);
           return null;
         }
 
         const data = await response.json();
         return data as CowQuoteResponse;
-      } catch (error) {
-        logger.error("[useCowQuote] Error fetching quote:", error);
+      } catch {
+        logger.error("[useCowQuote] Error fetching quote");
         return null;
       }
     },

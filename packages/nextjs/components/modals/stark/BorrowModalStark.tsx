@@ -34,10 +34,6 @@ export const BorrowModalStark: FC<BorrowModalStarkProps> = ({
     decimalsForAction,
     vesuContext,
   );
-  if (token.decimals === undefined || token.decimals === null) {
-    token.decimals = decimalsForAction;
-  }
-
   // Memoize token object with correct decimals to avoid creating new object on each render
   const tokenWithDecimals = useMemo(
     () => ({ ...token, decimals: decimalsForAction }),
@@ -51,7 +47,7 @@ export const BorrowModalStark: FC<BorrowModalStarkProps> = ({
       action="Borrow"
       token={tokenWithDecimals}
       protocolName={protocolName}
-      apyLabel="Borrow APY"
+      apyLabel="Borrow APR"
       apy={token.currentRate}
       metricLabel="Total debt"
       before={currentDebt}

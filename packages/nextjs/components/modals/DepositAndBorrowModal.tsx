@@ -2,9 +2,9 @@
 
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import { track } from "@vercel/analytics";
-import { formatUnits } from "viem";
-import { useAccount as useEvmAccount } from "wagmi";
+import { track } from "~~/utils/analytics";
+import { formatUnits, erc20Abi, type Address } from "viem";
+import { useAccount as useEvmAccount, useReadContract } from "wagmi";
 import { BaseModal } from "./BaseModal";
 import { BatchingPreference } from "./common/BatchingPreference";
 import { SegmentedActionBar } from "../common/SegmentedActionBar";
@@ -56,7 +56,7 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   maxLtvBps = 7500,
   lltvBps = 8500,
 }) => {
-  const { buildDepositAndBorrowFlow } = useKapanRouterV2();
+  const { buildDepositAndBorrowFlow } = useKapanRouterV2({ chainId });
   const { address: evmAddress, chain } = useEvmAccount();
   const normalizedProtocolName = protocolName.toLowerCase();
 
@@ -103,7 +103,12 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   // Price API returns lowercase address keys
   const collateralPrice = collateralToken.usdPrice || fetchedPrices[collateralToken.address.toLowerCase()] || 0;
   const debtPrice = debtToken.usdPrice || fetchedPrices[debtToken.address.toLowerCase()] || 0;
-  const debtDecimals = debtToken.decimals || 18;
+  const { data: fetchedDebtDecimals } = useReadContract({
+    chainId, address: debtToken.address as Address, abi: erc20Abi, functionName: "decimals",
+    query: { enabled: isOpen && debtToken.decimals == null },
+  });
+  const resolvedDebtDecimals = debtToken.decimals ?? fetchedDebtDecimals;
+  const debtDecimals = resolvedDebtDecimals ?? 18;
 
   // USD values
   const collateralUsd = parsedCollateral * collateralPrice;
@@ -144,11 +149,12 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
   const isCorrectChain = !chainId || chain?.id === chainId;
   const isWalletConnected = Boolean(evmAddress);
   const canSubmit = canSubmitForm({
-    isAmountPositive: parsedCollateral > 0 && parsedBorrow > 0,
+    isAmountPositive: (collateralDecimalsFetched ?? collateralToken.decimals) != null && resolvedDebtDecimals != null
+      && parsedCollateralResult.isPositive && parseAmount(borrowAmount, debtDecimals).isPositive,
     hasSufficientFunds: !insufficientCollateral,
     isWalletConnected,
     isCorrectChain,
-  }) && !exceedsMaxLtv;
+  }) && collateralPrice > 0 && debtPrice > 0 && !exceedsMaxLtv;
 
   const isConfirmDisabled = txState === "pending" || (txState !== "success" && !canSubmit);
 

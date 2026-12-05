@@ -23,10 +23,25 @@
     "react-perf/jsx-no-new-function-as-prop": "warn",
     "react-perf/jsx-no-jsx-as-prop": "warn"
   },
+  "overrides": [
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "excludedFiles": ["utils/analytics.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [{
+            "name": "@vercel/analytics",
+            "importNames": ["track"],
+            "message": "Import track from ~~/utils/analytics to limit event metadata."
+          }]
+        }]
+      }
+    }
+  ],
   "settings": {
     "tailwindcss": {
       "callees": ["cn", "clsx", "twMerge"],
-      "config": "tailwind.config.ts"
+      "config": "tailwind.config.js"
     }
   }
 }

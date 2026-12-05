@@ -34,17 +34,12 @@ class PriceService {
     }
   >();
   private currentNativeCurrencyPrice = 0;
-  private idCounter = 0;
 
   static getInstance(): PriceService {
     if (!PriceService.instance) {
       PriceService.instance = new PriceService();
     }
     return PriceService.instance;
-  }
-
-  public getNextId(): number {
-    return ++this.idCounter;
   }
 
   public startPolling(ref: object, setNativeCurrencyPrice: (price: number) => void) {

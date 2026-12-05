@@ -1,6 +1,6 @@
 import { Address as AddressType } from "viem";
-import { QRCodeModalBase } from "~~/components/common";
-import { Address } from "~~/components/scaffold-eth";
+import { QRCodeModalBase } from "~~/components/common/QRCodeModalBase";
+import { Address } from "../Address/Address";
 
 type AddressQRCodeModalProps = {
   address: AddressType;

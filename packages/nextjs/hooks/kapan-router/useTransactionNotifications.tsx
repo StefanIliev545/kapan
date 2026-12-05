@@ -6,7 +6,7 @@
  * - Batch transaction notification effects
  * - Post-transaction data refetching
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { notification } from "~~/utils/scaffold-stark/notification";
 import { TransactionToast } from "~~/components/TransactionToast";
@@ -16,11 +16,11 @@ import { OP_STACK_FAST_CHAINS } from "./types";
 
 interface UseTransactionNotificationsOptions {
   chainId: number;
-  isConfirmed: boolean;
+  confirmedHash?: string;
   isBatchConfirmed: boolean;
   isBatchError: boolean;
   batchId?: string;
-  batchStatus?: unknown;
+  batchStatusUnavailable: boolean;
   suppressBatchNotifications?: boolean;
 }
 
@@ -29,66 +29,34 @@ interface UseTransactionNotificationsOptions {
  */
 export const useTransactionNotifications = ({
   chainId,
-  isConfirmed,
+  confirmedHash,
   isBatchConfirmed,
   isBatchError,
   batchId,
-  batchStatus,
+  batchStatusUnavailable,
   suppressBatchNotifications = false,
 }: UseTransactionNotificationsOptions) => {
   const queryClient = useQueryClient();
-  const [batchNotificationId, setBatchNotificationId] = useState<string | number | null>(null);
-
-  // Show loading notification when batch is submitted (unless suppressed)
   useEffect(() => {
     if (!batchId || suppressBatchNotifications) return;
-
-    // Show "waiting for confirmation" notification
-    const id = notification.loading(
-      <TransactionToast
-        step="sent"
-        message="Transaction submitted — waiting for confirmation..."
-      />
-    );
-    setBatchNotificationId(id);
-
-    return () => {
-      // Cleanup on unmount or when batchId changes
-      if (id) notification.remove(id);
-    };
-  }, [batchId, suppressBatchNotifications]);
-
-  // Batch Status Effects - update notification when status changes (unless suppressed)
-  useEffect(() => {
-    if (!batchId || !batchStatus || suppressBatchNotifications) return;
-
-    // Remove the loading notification
-    if (batchNotificationId) {
-      notification.remove(batchNotificationId);
-      setBatchNotificationId(null);
-    }
-
     if (isBatchConfirmed) {
-      notification.success(
-        <TransactionToast
-          step="confirmed"
-          message="Transaction confirmed!"
-        />
-      );
+      notification.success(<TransactionToast step="confirmed" />);
     } else if (isBatchError) {
-      notification.error(
-        <TransactionToast
-          step="failed"
-          message="Transaction failed"
-        />
-      );
+      notification.error(<TransactionToast step="failed" message="Your wallet reported that the batch failed." />);
+    } else if (batchStatusUnavailable) {
+      notification.warning(<TransactionToast step="unconfirmed" />);
+    } else {
+      const id = notification.loading(<TransactionToast step="sent" message="Waiting for batch confirmation." />);
+      return () => notification.remove(id);
     }
-  }, [batchId, batchStatus, isBatchConfirmed, isBatchError, batchNotificationId, suppressBatchNotifications]);
+  }, [batchId, isBatchConfirmed, isBatchError, batchStatusUnavailable, suppressBatchNotifications]);
 
+  const lastRefresh = useRef<string | undefined>(undefined);
   // Refetch Data on Success
   useEffect(() => {
-    const complete = isConfirmed || isBatchConfirmed;
-    if (!complete) return;
+    const confirmation = isBatchConfirmed ? batchId : confirmedHash;
+    if (!confirmation || lastRefresh.current === confirmation) return;
+    lastRefresh.current = confirmation;
 
     const doRefetch = () => {
       Promise.all([
@@ -111,17 +79,14 @@ export const useTransactionNotifications = ({
     const delay = OP_STACK_FAST_CHAINS.has(chainId) ? 2000 : 0;
 
     if (delay > 0) {
-      const timer = setTimeout(doRefetch, delay);
-      return () => clearTimeout(timer);
+      // Confirmation often closes the modal before the RPC has indexed the
+      // new balances. This refresh belongs to the confirmed transaction.
+      setTimeout(doRefetch, delay);
     } else {
       doRefetch();
     }
-  }, [isConfirmed, isBatchConfirmed, queryClient, chainId]);
+  }, [confirmedHash, batchId, isBatchConfirmed, queryClient, chainId]);
 
-  return {
-    batchNotificationId,
-    setBatchNotificationId,
-  };
 };
 
 /**

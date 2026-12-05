@@ -1,104 +1,56 @@
-import { NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
-import { db, referralCodes, referrals } from "~~/lib/db";
-import { formatReferralCode, isValidReferralCode, normalizeAddress } from "~~/utils/referral";
+import { registerReferral } from "~~/lib/referral/records";
+import { referralClaim, verifyReferralConsent } from "~~/lib/referral/verifyConsent";
 
-/**
- * POST /api/referral/register
- * Registers a referee with a referral code.
- * Body: { refereeWallet: "0x...", referralCode: "KAP-XXXX-XXXX" }
- */
-export async function POST(req: NextRequest) {
-  let body: { refereeWallet?: string; referralCode?: string };
+export async function POST(request: Request) {
+  const input = referralClaim.safeParse(await request.json().catch(() => null));
+  if (!input.success)
+    return Response.json({ error: "Invalid referral registration or missing signature." }, { status: 400 });
 
+  const claim = input.data;
   try {
-    body = await req.json();
+    if (!(await verifyReferralConsent(claim))) {
+      return Response.json(
+        {
+          error: "The referral signature is invalid or expired. Smart wallets must sign on Ethereum mainnet.",
+        },
+        { status: 401 },
+      );
+    }
   } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    return Response.json({ error: "Wallet verification is temporarily unavailable. Try again." }, { status: 503 });
   }
-
-  const { refereeWallet, referralCode } = body;
-
-  if (!refereeWallet) {
-    return Response.json({ error: "Missing refereeWallet in request body" }, { status: 400 });
-  }
-
-  if (!referralCode) {
-    return Response.json({ error: "Missing referralCode in request body" }, { status: 400 });
-  }
-
-  // Validate code format
-  if (!isValidReferralCode(referralCode)) {
-    return Response.json({ error: "Invalid referral code format" }, { status: 400 });
-  }
-
-  const normalizedReferee = normalizeAddress(refereeWallet);
-  const formattedCode = formatReferralCode(referralCode);
 
   try {
-    // Check if referee is already registered
-    const [existingReferral] = await db
-      .select({ referrerAddress: referrals.referrerAddress, referralCode: referrals.referralCode })
-      .from(referrals)
-      .where(eq(referrals.refereeAddress, normalizedReferee))
-      .limit(1);
-
-    if (existingReferral) {
-      return Response.json({
-        registered: false,
-        reason: "Already registered with a referral code",
-        existingCode: existingReferral.referralCode,
-      }, { status: 200 });
-    }
-
-    // Look up the referral code to get the referrer address
-    const [codeData] = await db
-      .select({ walletAddress: referralCodes.walletAddress })
-      .from(referralCodes)
-      .where(eq(referralCodes.code, formattedCode))
-      .limit(1);
-
-    if (!codeData) {
-      return Response.json({ error: "Referral code not found" }, { status: 404 });
-    }
-
-    const referrerAddress = codeData.walletAddress;
-
-    // Prevent self-referral
-    if (normalizedReferee === referrerAddress) {
-      return Response.json({ error: "Cannot use your own referral code" }, { status: 400 });
-    }
-
-    // Register the referral
-    try {
-      const [inserted] = await db
-        .insert(referrals)
-        .values({
-          referrerAddress,
-          refereeAddress: normalizedReferee,
-          referralCode: formattedCode,
-        })
-        .returning({ createdAt: referrals.createdAt });
-
-      return Response.json({
-        registered: true,
-        referrerAddress,
-        createdAt: inserted.createdAt,
-      }, { status: 201 });
-    } catch (err: unknown) {
-      const pgError = err as { code?: string };
-
-      // Handle race condition where referee was registered by another request
-      if (pgError.code === "23505") {
+    const result = await registerReferral(claim.refereeWallet, claim.referralCode);
+    switch (result.kind) {
+      case "created":
+        return Response.json(
+          { registered: true, referrerAddress: result.referrerAddress, createdAt: result.createdAt },
+          { status: 201 },
+        );
+      case "existing":
+        if (result.existingCode !== claim.referralCode) {
+          return Response.json(
+            {
+              registered: false,
+              error: "This wallet already has a different referral.",
+              existingCode: result.existingCode,
+            },
+            { status: 409 },
+          );
+        }
         return Response.json({
           registered: false,
-          reason: "Already registered with a referral code",
-        }, { status: 200 });
-      }
-      throw err;
+          reason: "Already registered with this referral code",
+          referrerAddress: result.referrerAddress,
+          existingCode: result.existingCode,
+        });
+      case "missing":
+        return Response.json({ error: "Referral code not found." }, { status: 404 });
+      case "self":
+        return Response.json({ error: "You cannot use your own referral code." }, { status: 400 });
     }
-  } catch (error) {
-    console.error("Error registering referral:", error);
-    return Response.json({ error: "Failed to register referral" }, { status: 500 });
+  } catch {
+    return Response.json({ error: "Could not save your referral. Try again." }, { status: 503 });
   }
 }

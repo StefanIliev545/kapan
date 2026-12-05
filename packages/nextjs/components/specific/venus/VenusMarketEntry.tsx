@@ -1,4 +1,4 @@
-import { FC, useEffect, useState, useCallback } from "react";
+import { FC, useState, useCallback } from "react";
 import { CheckIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useAccount, useWriteContract } from "wagmi";
 import { useScaffoldReadContract } from "~~/hooks/scaffold-eth";
@@ -49,34 +49,30 @@ interface VenusMarketEntryProps {
   vTokenAddress: string;
   comptrollerAddress: string;
   tokenSymbol: string;
+  chainId?: number;
 }
 
 export const VenusMarketEntry: FC<VenusMarketEntryProps> = ({
   vTokenAddress,
   comptrollerAddress,
   tokenSymbol,
+  chainId,
 }) => {
   const { address: userAddress } = useAccount();
-  const [isMember, setIsMember] = useState<boolean | null>(null);
+
   const [isEntering, setIsEntering] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
 
   // Check membership status using VenusGateway
-  const { data: membershipStatus, isLoading: isCheckingMembership, refetch: refetchMembership } = useScaffoldReadContract({
+  const { data: isMember, isLoading: isCheckingMembership, refetch: refetchMembership } = useScaffoldReadContract({
     contractName: "VenusGatewayView",
     functionName: "checkMembership",
+    chainId: chainId as any,
     args: [userAddress || "0x0000000000000000000000000000000000000000", vTokenAddress || "0x0000000000000000000000000000000000000000"],
   });
 
   // Set up direct Comptroller contract call for enterMarkets and exitMarket using wagmi
   const { writeContractAsync, isPending } = useWriteContract();
-
-  // Update local state when membership data changes
-  useEffect(() => {
-    if (membershipStatus !== undefined) {
-      setIsMember(membershipStatus);
-    }
-  }, [membershipStatus]);
 
   // Handle the market entry action
   const handleMarketEntry = useCallback(async () => {
@@ -87,6 +83,7 @@ export const VenusMarketEntry: FC<VenusMarketEntryProps> = ({
       await writeContractAsync({
         address: comptrollerAddress as `0x${string}`,
         abi: COMPTROLLER_ABI,
+        chainId,
         functionName: 'enterMarkets',
         args: [[vTokenAddress]]
       });
@@ -96,7 +93,7 @@ export const VenusMarketEntry: FC<VenusMarketEntryProps> = ({
     } finally {
       setIsEntering(false);
     }
-  }, [userAddress, isMember, isEntering, comptrollerAddress, vTokenAddress, writeContractAsync, refetchMembership]);
+  }, [userAddress, isMember, isEntering, comptrollerAddress, vTokenAddress, writeContractAsync, refetchMembership, chainId]);
 
   // Handle the market exit action
   const handleMarketExit = useCallback(async () => {
@@ -107,6 +104,7 @@ export const VenusMarketEntry: FC<VenusMarketEntryProps> = ({
       await writeContractAsync({
         address: comptrollerAddress as `0x${string}`,
         abi: COMPTROLLER_ABI,
+        chainId,
         functionName: 'exitMarket',
         args: [vTokenAddress]
       });
@@ -116,10 +114,10 @@ export const VenusMarketEntry: FC<VenusMarketEntryProps> = ({
     } finally {
       setIsExiting(false);
     }
-  }, [userAddress, isMember, isExiting, comptrollerAddress, vTokenAddress, writeContractAsync, refetchMembership]);
+  }, [userAddress, isMember, isExiting, comptrollerAddress, vTokenAddress, writeContractAsync, refetchMembership, chainId]);
 
   // If we're still loading or no wallet is connected, show a neutral state
-  if (isCheckingMembership || !userAddress) {
+  if (isCheckingMembership || isMember === undefined || !userAddress) {
     return (
       <div className="ml-2 cursor-not-allowed opacity-50">
         <div className="bg-base-300 flex size-5 items-center justify-center rounded-full">

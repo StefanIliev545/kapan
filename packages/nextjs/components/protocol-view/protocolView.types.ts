@@ -10,6 +10,8 @@ export interface ProtocolPosition {
   balance: number;
   tokenBalance: bigint;
   currentRate: number;
+  rateUnavailable?: boolean;
+  rateLabel?: "APY" | "APR";
   tokenAddress: string;
   tokenPrice?: bigint;
   usdPrice?: number;

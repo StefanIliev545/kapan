@@ -1,72 +1,67 @@
-import { ChainWithAttributes, getAlchemyHttpUrl } from "./networks";
-import { CurrencyAmount, Token } from "@uniswap/sdk-core";
-import { Pair, Route } from "@uniswap/v2-sdk";
-import { Address, createPublicClient, fallback, http, parseAbi } from "viem";
+import { type ChainWithAttributes, getAlchemyHttpUrl } from "./networks";
+import {
+  type Address,
+  createPublicClient,
+  encodePacked,
+  erc20Abi,
+  fallback,
+  getCreate2Address,
+  http,
+  keccak256,
+  parseAbi,
+} from "viem";
 import { mainnet } from "viem/chains";
 
-const alchemyHttpUrl = getAlchemyHttpUrl(mainnet.id);
-const rpcFallbacks = alchemyHttpUrl ? [http(alchemyHttpUrl), http()] : [http()];
-const publicClient = createPublicClient({
+const DAI: Address = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
+const WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+const FACTORY: Address = "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f";
+const PAIR_INIT_CODE_HASH = "0x96e8ac4277198ff8b6f785478aa9a39f403cb768dd02cbee326c3e7da348845f";
+const reservesAbi = parseAbi(["function getReserves() view returns (uint112, uint112, uint32)"]);
+const alchemyUrl = getAlchemyHttpUrl(mainnet.id);
+const mainnetClient = createPublicClient({
   chain: mainnet,
-  transport: fallback(rpcFallbacks),
+  transport: fallback(alchemyUrl ? [http(alchemyUrl), http()] : [http()]),
 });
 
-const ABI = parseAbi([
-  "function getReserves() external view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)",
-  "function token0() external view returns (address)",
-  "function token1() external view returns (address)",
-]);
+export function nativeQuoteToken(network: ChainWithAttributes) {
+  if (network.nativeCurrencyTokenAddress) return network.nativeCurrencyTokenAddress as Address;
+  return ["ETH", "SEP"].includes(network.nativeCurrency.symbol) ? WETH : undefined;
+}
 
-export const fetchPriceFromUniswap = async (targetNetwork: ChainWithAttributes): Promise<number> => {
-  if (
-    targetNetwork.nativeCurrency.symbol !== "ETH" &&
-    targetNetwork.nativeCurrency.symbol !== "SEP" &&
-    !targetNetwork.nativeCurrencyTokenAddress
-  ) {
-    return 0;
+// Round the rational reserve ratio half-up to six significant digits, as Uniswap's midPrice did.
+function midPrice(nativeReserve: bigint, daiReserve: bigint, decimals: number) {
+  if (!nativeReserve || !daiReserve) return 0;
+  const numerator = daiReserve * 10n ** BigInt(decimals);
+  const denominator = nativeReserve * 10n ** 18n;
+  // Normalize both sides to produce a six-digit integer, including for prices below one.
+  let places = 6 + denominator.toString().length - numerator.toString().length;
+  const scaledNumerator = numerator * 10n ** BigInt(Math.max(0, places));
+  let scaledDenominator = denominator * 10n ** BigInt(Math.max(0, -places));
+  if (scaledNumerator >= scaledDenominator * 1000000n) {
+    places--;
+    scaledDenominator *= 10n;
   }
+  const significant = (2n * scaledNumerator + scaledDenominator) / (2n * scaledDenominator);
+  return Number(`${significant}e${-places}`);
+}
+
+export async function fetchPriceFromUniswap(network: ChainWithAttributes): Promise<number> {
+  const token = nativeQuoteToken(network);
+  if (!token || token.toLowerCase() === DAI.toLowerCase()) return 0;
   try {
-    const DAI = new Token(1, "0x6B175474E89094C44Da98b954EedeAC495271d0F", 18);
-    const TOKEN = new Token(
-      1,
-      targetNetwork.nativeCurrencyTokenAddress || "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
-      18,
-    );
-    const pairAddress = Pair.getAddress(TOKEN, DAI) as Address;
-
-    const wagmiConfig = {
-      address: pairAddress,
-      abi: ABI,
-    };
-
-    const reserves = await publicClient.readContract({
-      ...wagmiConfig,
-      functionName: "getReserves",
-    });
-
-    const token0Address = await publicClient.readContract({
-      ...wagmiConfig,
-      functionName: "token0",
-    });
-
-    const token1Address = await publicClient.readContract({
-      ...wagmiConfig,
-      functionName: "token1",
-    });
-    const token0 = [TOKEN, DAI].find(token => token.address === token0Address) as Token;
-    const token1 = [TOKEN, DAI].find(token => token.address === token1Address) as Token;
-    const pair = new Pair(
-      CurrencyAmount.fromRawAmount(token0, reserves[0].toString()),
-      CurrencyAmount.fromRawAmount(token1, reserves[1].toString()),
-    );
-    const route = new Route([pair], TOKEN, DAI);
-    const price = parseFloat(route.midPrice.toSignificant(6));
-    return price;
-  } catch (error) {
-    console.error(
-      `useNativeCurrencyPrice - Error fetching ${targetNetwork.nativeCurrency.symbol} price from Uniswap: `,
-      error,
-    );
+    // The V2 factory sorts addresses numerically. That same order determines reserve0/reserve1.
+    const nativeFirst = token.toLowerCase() < DAI.toLowerCase();
+    const salt = keccak256(encodePacked(["address", "address"], nativeFirst ? [token, DAI] : [DAI, token]));
+    const pair = getCreate2Address({ from: FACTORY, salt, bytecodeHash: PAIR_INIT_CODE_HASH });
+    const [reserves, decimals] = await Promise.all([
+      mainnetClient.readContract({ address: pair, abi: reservesAbi, functionName: "getReserves" }),
+      token.toLowerCase() === WETH.toLowerCase()
+        ? 18
+        : mainnetClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+    ]);
+    return midPrice(reserves[nativeFirst ? 0 : 1], reserves[nativeFirst ? 1 : 0], decimals);
+  } catch {
+    // Missing pairs, failed RPC reads and unsupported representations have no display quote.
     return 0;
   }
-};
+}

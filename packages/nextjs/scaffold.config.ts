@@ -14,8 +14,6 @@ export type ScaffoldConfig = {
   walletAutoConnect: boolean;
 };
 
-export const DEFAULT_ALCHEMY_API_KEY = "oKxs-03sij-U_N0iOlrSsZFr29-IqbuF";
-
 // Custom localhost chain that matches Hardhat's chainId (31337)
 // This allows deploying to --network hardhat (which uses chainId 31337) 
 // while using localhost in the frontend config
@@ -63,11 +61,8 @@ const scaffoldConfig = {
   // it has no effect if you only target the local network (default is 4000)
   pollingInterval: 30000,
 
-  // This is ours Alchemy's default API key.
-  // You can get your own at https://dashboard.alchemyapi.io
-  // It's recommended to store it in an env variable:
-  // .env.local for local testing, and in the Vercel/system env config for live apps.
-  alchemyApiKey: process.env.NEXT_PUBLIC_ALCHEMY_API_KEY || DEFAULT_ALCHEMY_API_KEY,
+  // Ordinary chain reads use public RPCs when this optional browser key is absent.
+  alchemyApiKey: process.env.NEXT_PUBLIC_ALCHEMY_API_KEY?.trim() || "",
 
   // This is ours WalletConnect's default project ID.
   // You can get your own at https://cloud.walletconnect.com

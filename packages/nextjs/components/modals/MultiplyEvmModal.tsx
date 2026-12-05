@@ -1,5 +1,6 @@
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { FC, useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import Image from "next/image";
 import { Address, formatUnits, parseUnits, type TransactionReceipt } from "viem";
 import { CheckIcon, ClockIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
@@ -11,7 +12,7 @@ import { useMovePositionData } from "~~/hooks/useMovePositionData";
 import { use1inchQuote } from "~~/hooks/use1inchQuote";
 import { usePendleConvert } from "~~/hooks/usePendleConvert";
 import { useWalletTokenBalances } from "~~/hooks/useWalletTokenBalances";
-import { usePredictiveMaxLeverage, EModeCategory } from "~~/hooks/usePredictiveLtv";
+import { useMultiplyReserveLimits, EModeCategory } from "~~/hooks/usePredictiveLtv";
 import { useCowOrder } from "~~/hooks/useCowOrder";
 import {
   useCowConditionalOrder,
@@ -53,7 +54,6 @@ import {
   calculateFlashLoanChunkParams,
   buildCowChunkInstructions,
   addWalletBalancesAndSort,
-  calculateMaxLeverageFromLtv,
   adjustMaxLeverageForSlippage,
   calculateFlashLoanAmount,
   getDefaultFlashLoanProviders,
@@ -67,12 +67,10 @@ import {
   applySlippageToRate,
   normalizeProtocolForCow,
   createDefaultChunkParams,
-  resolveEffectiveLtvBps,
   validateLimitOrderPrerequisites,
   resolveActiveAdapter,
   resolveSwapDataForFlow,
   mapSwapRouterToFlowParam,
-  computeMaxLeverage,
   resolveProviderOptions,
   computeSubmitFlags,
   type QuoteData,
@@ -88,8 +86,6 @@ interface MultiplyEvmModalProps {
   debtOptions: SwapAsset[];  // Should be pre-filtered by caller if needed
   market?: Address;
   morphoContext?: MorphoMarketContextForEncoding;  // Optional Morpho market context for preselected markets
-  maxLtvBps?: bigint;
-  lltvBps?: bigint;
   supplyApyMap?: Record<string, number>; // address -> APY %
   borrowApyMap?: Record<string, number>; // address -> APY %
   eMode?: EModeCategory | null;  // Optional E-Mode for LTV/liquidation threshold override
@@ -105,15 +101,18 @@ const SAFETY_BUFFER = 0.995;
 const EMPTY_APY_MAP: Record<string, number> = {};
 
 export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
-  isOpen, onClose, protocolName, chainId, collaterals, debtOptions, market, morphoContext,
-  maxLtvBps = 8000n, lltvBps = 8500n, supplyApyMap = EMPTY_APY_MAP, borrowApyMap = EMPTY_APY_MAP, eMode, disableAssetSelection = false,
+  isOpen, onClose, protocolName, chainId, collaterals, debtOptions, market: providedMarket, morphoContext,
+  supplyApyMap = EMPTY_APY_MAP, borrowApyMap = EMPTY_APY_MAP, eMode, disableAssetSelection = false,
 }) => {
   const wasOpenRef = useRef(false);
   // Refs to avoid stale closure issues in handleSubmit
   const handleLimitOrderSubmitRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const handleMarketOrderSubmitRef = useRef<() => Promise<void>>(() => Promise.resolve());
-  const [collateral, setCollateral] = useState<SwapAsset | undefined>(collaterals[0]);
-  const [debt, setDebt] = useState<SwapAsset | undefined>(debtOptions[0]);
+  const [collateralAddress, setCollateralAddress] = useState(collaterals[0]?.address);
+  const [debtAddress, setDebtAddress] = useState(debtOptions[0]?.address);
+  const collateral = collaterals.find(token => token.address.toLowerCase() === collateralAddress?.toLowerCase());
+  const debt = debtOptions.find(token => token.address.toLowerCase() === debtAddress?.toLowerCase());
+  const market = protocolName.toLowerCase().includes("compound") ? debt?.address : providedMarket;
   const [marginAmount, setMarginAmount] = useState<string>("");
   const [leverage, setLeverage] = useState<number>(1);
   const [leverageInput, setLeverageInput] = useState<string>("1.00");
@@ -148,9 +147,9 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
   }, [chunksInput]);
 
   // Get user address for CoW order creation
-  const { address: userAddress } = useAccount();
-  const { data: walletClient } = useWalletClient();
-  const publicClient = usePublicClient();
+  const { address: userAddress, chainId: walletChainId } = useAccount();
+  const { data: walletClient } = useWalletClient({ chainId });
+  const publicClient = usePublicClient({ chainId });
 
   // CoW order hooks
   const { isCreating: isCowCreating, isAvailable: cowContractAvailable } = useCowOrder();
@@ -196,20 +195,16 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
 
   // ==================== Predictive LTV Data ====================
 
-  const {
-    maxLeverage: predictiveMaxLeverage,
-    liquidationThreshold: predictiveLiqThreshold,
-    collateralConfig,
-    isEModeActive,
-  } = usePredictiveMaxLeverage(
-    protocolName,
-    collateral?.address,
-    debt?.address,
-    market,
-    chainId,
-    SAFETY_BUFFER,
-    eMode ?? null
-  );
+  const reserve = useMultiplyReserveLimits(protocolName, collateral?.address, debt?.address, chainId, userAddress, isOpen, eMode);
+  const isMorphoMarket = protocolName.toLowerCase().includes("morpho");
+  const morphoLltv = morphoContext?.collateralToken.toLowerCase() === collateral?.address.toLowerCase()
+    && morphoContext?.loanToken.toLowerCase() === debt?.address.toLowerCase()
+    ? (morphoContext?.lltv ?? 0n) / 10n ** 14n : 0n;
+  const limits = isMorphoMarket
+    ? (morphoLltv > 0n && morphoLltv < 10000n ? { borrowBps: morphoLltv, liquidationBps: morphoLltv } : undefined)
+    : reserve.limits;
+  const borrowBps = limits?.borrowBps ?? 0n;
+  const effectiveLltvBps = limits?.liquidationBps ?? 0n;
 
   // ==================== Computed Values Using Helpers ====================
 
@@ -226,21 +221,11 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     return Number((cp * 1_000_000n) / dp) / 1_000_000;
   }, [collateral?.price, debt?.price]);
 
-  const maxLeverage = useMemo(() =>
-    computeMaxLeverage(
-      predictiveMaxLeverage, collateralConfig, isEModeActive,
-      maxLtvBps, protocolName, slippage,
-      calculateMaxLeverageFromLtv, adjustMaxLeverageForSlippage,
-      oracleRatio,
-    ),
-    [predictiveMaxLeverage, collateralConfig, isEModeActive, maxLtvBps, protocolName, slippage, oracleRatio]);
-
-  const effectiveLltvBps = useMemo(() => {
-    if (predictiveLiqThreshold > 0 && (collateralConfig || isEModeActive)) {
-      return BigInt(Math.round(predictiveLiqThreshold * 100));
-    }
-    return lltvBps;
-  }, [predictiveLiqThreshold, collateralConfig, isEModeActive, lltvBps]);
+  const maxLeverage = useMemo(() => {
+    if (!borrowBps || !collateral?.price || !debt?.price) return 1;
+    const base = 1 / (1 - Number(borrowBps) / 10000 * SAFETY_BUFFER);
+    return adjustMaxLeverageForSlippage(Math.min(100, base), slippage, oracleRatio);
+  }, [borrowBps, collateral?.price, debt?.price, slippage, oracleRatio]);
 
   const updateLeverage = useCallback((val: number) => {
     const clamped = Math.min(Math.max(1, val), maxLeverage);
@@ -298,10 +283,10 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
 
   useEffect(() => {
     if (collateralsWithWalletBalance.length > 0 && !collateral) {
-      setCollateral(collateralsWithWalletBalance[0]);
+      setCollateralAddress(collateralsWithWalletBalance[0].address);
     }
     if (debtWithWalletBalance.length > 0 && !debt) {
-      setDebt(debtWithWalletBalance[0]);
+      setDebtAddress(debtWithWalletBalance[0].address);
     }
   }, [collateralsWithWalletBalance, debtWithWalletBalance, collateral, debt]);
 
@@ -544,7 +529,7 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
 
   // ==================== Router and Transaction Flow ====================
 
-  const { buildMultiplyFlow } = useKapanRouterV2();
+  const { buildMultiplyFlow } = useKapanRouterV2({ chainId });
 
   // ==================== Build Flow for Market Orders ====================
 
@@ -608,12 +593,8 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     }
 
     // Multi-chunk mode calculation
-    const ltvBps = resolveEffectiveLtvBps(
-      collateralConfig ? { ltv: Number(collateralConfig.ltv) } : null,
-      isEModeActive,
-      eMode,
-      maxLtvBps
-    );
+    const ltvBps = Number(borrowBps);
+    if (!ltvBps) return createDefaultChunkParams(flashLoanAmountRaw, "Missing borrowing limit");
 
     const swapRate = bestQuote && swapQuoteAmount > 0n
       ? calculateSwapRate(swapQuoteAmount, debt.decimals, bestQuote.amount, collateral.decimals)
@@ -639,7 +620,7 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     });
 
     return result;
-  }, [executionType, collateral, debt, flashLoanAmountRaw, marginAmountRaw, collateralConfig, isEModeActive, eMode, maxLtvBps, bestQuote, swapQuoteAmount, useFlashLoan, flashLoanChunks, chainId, limitOrderConfig, chunksInput]);
+  }, [executionType, collateral, debt, flashLoanAmountRaw, marginAmountRaw, borrowBps, bestQuote, swapQuoteAmount, useFlashLoan, flashLoanChunks, chainId, limitOrderConfig, chunksInput]);
 
   // Conditional order trigger params for LimitPriceTrigger
   const conditionalOrderTriggerParams = useMemo(() => {
@@ -762,7 +743,7 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     const address = e.currentTarget.dataset.address;
     const d = debtWithWalletBalance.find(debtItem => debtItem.address === address);
     if (d) {
-      setDebt(d);
+      setDebtAddress(d.address);
     }
   }, [debtWithWalletBalance]);
 
@@ -770,29 +751,11 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     const address = e.currentTarget.dataset.address;
     const c = collateralsWithWalletBalance.find(col => col.address === address);
     if (c) {
-      setCollateral(c);
+      setCollateralAddress(c.address);
     }
   }, [collateralsWithWalletBalance]);
 
   // ==================== Submit Handler ====================
-
-  const handleSubmit = useCallback(async () => {
-    try {
-      setIsSubmitting(true);
-
-      if (executionType === "limit") {
-        await handleLimitOrderSubmitRef.current();
-      } else {
-        await handleMarketOrderSubmitRef.current();
-      }
-    } catch (error) {
-      const status = executionType === "limit" ? "multiply_limit_order_complete" : "multiply_tx_complete";
-      track(status, { status: "error", error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    } finally {
-      setIsSubmitting(false);
-    }
-  }, [executionType]);
 
   // ==================== Limit Order Submit Logic ====================
 
@@ -881,7 +844,7 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
           chain: null,
         });
 
-        const receipt = await validPublicClient.waitForTransactionReceipt({ hash: txHash });
+        const receipt = await waitForSuccessfulReceipt(validPublicClient, { hash: txHash });
         receipts.push(receipt);
         notification.remove(stepNotificationId as string);
       }
@@ -968,11 +931,32 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
   const { canSubmit } = computeSubmitFlags({
     swapRouter, pendleQuote, oneInchQuote,
     kyberAdapter, oneInchAdapter, pendleAdapter,
-    executionType, collateral, debt, marginAmountRaw, leverage,
+    executionType, collateral, debt, marginAmountRaw, leverage, maxLeverage, walletBalance,
+    validMarket: !!limits && isOpen && !!userAddress && walletChainId === chainId,
     isSwapQuoteLoading, conditionalOrderReady, conditionalOrderTriggerParams,
   });
 
   const isSubmittingAny = isSubmitting || isCowCreating;
+  const handleSubmit = useCallback(async () => {
+    if (!canSubmit || isSubmittingAny) return;
+    try {
+      setIsSubmitting(true);
+
+      if (executionType === "limit") {
+        await handleLimitOrderSubmitRef.current();
+      } else {
+        await handleMarketOrderSubmitRef.current();
+      }
+    } catch (error) {
+      const status = executionType === "limit" ? "multiply_limit_order_complete" : "multiply_tx_complete";
+      track(status, { status: "error", error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [executionType, canSubmit, isSubmittingAny]);
+
+
   const marginUsd = depositToken && marginAmount
     ? Number(marginAmount) * Number(formatUnits(depositToken.price ?? 0n, 8))
     : 0;
@@ -1069,6 +1053,14 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
           </div>
 
           {/* Multiplier Slider */}
+          {(!limits || !collateral?.price || !debt?.price) && (
+            <p role="status" className="text-warning mb-3 text-sm">
+              {reserve.isLoading ? "Loading lending limits for this pair…" : "Verified prices and borrowing limits are required for this pair."}
+            </p>
+          )}
+          {limits && leverage > maxLeverage && (
+            <p role="status" className="text-warning mb-3 text-sm">Reduce leverage to {maxLeverage.toFixed(2)}× or less for this pair.</p>
+          )}
           <LeverageSection
             leverage={leverage}
             leverageInput={leverageInput}

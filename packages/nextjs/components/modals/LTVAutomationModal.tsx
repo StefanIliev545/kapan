@@ -23,9 +23,8 @@ import {
   validateAutoLeverageParams,
   formatLtvPercent,
   encodeProtocolContext,
-  calculateADLFlashLoanAmount,
-  calculateAutoLeverageFlashLoanAmount,
-  usdToTokenAmount,
+  calcADLFlashLoanConfig,
+  calcAutoLevFlashLoanConfig,
   MorphoMarketContextForEncoding,
   AlchemixContextForEncoding,
 } from "./adlAutomationHelpers";
@@ -44,8 +43,8 @@ export interface LTVAutomationModalProps {
     address: string;
     symbol: string;
     decimals: number;
-    /** Raw balance in token units (for price calculation) */
-    balance?: bigint;
+    /** USD price for this debt asset, scaled by 1e8. */
+    price?: bigint;
   };
   totalCollateralUsd?: bigint;
   totalDebtUsd?: bigint;
@@ -59,137 +58,6 @@ export interface LTVAutomationModalProps {
 }
 
 // ============ Computation Helpers ============
-
-/** Calculate collateral price from usdValue and rawBalance, scaled to 8 decimals */
-function calcCollateralPrice(collateral: SwapAsset): bigint {
-  if (!collateral.usdValue || collateral.rawBalance <= 0n) return 0n;
-  return (BigInt(Math.round(collateral.usdValue * 1e8)) * BigInt(10 ** collateral.decimals)) / collateral.rawBalance;
-}
-
-/** Calculate ADL flash loan configuration from position data */
-function calcADLFlashLoanConfig(
-  collateral: SwapAsset | undefined,
-  totalCollateralUsd: bigint | undefined,
-  totalDebtUsd: bigint | undefined,
-  triggerBps: number,
-  targetBps: number,
-  chunks: number,
-  debtDecimals: number,
-): { amount: bigint; perChunkBuyAmount: bigint; userCollateralBalance: bigint } | null {
-  if (!collateral || !totalCollateralUsd || !totalDebtUsd) return null;
-
-  const perChunkFlashLoanUsd = calculateADLFlashLoanAmount(totalCollateralUsd, totalDebtUsd, triggerBps, targetBps, chunks);
-  if (perChunkFlashLoanUsd === 0n) return null;
-
-  // price = (usdValue * 10^8 * 10^tokenDecimals) / rawBalance gives price in 8 decimals
-  const collateralPrice = calcCollateralPrice(collateral);
-  if (collateralPrice === 0n) return null;
-
-  const perChunkFlashLoanAmount = usdToTokenAmount(perChunkFlashLoanUsd, collateralPrice, collateral.decimals);
-  const debtPrice = totalDebtUsd > 0n && totalCollateralUsd > 0n
-    ? (totalDebtUsd * BigInt(1e8)) / totalCollateralUsd
-    : BigInt(1e8);
-  const perChunkBuyAmount = usdToTokenAmount(perChunkFlashLoanUsd, debtPrice, debtDecimals);
-
-  return { amount: perChunkFlashLoanAmount, perChunkBuyAmount, userCollateralBalance: collateral.rawBalance };
-}
-
-/** Calculate debt token price from totalDebtUsd and balance, with stablecoin fallback */
-function calcDebtTokenPrice(
-  balance: bigint | undefined,
-  totalDebtUsd: bigint | undefined,
-  decimals: number,
-): bigint {
-  if (balance && balance > 0n && totalDebtUsd && totalDebtUsd > 0n) {
-    // price = (totalDebtUsd * 10^tokenDecimals) / balance gives price in 8 decimals
-    return (totalDebtUsd * BigInt(10 ** decimals)) / balance;
-  }
-  console.warn("[AutoLeverage] Using stablecoin fallback price - pass debtToken.balance for accurate pricing");
-  return BigInt(1e8); // $1.00 in 8 decimals
-}
-
-/** Calculate auto-leverage flash loan configuration from position data */
-function calcAutoLevFlashLoanConfig(
-  collateral: SwapAsset | undefined,
-  totalCollateralUsd: bigint | undefined,
-  totalDebtUsd: bigint | undefined,
-  triggerBps: number,
-  targetBps: number,
-  chunks: number,
-  debtToken: { decimals: number; balance?: bigint },
-  options?: { isAlchemix?: boolean; maxSlippageBps?: number },
-): { amount: bigint; perChunkSellAmount: bigint } | null {
-  // For auto-leverage, we only need collateral (user might have 0 debt, wanting to leverage up)
-  if (!collateral || !totalCollateralUsd) return null;
-
-  // Pass 0n for debt if undefined - auto-leverage can start from 0% LTV
-  const effectiveDebtUsd = totalDebtUsd ?? 0n;
-  const perChunkFlashLoanUsd = calculateAutoLeverageFlashLoanAmount(
-    totalCollateralUsd, effectiveDebtUsd, triggerBps, targetBps, chunks,
-  );
-  if (perChunkFlashLoanUsd === 0n) return null;
-
-  // Auto-leverage flashes:
-  //   - non-alchemix: DEBT token (flash → swap to collateral → deposit → borrow → refund flash)
-  //   - alchemix:     COLLATERAL underlying (flash → DEPOSIT → borrow alAsset → swap → withdraw
-  //                   deficit → repay flash)
-  //
-  // CRITICAL INVARIANT for alchemix: FLASH_AMOUNT must be ≥ actualBuy on EVERY iteration. The
-  // post-hook computes `Subtract(flashAmount, actualBuy) = deficit` and withdraws that deficit
-  // from the position to top up the flash repay; underflow → settlement reverts.
-  //
-  // Sizing strategy: flashAmount is static per order (baked into appData), but actualBuy grows
-  // with the position over multi-iteration runs. We size the flash against the **full target
-  // leverage delta × a generous factor**, NOT the per-chunk number — so a single oversized
-  // flash works for every iteration regardless of how the position grows. Concretely: if a user
-  // wants to take a 100 USDC margin to a 1000 USDC position, the flash should comfortably cover
-  // the 900 USDC delta plus headroom, not the per-chunk 300 USDC.
-  //
-  //   totalExpectedCollateral = perChunkExpected × chunks
-  //   FLASH_AMOUNT            = totalExpectedCollateral × HEADROOM_FACTOR   (3×)
-  //
-  // The 3× factor absorbs (a) per-chunk actualBuy growth as collateral compounds over
-  // iterations, (b) MYT yield accumulation between chunks, (c) wei-level rounding inside the
-  // trigger's _truncatePrecision step. Larger than strictly necessary — and that's fine: the
-  // flash is just working capital, deposited then withdrawn within one tx. The alchemist
-  // accepts arbitrary deposit sizes; the only "cost" is the temporary on-chain TVL spike,
-  // which solvers don't charge for.
-  if (options?.isAlchemix) {
-    const collateralPrice = calcCollateralPrice(collateral);
-    if (collateralPrice === 0n) return null;
-    // perChunkBaseCollateral is the trigger's pre-slippage `expectedCollateral` for one chunk
-    // — i.e. how many collateral-token wei `deltaDebt` USD converts to at the current price.
-    const perChunkBaseCollateral = usdToTokenAmount(perChunkFlashLoanUsd, collateralPrice, collateral.decimals);
-    // Total target leverage delta = sum across all chunks. Multiplied by a fixed factor for
-    // generous headroom (yield growth, slippage, precision drift across iterations).
-    const totalExpectedCollateral = perChunkBaseCollateral * BigInt(Math.max(1, chunks));
-    const HEADROOM_FACTOR = 3n;
-    const flashAmount = totalExpectedCollateral * HEADROOM_FACTOR;
-    console.log("[AutoLeverage] Alchemix flash loan config (sized > total target × 3):", {
-      perChunkFlashLoanUsd: perChunkFlashLoanUsd.toString(),
-      chunks,
-      perChunkBaseCollateral: perChunkBaseCollateral.toString(),
-      totalExpectedCollateral: totalExpectedCollateral.toString(),
-      flashAmount: flashAmount.toString(),
-      headroomFactor: HEADROOM_FACTOR.toString(),
-      collateralPrice: collateralPrice.toString(),
-    });
-    return { amount: flashAmount, perChunkSellAmount: perChunkBaseCollateral };
-  }
-
-  // For non-alchemix auto-leverage, we flash loan DEBT tokens.
-  const debtTokenPrice = calcDebtTokenPrice(debtToken.balance, totalDebtUsd, debtToken.decimals);
-  const perChunkFlashLoanAmount = usdToTokenAmount(perChunkFlashLoanUsd, debtTokenPrice, debtToken.decimals);
-
-  console.log("[AutoLeverage] Flash loan config:", {
-    perChunkFlashLoanUsd: perChunkFlashLoanUsd.toString(),
-    debtTokenPrice: debtTokenPrice.toString(),
-    perChunkFlashLoanAmount: perChunkFlashLoanAmount.toString(),
-    debtTokenBalance: debtToken.balance?.toString(),
-  });
-
-  return { amount: perChunkFlashLoanAmount, perChunkSellAmount: perChunkFlashLoanAmount };
-}
 
 /** Determine the submit button label based on which modes are enabled */
 function getSubmitLabel(adl: boolean, autoLev: boolean): string {
@@ -475,8 +343,8 @@ export const LTVAutomationModal: FC<LTVAutomationModalProps> = ({
   );
 
   const adlFlashLoanConfig = useMemo(
-    () => calcADLFlashLoanConfig(selectedCollateral, totalCollateralUsd, totalDebtUsd, adlTriggerLtvBps, adlTargetLtvBps, numChunks, debtToken.decimals),
-    [selectedCollateral, totalCollateralUsd, totalDebtUsd, adlTriggerLtvBps, adlTargetLtvBps, numChunks, debtToken.decimals],
+    () => calcADLFlashLoanConfig(selectedCollateral, totalCollateralUsd, totalDebtUsd, adlTriggerLtvBps, adlTargetLtvBps, numChunks, debtToken.decimals, debtToken.price),
+    [selectedCollateral, totalCollateralUsd, totalDebtUsd, adlTriggerLtvBps, adlTargetLtvBps, numChunks, debtToken.decimals, debtToken.price],
   );
 
   const autoLevFlashLoanConfig = useMemo(
@@ -484,14 +352,14 @@ export const LTVAutomationModal: FC<LTVAutomationModalProps> = ({
       const isAlchemix = protocolName.toLowerCase().includes("alchemix");
       return calcAutoLevFlashLoanConfig(
         selectedCollateral, totalCollateralUsd, totalDebtUsd,
-        autoLevTriggerLtvBps, autoLevTargetLtvBps, numChunks, debtToken,
+        autoLevTriggerLtvBps, autoLevTargetLtvBps, numChunks, debtToken.decimals, debtToken.price,
         // For alchemix, we pass slippage so the flash sizing can match minBuyAmount exactly
         // (= expectedCollateral × (1 − slippage)); otherwise the post-hook's surplus subtract
         // would underflow when actualBuy fills at the slippage floor.
         { isAlchemix, maxSlippageBps },
       );
     },
-    [protocolName, selectedCollateral, totalCollateralUsd, totalDebtUsd, autoLevTriggerLtvBps, autoLevTargetLtvBps, numChunks, debtToken.decimals, debtToken.balance, maxSlippageBps],
+    [protocolName, selectedCollateral, totalCollateralUsd, totalDebtUsd, autoLevTriggerLtvBps, autoLevTargetLtvBps, numChunks, debtToken.decimals, debtToken.price, maxSlippageBps],
   );
 
   const { createOrder: createADLOrder, isLoading: isCreatingADL } = useADLOrder({
@@ -499,7 +367,7 @@ export const LTVAutomationModal: FC<LTVAutomationModalProps> = ({
     triggerParams: {
       protocolName, protocolContext, triggerLtvBps: adlTriggerLtvBps, targetLtvBps: adlTargetLtvBps,
       collateralToken: selectedCollateralAddress, debtToken: debtToken.address,
-      collateralDecimals: selectedCollateral?.decimals || 18, debtDecimals: debtToken.decimals,
+      collateralDecimals: selectedCollateral?.decimals ?? 18, debtDecimals: debtToken.decimals,
       maxSlippageBps, numChunks,
     },
     maxIterations, userAddress: userAddress as Address,
@@ -511,7 +379,7 @@ export const LTVAutomationModal: FC<LTVAutomationModalProps> = ({
     triggerParams: {
       protocolName, protocolContext, triggerLtvBps: autoLevTriggerLtvBps, targetLtvBps: autoLevTargetLtvBps,
       collateralToken: selectedCollateralAddress, debtToken: debtToken.address,
-      collateralDecimals: selectedCollateral?.decimals || 18, debtDecimals: debtToken.decimals,
+      collateralDecimals: selectedCollateral?.decimals ?? 18, debtDecimals: debtToken.decimals,
       maxSlippageBps, numChunks,
     },
     maxIterations, userAddress: userAddress as Address,
@@ -549,10 +417,13 @@ export const LTVAutomationModal: FC<LTVAutomationModalProps> = ({
 
   const allErrors = useMemo(() => {
     const errors: string[] = [];
+    if ((enableADL || (enableAutoLeverage && !protocolName.toLowerCase().includes("alchemix"))) && !debtToken.price) {
+      errors.push(`A USD quote for ${debtToken.symbol} is required to size this order.`);
+    }
     if (enableADL && !adlValidation.isValid) errors.push(...adlValidation.errors);
     if (enableAutoLeverage && !autoLevValidation.isValid) errors.push(...autoLevValidation.errors);
     return errors;
-  }, [enableADL, enableAutoLeverage, adlValidation, autoLevValidation]);
+  }, [enableADL, enableAutoLeverage, protocolName, debtToken.price, debtToken.symbol, adlValidation, autoLevValidation]);
 
   const showUnsupportedWarning = isFeatureUnsupported(isLoading, enableADL, isADLSupported, enableAutoLeverage, isAutoLevSupported);
 

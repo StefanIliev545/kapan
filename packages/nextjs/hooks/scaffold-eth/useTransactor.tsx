@@ -1,3 +1,4 @@
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { getPublicClient } from "@wagmi/core";
 import { Hash, SendTransactionParameters, TransactionReceipt, WalletClient } from "viem";
 import { Config, useConfig, useWalletClient } from "wagmi";
@@ -94,13 +95,11 @@ export const useTransactor = (_walletClient?: WalletClient): TransactionFunc => 
       const effectiveConfirmations =
         options?.blockConfirmations ?? (opStackChainIds.has(network) ? 2 : 1);
 
-      transactionReceipt = await publicClient.waitForTransactionReceipt({
+      transactionReceipt = await waitForSuccessfulReceipt(publicClient, {
         hash: transactionHash,
         confirmations: effectiveConfirmations,
       });
       notification.remove(notificationId);
-
-      if (transactionReceipt.status === "reverted") throw new Error("Transaction reverted");
 
       notification.success(
         <TransactionToast
@@ -122,19 +121,6 @@ export const useTransactor = (_walletClient?: WalletClient): TransactionFunc => 
       }
       console.error("⚡️ ~ file: useTransactor.ts ~ error", error);
       const message = getParsedError(error);
-
-      // if receipt was reverted, show notification with block explorer link and return error
-      if (transactionReceipt?.status === "reverted") {
-        notification.error(
-          <TransactionToast
-            step="failed"
-            txHash={transactionHash}
-            message={message}
-            blockExplorerLink={blockExplorerTxURL}
-          />
-        );
-        throw error;
-      }
 
       notification.error(
         <TransactionToast step="failed" txHash={transactionHash} message={message} blockExplorerLink={blockExplorerTxURL} />

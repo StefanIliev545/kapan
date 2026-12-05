@@ -40,19 +40,16 @@ export const useScaffoldMultiWriteContract = <
 
   const sendContractWriteTx = async () => {
     if (!chain?.id) {
-      console.error("Please connect your wallet");
-      return;
+      throw new Error("Please connect your wallet.");
     }
     if (chain?.id !== targetNetwork.id) {
-      console.error("You are on the wrong network");
-      return;
+      throw new Error("Switch to the selected network to continue.");
     }
 
     // We just parse calldata here so that it will only parse on demand.
     // Use IIFE pattern
     const parsedCalls = (() => {
       if (calls) {
-        console.log("calls", calls);
         return calls.map(call => {
           if (isRawCall(call)) {
             return call;
@@ -70,7 +67,6 @@ export const useScaffoldMultiWriteContract = <
             address: contract.address,
           });
 
-          console.log("unparsed args", unParsedArgs);
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           return contractInstance.populate(functionName, unParsedArgs as any[]);
         });

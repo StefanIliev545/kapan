@@ -37,14 +37,14 @@ export function useDirectSwapQuote({
   const isEnabled = isQueryEnabled(
     chainSupported,
     enabled,
-    hasValidAmount(debouncedAmount),
+    amount === debouncedAmount && hasValidAmount(amount),
     src,
     dst,
     userAddress
   );
 
-  return useQuery<OneInchSwapResponse, Error>({
-    queryKey: ["direct-swap-quote", chainId, src, dst, debouncedAmount, userAddress, slippage],
+  return useQuery<OneInchSwapResponse, Error, OneInchSwapResponse | undefined>({
+    queryKey: ["direct-swap-quote", chainId, src, dst, amount, userAddress, slippage],
     queryFn: async () => {
       if (!is1inchSupported(chainId)) {
         throw new Error(`1inch is not supported on chain ${chainId}`);
@@ -53,7 +53,7 @@ export function useDirectSwapQuote({
         return await fetch1inchSwap(getEffectiveChainId(chainId), {
           src,
           dst,
-          amount: debouncedAmount,
+          amount: amount,
           from: userAddress,
           slippage,
           disableEstimate: true, // Disable estimate to avoid allowance requirement
@@ -66,6 +66,7 @@ export function useDirectSwapQuote({
       }
     },
     enabled: isEnabled,
+    select: quote => isEnabled ? quote : undefined,
     ...queryOptions.quote,
   });
 }

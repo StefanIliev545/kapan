@@ -1,4 +1,4 @@
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import React, {
   FC,
   useCallback,
@@ -285,7 +285,7 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
   const starknetError = legacy.error;
 
   /* --------------------------- Action Handlers --------------------------- */
-  const isActionDisabled = !debtConfirmed || !selectedProtocol || Object.keys(addedCollaterals).length === 0;
+  const isActionDisabled = !debtConfirmed || !selectedProtocol || !sendStarkAsync;
 
   const handleExecuteMove = useCallback(async () => {
     if (!debtConfirmed || !selectedProtocol) {
@@ -310,7 +310,8 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
         throw new Error("Starknet transaction not ready");
       }
 
-      await sendStarkAsync();
+      const hash = await sendStarkAsync();
+      if (!hash) throw new Error("The wallet did not return a confirmed transaction.");
       track("refinance_tx_complete", {
         network: "starknet",
         fromProtocol,

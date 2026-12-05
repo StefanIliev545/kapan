@@ -1,187 +1,101 @@
-/* eslint-disable sonarjs/no-duplicate-string */
-import { describe, it, expect, vi, beforeEach, Mock } from "vitest";
-import { renderHook, act, render } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { useSmartTransactor } from "../useSmartTransactor";
 import { useTransactor } from "../useTransactor";
-import { useAccount } from "~~/hooks/useAccount";
-import { useTargetNetwork } from "../useTargetNetwork";
-import { notification } from "~~/utils/scaffold-stark";
-import { AccountInterface } from "starknet";
-import { getBlockExplorerTxLink } from "~~/utils/scaffold-stark";
 
-vi.mock("~~/utils/scaffold-stark", () => ({
+const mocks = vi.hoisted(() => ({
+  account: vi.fn(),
+  execute: vi.fn(),
+  pay: vi.fn(),
+  wait: vi.fn(),
+  chainId: vi.fn(),
+  selected: vi.fn(),
   notification: {
-    error: vi.fn(),
-    success: vi.fn(),
-    loading: vi.fn().mockReturnValue("notification-id"),
+    loading: vi.fn(() => "notice"),
     remove: vi.fn(),
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
   },
-  getBlockExplorerTxLink: vi.fn().mockReturnValue("mock-block-explorer-link"),
+}));
+vi.mock("~~/hooks/useAccount", () => ({ useAccount: mocks.account }));
+vi.mock("../useTargetNetwork", () => ({ useTargetNetwork: () => ({ targetNetwork: { id: 1n, network: "test" } }) }));
+vi.mock("~~/services/web3/provider", () => ({ default: () => ({ waitForTransaction: mocks.wait }) }));
+vi.mock("~~/utils/scaffold-stark", () => ({ notification: mocks.notification, getBlockExplorerTxLink: () => "explorer-link" }));
+vi.mock("~~/contexts/SelectedGasTokenContext", () => ({ useSelectedGasToken: mocks.selected }));
+vi.mock("@starknet-react/core", () => ({
+  usePaymasterGasTokens: () => ({ data: [{ token_address: "0xabc" }] }),
+  usePaymasterSendTransaction: () => ({ sendAsync: mocks.pay }),
 }));
 
-vi.mock("~~/hooks/useAccount", () => ({
-  useAccount: vi.fn(() => ({
-    account: {
-      getChainId: vi.fn().mockResolvedValue("mock-network-id"),
-      execute: vi.fn(),
-    },
-    address: "mock-address",
-    status: "connected",
-  })),
-}));
+const calls = [{ contractAddress: "0x1", calldata: [], entrypoint: "transfer" }];
+const completed = vi.fn();
 
-vi.mock("../useTargetNetwork", () => ({
-  useTargetNetwork: vi.fn(() => ({
-    targetNetwork: { network: "mock-network" },
-  })),
-}));
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.account.mockReturnValue({ account: { execute: mocks.execute, getChainId: mocks.chainId } });
+  mocks.chainId.mockResolvedValue("0x1");
+  mocks.selected.mockReturnValue({ selectedToken: { address: "0xabc", symbol: "ETH" } });
+  mocks.wait.mockResolvedValue({ isReverted: () => false, isSuccess: () => true });
+  mocks.execute.mockResolvedValue({ transaction_hash: "0x1" });
+  mocks.pay.mockResolvedValue({ transaction_hash: "0x2" });
+  window.addEventListener("txCompleted", completed);
+});
+afterEach(() => window.removeEventListener("txCompleted", completed));
 
-describe("useTransactor", () => {
-  let walletClientMock: Partial<AccountInterface>;
-
-  beforeEach(() => {
-    walletClientMock = {
-      address: "mock-address",
-      getChainId: vi.fn().mockResolvedValue("mock-chain-id"),
-      execute: vi.fn().mockResolvedValue({ transaction_hash: "mock-tx-hash" }),
-    };
-    (useAccount as Mock).mockReturnValue({
-      account: walletClientMock,
-      address: "mock-address",
-      status: "connected",
-    });
-
-    (useTargetNetwork as Mock).mockReturnValue({
-      targetNetwork: { network: "mock-network" },
-    });
-
-    vi.clearAllMocks();
+describe.each([
+  { name: "wallet", hook: useTransactor, sender: mocks.execute, hash: "0x1" },
+  { name: "paymaster", hook: useSmartTransactor, sender: mocks.pay, hash: "0x2" },
+])("$name", ({ hook, sender, hash }) => {
+  it("submits prepared calls once and announces a successful receipt", async () => {
+    const { result } = renderHook(() => hook());
+    await expect(result.current(calls)).resolves.toBe(hash);
+    expect(sender).toHaveBeenCalledExactlyOnceWith(calls);
+    expect(mocks.wait).toHaveBeenCalledWith(hash);
+    expect(completed).toHaveBeenCalledOnce();
+    expect(mocks.notification.success).toHaveBeenCalledOnce();
   });
 
-  it("should execute a transaction successfully", async () => {
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    await act(async () => {
-      const response = await result.current(() =>
-        Promise.resolve("mock-tx-hash"),
-      );
-      expect(response).toBe("mock-tx-hash");
-    });
-
-    expect(notification.loading).toHaveBeenCalledWith(
-      expect.objectContaining({
-        props: { message: "Awaiting for user confirmation" },
-      }),
-    );
-
-    expect(notification.success).toHaveBeenCalledWith(expect.any(Object), {
-      icon: "🎉",
-    });
-
-    const successNotificationCall = (
-      notification.success as ReturnType<typeof vi.fn>
-    ).mock.calls[0][0];
-    const { container } = render(successNotificationCall);
-
-    // Verify message content
-    const messageElement = container.querySelector("p");
-    expect(messageElement?.textContent).toBe(
-      "Transaction completed successfully!",
-    );
-
-    const linkElement = container.querySelector("a");
-    expect(linkElement?.getAttribute("href")).toBe("mock-block-explorer-link");
-    expect(linkElement?.textContent).toBe("check out transaction");
+  it("checks a previously submitted hash without sending the calls again", async () => {
+    const { result } = renderHook(() => hook());
+    await expect(result.current(async () => ({ transaction_hash: "0x3" }))).resolves.toBe("0x3");
+    expect(sender).not.toHaveBeenCalled();
+    expect(mocks.wait).toHaveBeenCalledWith("0x3");
   });
 
-  it("should show error notification when wallet client is unavailable", async () => {
-    (useAccount as Mock).mockReturnValue({ account: null });
-
-    const { result } = renderHook(() => useTransactor());
-
-    await act(async () => {
-      const response = await result.current(() =>
-        Promise.resolve({ transaction_hash: "mock-tx-hash" }),
-      );
-      expect(response).toBeUndefined();
-    });
-
-    expect(notification.error).toHaveBeenCalledWith("Cannot access account");
+  it("preserves the explorer link and withholds success when the RPC times out", async () => {
+    mocks.wait.mockRejectedValue(new Error("RPC timeout"));
+    const { result } = renderHook(() => hook());
+    await expect(result.current(calls)).rejects.toThrow("Confirmation is unavailable");
+    expect(mocks.notification.warning).toHaveBeenCalledWith(expect.objectContaining({
+      props: expect.objectContaining({ step: "unconfirmed", txHash: hash, blockExplorerLink: "explorer-link" }),
+    }));
+    expect(mocks.notification.success).not.toHaveBeenCalled();
+    expect(completed).not.toHaveBeenCalled();
   });
 
-  it("should handle transaction failure", async () => {
-    const mockError = new Error("Contract mock-error");
-    const mockTransaction = vi.fn().mockRejectedValue(mockError);
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    await expect(result.current(mockTransaction)).rejects.toThrow(mockError);
-
-    expect(notification.error).toHaveBeenCalledWith("Contract mock-error");
+  it("reports on-chain reverts", async () => {
+    mocks.wait.mockResolvedValue({ isReverted: () => true, revert_reason: "Insufficient balance" });
+    const { result } = renderHook(() => hook());
+    await expect(result.current(calls)).rejects.toThrow("Insufficient balance");
+    expect(mocks.notification.error).toHaveBeenCalledOnce();
+    expect(completed).not.toHaveBeenCalled();
   });
 
-  it("should execute the transaction and return the transaction hash", async () => {
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    const mockTx = vi
-      .fn()
-      .mockResolvedValue({ transaction_hash: "mock-tx-hash" });
-
-    await act(async () => {
-      const transactionHash = await result.current(mockTx);
-      expect(transactionHash).toBe("mock-tx-hash");
-    });
+  it("stops before submission on a disconnected or mismatched wallet", async () => {
+    mocks.account.mockReturnValueOnce({ account: null });
+    const { result, rerender } = renderHook(() => hook());
+    await expect(result.current(calls)).rejects.toThrow("Connect a Starknet wallet");
+    mocks.chainId.mockResolvedValue("0x2");
+    rerender();
+    await expect(result.current(calls)).rejects.toThrow("Switch your wallet");
+    expect(sender).not.toHaveBeenCalled();
   });
+});
 
-  it("should set blockExplorerTxURL to an empty string if networkId is falsy", async () => {
-    const mockGetChainId = vi.fn().mockResolvedValue(null);
-    (walletClientMock as any).getChainId = mockGetChainId;
-
-    (getBlockExplorerTxLink as Mock).mockReturnValue("");
-
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    const mockTx = vi
-      .fn()
-      .mockResolvedValue({ transaction_hash: "mock-tx-hash" });
-
-    await act(async () => {
-      const transactionHash = await result.current(mockTx);
-      expect(transactionHash).toBe("mock-tx-hash");
-    });
-
-    expect(getBlockExplorerTxLink).not.toHaveBeenCalled();
-
-    const blockExplorerTxURL = mockGetChainId()
-      ? getBlockExplorerTxLink("mock-network", "mock-tx-hash")
-      : "";
-    expect(blockExplorerTxURL).toBe("");
-  });
-
-  it("should handle string transaction results", async () => {
-    const mockTransaction = vi.fn().mockResolvedValue("mock-tx-hash");
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    const txHash = await result.current(mockTransaction);
-
-    expect(txHash).toBe("mock-tx-hash");
-  });
-
-  it("should handle missing transaction function", async () => {
-    const { result } = renderHook(() =>
-      useTransactor(walletClientMock as AccountInterface),
-    );
-
-    await expect(result.current(undefined as any)).rejects.toThrow(
-      "Incorrect transaction passed to transactor",
-    );
-  });
+it("uses the wallet for STRK fees", async () => {
+  mocks.selected.mockReturnValue({ selectedToken: { address: "0xabc", symbol: "STRK" } });
+  const { result } = renderHook(() => useSmartTransactor());
+  await expect(result.current(calls)).resolves.toBe("0x1");
+  expect(mocks.pay).not.toHaveBeenCalled();
 });

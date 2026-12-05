@@ -19,7 +19,7 @@ const noop = () => {};
 const tokens = {
   usdc: {
     name: "USDC",
-    icon: "https://assets.coingecko.com/coins/images/6319/small/usdc.png",
+    icon: "/logos/usdc.svg",
     address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" as `0x${string}`,
     currentRate: 3.5,
     usdPrice: 1.0,
@@ -27,7 +27,7 @@ const tokens = {
   },
   weth: {
     name: "WETH",
-    icon: "https://assets.coingecko.com/coins/images/2518/small/weth.png",
+    icon: "/logos/ethereum.svg",
     address: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1" as `0x${string}`,
     currentRate: 2.1,
     usdPrice: 3500,
@@ -247,6 +247,26 @@ export const TokenActionWithdraw: StoryObj<typeof TokenActionModal> = {
 // REFINANCE MODAL
 // =============================================================================
 
+const borrowPosition = {
+  name: "USDC",
+  tokenAddress: tokens.usdc.address,
+  decimals: 6,
+  balance: BigInt("5000000000"),
+  type: "borrow" as const,
+};
+
+const collateralSwapDebt = { ...borrowPosition, balance: 2_000_000_000n };
+
+const preSelectedCollaterals = [
+  {
+    token: tokens.weth.address,
+    symbol: "WETH",
+    decimals: 18,
+    amount: BigInt("2000000000000000000"),
+    maxAmount: BigInt("5000000000000000000"),
+  },
+];
+
 export const RefinanceDebt: StoryObj<typeof RefinanceModal> = {
   name: "Refinance Debt",
   render: () => (
@@ -254,24 +274,10 @@ export const RefinanceDebt: StoryObj<typeof RefinanceModal> = {
       isOpen={true}
       onClose={noop}
       fromProtocol="Aave"
-      position={{
-        name: "USDC",
-        tokenAddress: tokens.usdc.address,
-        decimals: 6,
-        balance: BigInt("5000000000"),
-        type: "borrow",
-      }}
+      position={borrowPosition}
       chainId={42161}
       networkType="evm"
-      preSelectedCollaterals={[
-        {
-          token: tokens.weth.address,
-          symbol: "WETH",
-          decimals: 18,
-          amount: BigInt("2000000000000000000"),
-          maxAmount: BigInt("5000000000000000000"),
-        },
-      ]}
+      preSelectedCollaterals={preSelectedCollaterals}
     />
   ),
 };
@@ -313,13 +319,7 @@ export const CollateralSwap: StoryObj<typeof CollateralSwapModal> = {
       availableAssets={mockCollaterals}
       initialFromTokenAddress={tokens.weth.address}
       chainId={42161}
-      position={{
-        name: "USDC",
-        tokenAddress: tokens.usdc.address,
-        decimals: 6,
-        balance: BigInt("2000000000"),
-        type: "borrow",
-      }}
+      position={collateralSwapDebt}
     />
   ),
 };

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
-import { eq, desc, and } from "drizzle-orm";
-import { db, orders } from "~~/lib/db";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { getDb, orders } from "~~/lib/db";
+import { OrderVerificationError, orderClaim, verifyOrder, walletAddress } from "~~/lib/orders/verifiedOrder";
 
 /**
  * GET /api/orders?wallet=0x...&chainId=1
@@ -11,20 +12,18 @@ export async function GET(req: NextRequest) {
   const wallet = searchParams.get("wallet");
   const chainId = searchParams.get("chainId");
 
-  if (!wallet) {
-    return Response.json({ error: "Missing wallet parameter" }, { status: 400 });
+  const address = walletAddress.safeParse(wallet);
+  if (!address.success || (chainId !== null && (!/^[1-9]\d{0,9}$/.test(chainId) || Number(chainId) > 2147483647))) {
+    return Response.json({ error: "Supply a wallet address and a valid chain ID." }, { status: 400 });
   }
-
-  const normalizedWallet = wallet.toLowerCase();
-
   try {
-    const conditions = [eq(orders.userAddress, normalizedWallet)];
+    const conditions = [eq(orders.userAddress, address.data)];
 
     if (chainId) {
       conditions.push(eq(orders.chainId, Number.parseInt(chainId, 10)));
     }
 
-    const userOrders = await db
+    const userOrders = await getDb()
       .select()
       .from(orders)
       .where(and(...conditions))
@@ -38,81 +37,79 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/**
- * POST /api/orders
- * Creates a new order record.
- */
-export async function POST(req: NextRequest) {
-  let body: {
-    orderUid: string;
-    orderHash?: string;
-    salt?: string;
-    userAddress: string;
-    chainId: number;
-    orderType?: "collateral_swap" | "debt_swap" | "leverage_up" | "close_position" | "unknown";
-    protocol?: string;
-    sellToken: string;
-    buyToken: string;
-    sellTokenSymbol?: string;
-    buyTokenSymbol?: string;
-    sellAmount: string;
-    buyAmount: string;
-    validTo?: string; // ISO date string
-  };
+const responseFields = { id: orders.id, createdAt: orders.createdAt };
 
+export async function POST(req: Request) {
+  const input = orderClaim.safeParse(await req.json().catch(() => null));
+  if (!input.success) return Response.json({ error: "Invalid order details." }, { status: 400 });
+  const claim = input.data;
+  let verified: Awaited<ReturnType<typeof verifyOrder>>;
   try {
-    body = await req.json();
-  } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  // Validate required fields
-  if (!body.orderUid || !body.userAddress || !body.chainId || !body.sellToken || !body.buyToken || !body.sellAmount || !body.buyAmount) {
-    return Response.json({ error: "Missing required fields" }, { status: 400 });
-  }
-
-  const normalizedWallet = body.userAddress.toLowerCase();
-
-  try {
-    // Check if order already exists
-    const [existing] = await db
-      .select({ id: orders.id })
-      .from(orders)
-      .where(eq(orders.orderUid, body.orderUid))
-      .limit(1);
-
-    if (existing) {
-      return Response.json({ error: "Order already exists", orderId: existing.id }, { status: 409 });
-    }
-
-    const [inserted] = await db
-      .insert(orders)
-      .values({
-        orderUid: body.orderUid,
-        orderHash: body.orderHash,
-        salt: body.salt,
-        userAddress: normalizedWallet,
-        chainId: body.chainId,
-        orderType: body.orderType ?? "unknown",
-        protocol: body.protocol,
-        sellToken: body.sellToken.toLowerCase(),
-        buyToken: body.buyToken.toLowerCase(),
-        sellTokenSymbol: body.sellTokenSymbol,
-        buyTokenSymbol: body.buyTokenSymbol,
-        sellAmount: body.sellAmount,
-        buyAmount: body.buyAmount,
-        validTo: body.validTo ? new Date(body.validTo) : null,
-        status: "pending",
-      })
-      .returning({ id: orders.id, createdAt: orders.createdAt });
-
-    return Response.json({
-      success: true,
-      orderId: inserted.id,
-      createdAt: inserted.createdAt,
-    }, { status: 201 });
+    verified = await verifyOrder(claim);
   } catch (error) {
-    console.error("Error creating order:", error);
-    return Response.json({ error: "Failed to create order" }, { status: 500 });
+    if (error instanceof OrderVerificationError)
+      return Response.json({ error: error.message }, { status: error.status });
+    return Response.json({ error: "Order verification is temporarily unavailable." }, { status: 503 });
+  }
+
+  try {
+    const db = getDb();
+    const persist = async (orderUid: string) => {
+      const [inserted] = await db
+        .insert(orders)
+        .values({
+          ...verified,
+          orderUid,
+          chainId: claim.chainId,
+          // Bounded client labels are for display only. Verification uses token addresses and chain data.
+          orderType: claim.orderType,
+          protocol: claim.protocol,
+          sellTokenSymbol: claim.sellTokenSymbol,
+          buyTokenSymbol: claim.buyTokenSymbol,
+        })
+        .onConflictDoNothing({ target: orders.orderUid })
+        .returning(responseFields);
+      if (inserted)
+        return Response.json({ success: true, orderId: inserted.id, createdAt: inserted.createdAt }, { status: 201 });
+
+      // Recover matching records while preserving their fills, status and display labels on retries.
+      const [existing] = await db
+        .update(orders)
+        .set({
+          orderHash: verified.orderHash,
+          salt: verified.salt,
+          buyToken: verified.buyToken,
+          sellToken: verified.sellToken,
+          buyAmount: verified.buyAmount,
+          sellAmount: verified.sellAmount,
+        })
+        .where(
+          and(
+            eq(orders.orderUid, orderUid),
+            eq(orders.chainId, claim.chainId),
+            sql`lower(${orders.userAddress}) = ${verified.userAddress}`,
+            or(isNull(orders.orderHash), sql`lower(${orders.orderHash}) = ${verified.orderHash}`),
+            or(isNull(orders.salt), sql`lower(${orders.salt}) = ${verified.salt}`),
+          ),
+        )
+        .returning(responseFields);
+      if (existing) return Response.json({ success: true, orderId: existing.id, createdAt: existing.createdAt });
+    };
+    const legacy = await persist(claim.orderUid);
+    if (legacy) return legacy;
+
+    // Historical identifiers are raw salts. The deployed manager only requires uniqueness per owner and chain.
+    const [owner] = await db
+      .select({ address: orders.userAddress, chainId: orders.chainId })
+      .from(orders)
+      .where(eq(orders.orderUid, claim.orderUid))
+      .limit(1);
+    if (owner && (owner.chainId !== claim.chainId || owner.address.toLowerCase() !== verified.userAddress)) {
+      const scoped = await persist(`${claim.chainId}:${verified.userAddress}:${claim.orderUid}`);
+      if (scoped) return scoped;
+    }
+    return Response.json({ error: "This order identifier belongs to another order." }, { status: 409 });
+  } catch {
+    return Response.json({ error: "Order history is temporarily unavailable." }, { status: 503 });
   }
 }

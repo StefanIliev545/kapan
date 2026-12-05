@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 
 interface ProtocolTotals {
+  complete: boolean;
   supply: number;
   borrow: number;
 }
@@ -11,7 +12,7 @@ interface DashboardTotals {
   totalBorrowed: number;
   totalNet: number;
   loadedProtocolCount: number;
-  setProtocolTotals: (protocol: string, supply: number, borrow: number) => void;
+  setProtocolTotals: (protocol: string, supply: number, borrow: number, complete?: boolean) => void;
 }
 
 export function createDashboardTotalsStore(connected: boolean) {
@@ -21,14 +22,19 @@ export function createDashboardTotalsStore(connected: boolean) {
     totalBorrowed: 0,
     totalNet: 0,
     loadedProtocolCount: 0,
-    setProtocolTotals: (protocol, supply, borrow) => {
+    setProtocolTotals: (protocol, supply, borrow, complete = true) => {
       if (!connected) {
         return;
       }
 
       set(state => {
         const previous = state.protocols[protocol];
-        const unchanged = previous?.supply === supply && previous?.borrow === borrow;
+        if (!Number.isFinite(supply) || supply < 0 || !Number.isFinite(borrow) || borrow < 0) {
+          complete = false;
+          supply = Number.isFinite(supply) && supply >= 0 ? supply : previous?.supply ?? 0;
+          borrow = Number.isFinite(borrow) && borrow >= 0 ? borrow : previous?.borrow ?? 0;
+        }
+        const unchanged = previous?.supply === supply && previous?.borrow === borrow && previous.complete === complete;
         if (unchanged) {
           return state;
         }
@@ -36,6 +42,7 @@ export function createDashboardTotalsStore(connected: boolean) {
         const protocols = {
           ...state.protocols,
           [protocol]: {
+            complete,
             supply,
             borrow,
           },
@@ -48,7 +55,7 @@ export function createDashboardTotalsStore(connected: boolean) {
           totalSupplied,
           totalBorrowed,
           totalNet: totalSupplied - totalBorrowed,
-          loadedProtocolCount: entries.length,
+          loadedProtocolCount: entries.filter(entry => entry.complete).length,
         };
       });
     },

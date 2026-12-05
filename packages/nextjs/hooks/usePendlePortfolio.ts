@@ -31,7 +31,7 @@ export function getPendlePortfolioKey(chainId: number, ptAddress: string): strin
   return portfolioKey(chainId, ptAddress);
 }
 
-export function usePendlePortfolio(address?: Address): UsePendlePortfolioResult {
+export function usePendlePortfolio(address?: Address, enabled = true): UsePendlePortfolioResult {
   const { address: connected } = useAccount();
   const target = address ?? connected;
 
@@ -41,7 +41,7 @@ export function usePendlePortfolio(address?: Address): UsePendlePortfolioResult 
       if (!target) return { positions: [], raw: undefined };
       return fetchPendlePortfolio(target);
     },
-    enabled: !!target,
+    enabled: enabled && !!target,
     // Position data changes slowly relative to price — keep fresh but don't
     // hammer the proxy. 2min refresh matches how often rates drift.
     staleTime: 60_000,

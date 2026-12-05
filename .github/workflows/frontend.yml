@@ -1,0 +1,40 @@
+name: Frontend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn3-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn next:lint
+      - run: yarn quality:circular
+      - run: yarn quality:duplicates
+      - run: yarn next:test --maxWorkers=2
+      - run: yarn build
+      - run: yarn next:size
+      - name: Install Chromium for browser verification
+        run: yarn workspace @se-2/nextjs exec playwright install --with-deps --only-shell chromium
+      - name: Smoke-test the production frontend
+        run: yarn workspace @se-2/nextjs test:browser

@@ -6,7 +6,7 @@
  * - getDeauthorizations: Get deauthorization calls to revoke permissions after execution
  */
 import { useCallback } from "react";
-import { useAccount, usePublicClient } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import { type Address } from "viem";
 import { useDeployedContractInfo } from "~~/hooks/scaffold-eth/useDeployedContractInfo";
 import { normalizeProtocolName, type ProtocolInstruction } from "~~/utils/v2/instructionHelpers";
@@ -22,8 +22,10 @@ import {
  */
 export const useAuthorizationManager = (options?: UseKapanRouterV2Options) => {
   const { address: userAddress } = useAccount();
-  const { data: routerContract } = useDeployedContractInfo({ contractName: "KapanRouter" });
-  const publicClient = usePublicClient({ chainId: options?.chainId });
+  const walletChainId = useChainId();
+  const chainId = options?.chainId ?? walletChainId;
+  const { data: routerContract } = useDeployedContractInfo({ contractName: "KapanRouter", chainId });
+  const publicClient = usePublicClient({ chainId });
 
   /**
    * Get authorization calls needed before executing instructions
@@ -32,8 +34,7 @@ export const useAuthorizationManager = (options?: UseKapanRouterV2Options) => {
     instructions: ProtocolInstruction[]
   ): Promise<AuthorizationCall[]> => {
     if (!routerContract || !userAddress || !publicClient) {
-      logger.warn("[getAuthorizations] Missing context", { routerContract: !!routerContract, userAddress, publicClient: !!publicClient });
-      return [];
+      throw new Error("Cannot read router permissions on the selected network.");
     }
 
     try {
@@ -80,8 +81,7 @@ export const useAuthorizationManager = (options?: UseKapanRouterV2Options) => {
       return authCalls;
     } catch (error) {
       console.error("Error calling authorizeInstructions:", error);
-      logger.error("[getAuthorizations] Error:", error);
-      return [];
+      throw error;
     }
   }, [routerContract, userAddress, publicClient]);
 
@@ -92,7 +92,7 @@ export const useAuthorizationManager = (options?: UseKapanRouterV2Options) => {
     instructions: ProtocolInstruction[]
   ): Promise<AuthorizationCall[]> => {
     if (!routerContract || !userAddress || !publicClient) {
-      return [];
+      throw new Error("Cannot read router permissions on the selected network.");
     }
 
     try {
@@ -122,7 +122,7 @@ export const useAuthorizationManager = (options?: UseKapanRouterV2Options) => {
       return authCalls;
     } catch (error) {
       console.error("Error calling deauthorizeInstructions:", error);
-      return [];
+      throw error;
     }
   }, [routerContract, userAddress, publicClient]);
 

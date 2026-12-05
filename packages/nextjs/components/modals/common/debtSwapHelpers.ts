@@ -8,8 +8,8 @@ import {
   encodeApprove, encodeFlashLoan, encodeLendingInstruction, encodePushToken,
   encodeToOutput, LendingOp, normalizeProtocolName, encodeEulerContext,
 } from "~~/utils/v2/instructionHelpers";
-import type { EulerCollateralInfo } from "./useDebtSwapConfig";
-import type { SwapRouter } from "../SwapModalShell";
+import type { EulerCollateralInfo } from "./swapConfigTypes";
+import type { SwapRouter } from "./swapConfigTypes";
 
 /** Best available swap router when current is unavailable; null if no switch needed. */
 export function resolveAvailableRouter(current: SwapRouter, avail: Record<string, boolean>): SwapRouter | null {

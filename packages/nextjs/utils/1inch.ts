@@ -89,9 +89,8 @@ const fetch1inchApi = async <T extends { error?: string; description?: string }>
       }
 
       const json = await response.json();
-      logger.debug(`1inch ${logPrefix} response: ${JSON.stringify(json)}`);
-      if (json.error) {
-        throw new Error(json.description || json.error);
+      if (!response.ok || json?.error) {
+        throw new Error(json?.description || json?.error || `1inch ${logPrefix} failed (HTTP ${response.status})`);
       }
       return json;
     },
@@ -99,8 +98,8 @@ const fetch1inchApi = async <T extends { error?: string; description?: string }>
       retries: 2,
       baseDelay: 1000,
       isRetryable: (error) => isNetworkError(error) || isRateLimitError(error),
-      onRetry: (attempt, error, delay) => {
-        logger.warn(`[1inch ${logPrefix}] Retry ${attempt}, waiting ${delay}ms`, error);
+      onRetry: (attempt, _error, delay) => {
+        logger.warn(`[1inch ${logPrefix}] Retry ${attempt}, waiting ${delay}ms`);
       },
     }
   );

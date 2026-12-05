@@ -1,6 +1,6 @@
 import { CheckCircle2, Loader2, AlertCircle, Wallet } from "lucide-react";
 
-export type TransactionStep = "pending" | "sent" | "confirmed" | "failed";
+export type TransactionStep = "pending" | "sent" | "confirmed" | "failed" | "unconfirmed";
 
 interface TransactionToastProps {
   step: TransactionStep;
@@ -36,6 +36,13 @@ export function TransactionToast({ step, message, blockExplorerLink, secondaryLi
           title: "Transaction Confirmed",
           description: message || "Successfully completed!",
         };
+      case "unconfirmed":
+        return {
+          icon: <AlertCircle className="size-5 text-amber-500" />,
+          spinner: null,
+          title: "Confirmation unavailable",
+          description: message || "Check the transaction in your wallet or explorer before submitting again.",
+        };
       case "failed":
         return {
           icon: <AlertCircle className="size-5 text-red-500" />,
@@ -50,7 +57,7 @@ export function TransactionToast({ step, message, blockExplorerLink, secondaryLi
   const showSpinner = step === "pending" || step === "sent";
 
   return (
-    <div className="border-base-300 dark:border-base-700 bg-base-100 dark:bg-base-200 pointer-events-auto w-[360px] rounded border p-4 shadow-lg">
+    <div className="border-base-300 dark:border-base-700 bg-base-100 dark:bg-base-200 pointer-events-auto w-[min(360px,calc(100vw-2rem))] rounded border p-4 shadow-lg">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex-shrink-0">{config.icon}</div>
         <div className="min-w-0 flex-1">

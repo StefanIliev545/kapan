@@ -123,6 +123,7 @@ export interface BasePositionProps {
   protocolName: string;
   networkType: "evm" | "starknet";
   currentRate: number;
+  rateUnavailable?: boolean;
 
   // Position type for display purposes
   positionType: "supply" | "borrow";
@@ -280,6 +281,7 @@ function buildStatColumns(opts: {
   };
   rateLabel: string;
   currentRate: number;
+  rateUnavailable?: boolean;
   /** 30-day projected yield in USD */
   yield30dUsd: number;
   /** 30-day projected yield in raw token units */
@@ -318,7 +320,7 @@ function buildStatColumns(opts: {
         <>
           <div className="text-base-content/70 mb-0.5 text-[10px] font-medium uppercase tracking-widest">{opts.rateLabel}</div>
           <div className="text-base-content font-mono text-xs font-semibold tabular-nums">
-            {formatPercentage(opts.currentRate)}%
+            {opts.rateUnavailable ? "—" : `${formatPercentage(opts.currentRate)}%`}
           </div>
         </>
       ),
@@ -378,6 +380,7 @@ export const BasePosition: FC<BasePositionProps> = ({
   protocolName,
   networkType,
   currentRate,
+  rateUnavailable,
   positionType,
   rateLabel = positionType === "supply" ? "APY" : "APR",
   containerClassName,
@@ -421,7 +424,7 @@ export const BasePosition: FC<BasePositionProps> = ({
 
   // Calculate 30-day projected yield (USD and raw token)
   const normalizedTokenBal = typeof tokenBalance === "bigint" ? tokenBalance : BigInt(tokenBalance || 0);
-  const tokenAmountNum = Number(normalizedTokenBal) / (10 ** (tokenDecimals || 18));
+  const tokenAmountNum = Number(normalizedTokenBal) / (10 ** (tokenDecimals ?? 18));
   const tokenPriceUsd = tokenPrice ? Number(tokenPrice) / 1e8 : 0;
   const balanceUsdForYield = tokenAmountNum * tokenPriceUsd;
   const yield30dUsd = balanceUsdForYield * (currentRate / 100) * (30 / 365);
@@ -472,6 +475,7 @@ export const BasePosition: FC<BasePositionProps> = ({
     hideBalanceColumn,
     balanceProps,
     rateLabel,
+    rateUnavailable,
     currentRate,
     yield30dUsd,
     yield30dRaw,
@@ -540,7 +544,7 @@ export const BasePosition: FC<BasePositionProps> = ({
               <div className="flex flex-col items-center text-center">
                 <div className="text-base-content/70 text-[8px] font-medium uppercase tracking-widest">{rateLabel}</div>
                 <div className="text-base-content font-mono text-[11px] font-semibold tabular-nums">
-                  {formatPercentage(currentRate)}%
+                  {rateUnavailable ? "—" : `${formatPercentage(currentRate)}%`}
                 </div>
               </div>
             )}

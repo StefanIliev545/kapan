@@ -1,4 +1,6 @@
 import { FC, useCallback } from "react";
+import { erc20Abi, type Address } from "viem";
+import { useReadContract } from "wagmi";
 import { TokenActionModal, TokenInfo } from "./TokenActionModal";
 import { BatchingPreference } from "./common/BatchingPreference";
 import { useWithdrawModalConfig } from "./common/useWithdrawModalConfig";
@@ -28,8 +30,13 @@ export const WithdrawModal: FC<WithdrawModalProps> = ({
   chainId,
   context,
 }) => {
-  const { buildWithdrawFlow } = useKapanRouterV2();
-  const decimals = token.decimals;
+  const { buildWithdrawFlow } = useKapanRouterV2({ chainId });
+  const { data: fetchedDecimals } = useReadContract({
+    chainId, address: token.address as Address, abi: erc20Abi, functionName: "decimals",
+    query: { enabled: isOpen && token.decimals == null },
+  });
+  const decimals = token.decimals ?? fetchedDecimals;
+  const normalizedToken = { ...token, decimals };
   const normalizedProtocolName = protocolName.toLowerCase();
 
   const buildFlow = useCallback(
@@ -38,7 +45,7 @@ export const WithdrawModal: FC<WithdrawModalProps> = ({
         normalizedProtocolName,
         token.address,
         amount,
-        token.decimals || decimals || 18,
+        decimals ?? 18,
         isMax || false,
         context,
       ),
@@ -48,7 +55,6 @@ export const WithdrawModal: FC<WithdrawModalProps> = ({
       decimals,
       normalizedProtocolName,
       token.address,
-      token.decimals,
     ],
   );
 
@@ -62,7 +68,7 @@ export const WithdrawModal: FC<WithdrawModalProps> = ({
   });
   const { enabled: preferBatching, setEnabled: setPreferBatching, isLoaded: isPreferenceLoaded } = batchingPreference;
 
-  const { commonModalProps } = useWithdrawModalConfig({ token, supplyBalance });
+  const { commonModalProps } = useWithdrawModalConfig({ token: normalizedToken, supplyBalance });
 
   const renderBatchingPreference = useCallback(
     () => (
@@ -80,7 +86,7 @@ export const WithdrawModal: FC<WithdrawModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       {...commonModalProps}
-      token={token}
+      token={normalizedToken}
       protocolName={protocolName}
       apy={token.currentRate}
       balance={supplyBalance}

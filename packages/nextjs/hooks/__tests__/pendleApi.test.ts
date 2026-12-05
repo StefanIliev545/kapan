@@ -1,108 +1,70 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment node
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET } from "~~/app/api/pendle/[chainId]/markets/route";
 
-// This test fetches real data from Pendle API to see what symbols are available
-// Run with: npx vitest run hooks/__tests__/pendleApi.test.ts
+function requestMarkets(chainId: string, search = "") {
+  const request = new NextRequest(`http://localhost/api/pendle/${chainId}/markets${search}`);
+  return GET(request, { params: Promise.resolve({ chainId }) });
+}
 
-const PENDLE_API = "https://api-v2.pendle.finance/core/v1";
-const CHAINS = {
-  ethereum: 1,
-  arbitrum: 42161,
-  optimism: 10,
-  base: 8453,
-};
+afterEach(() => vi.unstubAllGlobals());
 
-async function fetchPendleMarketsPage(chainId: number, skip: number, limit: number) {
-  const response = await fetch(
-    `${PENDLE_API}/${chainId}/markets?order_by=name%3A1&skip=${skip}&limit=${limit}`,
-    { headers: { Accept: "application/json" } }
+describe("Pendle markets route", () => {
+  const markets = [{ pt: { symbol: "PT-USDC" } }];
+
+  it.each([{ results: markets, total: 1 }, markets])("returns a supported market payload unchanged", async data => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(data));
+    vi.stubGlobal("fetch", fetch);
+
+    const response = await requestMarkets("42161", "?order_by=name%3A1&skip=100&limit=1");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(data);
+    expect(String(fetch.mock.calls[0][0])).toBe(
+      "https://api-v2.pendle.finance/core/v1/42161/markets?order_by=name%3A1&skip=100&limit=1",
+    );
+  });
+
+  it("preserves rate-limit errors from the provider", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ message: "Too many requests" }, { status: 429 })));
+    const response = await requestMarkets("1");
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ error: "Too many requests", statusCode: 429 });
+  });
+
+  it.each([Response.json({ error: "Unavailable" }), new Response("Not JSON"), Response.json(null)])(
+    "reports unusable successful upstream responses as gateway failures",
+    async upstream => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(upstream));
+      const response = await requestMarkets("1");
+      expect(response.status).toBe(502);
+      expect(await response.json()).toHaveProperty("error");
+    },
   );
-  if (!response.ok) return [];
-  const data = await response.json();
-  return data.results || data || [];
-}
 
-async function fetchPendleMarkets(chainId: number) {
-  const allMarkets: any[] = [];
-  const pageSize = 100;
-  let skip = 0;
-  let hasMore = true;
-
-  while (hasMore) {
-    const page = await fetchPendleMarketsPage(chainId, skip, pageSize);
-    allMarkets.push(...page);
-    if (page.length < pageSize) {
-      hasMore = false;
-    } else {
-      skip += pageSize;
-      if (skip > 1000) hasMore = false;
-    }
-  }
-
-  return allMarkets;
-}
-
-describe("Pendle API - Real Data", () => {
-  it("fetches Ethereum markets and lists PT symbols", async () => {
-    const markets = await fetchPendleMarkets(CHAINS.ethereum);
-    const ptSymbols = markets
-      .filter((m: any) => m.pt?.symbol)
-      .map((m: any) => m.pt.symbol);
-
-    console.log(`\n[Ethereum] ${ptSymbols.length} PT tokens:`);
-    ptSymbols.forEach((s: string) => console.log(`  - ${s}`));
-
-    expect(markets.length).toBeGreaterThan(0);
+  it("reports a network failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    expect((await requestMarkets("1")).status).toBe(502);
   });
 
-  it("fetches Arbitrum markets and lists PT symbols", async () => {
-    const markets = await fetchPendleMarkets(CHAINS.arbitrum);
-    const ptSymbols = markets
-      .filter((m: any) => m.pt?.symbol)
-      .map((m: any) => m.pt.symbol);
-
-    console.log(`\n[Arbitrum] ${ptSymbols.length} PT tokens:`);
-    ptSymbols.forEach((s: string) => console.log(`  - ${s}`));
-
-    // Check if reUSD is in Arbitrum
-    const hasReUSD = ptSymbols.some((s: string) =>
-      s.toLowerCase().includes("reusd")
-    );
-    console.log(`\n[Arbitrum] Has reUSD: ${hasReUSD}`);
-
-    expect(markets.length).toBeGreaterThan(0);
+  it("rejects a malformed chain before fetching", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect((await requestMarkets("unknown")).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
   });
+});
 
-  it("fetches all chains and searches for reUSD", async () => {
-    const allSymbols: string[] = [];
-
-    for (const [name, chainId] of Object.entries(CHAINS)) {
-      const markets = await fetchPendleMarkets(chainId);
-      const ptSymbols = markets
-        .filter((m: any) => m.pt?.symbol)
-        .map((m: any) => m.pt.symbol);
-
-      console.log(`\n[${name}] ${ptSymbols.length} PT tokens`);
-      allSymbols.push(...ptSymbols);
-    }
-
-    // Search for reUSD across all chains
-    const reUSDMatches = allSymbols.filter((s: string) =>
-      s.toLowerCase().includes("reusd") ||
-      s.toLowerCase().includes("re-usd") ||
-      s.toLowerCase().includes("reunified")
-    );
-
-    console.log(`\n=== reUSD matches across all chains ===`);
-    if (reUSDMatches.length > 0) {
-      reUSDMatches.forEach(s => console.log(`  - ${s}`));
-    } else {
-      console.log("  No reUSD tokens found!");
-      console.log("\n  All symbols containing 'usd':");
-      allSymbols
-        .filter(s => s.toLowerCase().includes("usd"))
-        .forEach(s => console.log(`    - ${s}`));
-    }
-
-    expect(allSymbols.length).toBeGreaterThan(0);
-  });
+// RUN_PENDLE_LIVE=1 yarn workspace @se-2/nextjs test hooks/__tests__/pendleApi.test.ts
+describe.runIf(process.env.RUN_PENDLE_LIVE === "1")("Pendle upstream smoke", () => {
+  it.each(["1", "42161", "10", "8453"])(
+    "serves markets on chain %s",
+    async chainId => {
+      const response = await requestMarkets(chainId, "?skip=0&limit=1");
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect((data.results ?? data).length).toBeGreaterThan(0);
+    },
+    20_000,
+  );
 });

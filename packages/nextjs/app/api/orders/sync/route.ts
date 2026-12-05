@@ -1,103 +1,30 @@
-import { NextRequest } from "next/server";
-import { eq, and, inArray } from "drizzle-orm";
-import { createPublicClient, http, parseAbiItem, type Address, type Chain } from "viem";
-import { arbitrum, base, mainnet, optimism, linea } from "viem/chains";
-import { db, orders, orderFills } from "~~/lib/db";
-import deployedContracts from "~~/contracts/deployedContracts";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { isAddress, type Hex } from "viem";
+import { getDb, orders } from "~~/lib/db";
+import { orderNetwork, syncOrderFills } from "~~/lib/orders/syncOrderFills";
 
-const CHAINS: Record<number, Chain> = {
-  1: mainnet,
-  42161: arbitrum,
-  8453: base,
-  10: optimism,
-  59144: linea,
-};
-
-const RPC_URLS: Record<number, string> = {
-  1: `https://eth-mainnet.g.alchemy.com/v2/${process.env.NEXT_PUBLIC_ALCHEMY_API_KEY}`,
-  42161: `https://arb-mainnet.g.alchemy.com/v2/${process.env.NEXT_PUBLIC_ALCHEMY_API_KEY}`,
-  8453: `https://base-mainnet.g.alchemy.com/v2/${process.env.NEXT_PUBLIC_ALCHEMY_API_KEY}`,
-  10: `https://opt-mainnet.g.alchemy.com/v2/${process.env.NEXT_PUBLIC_ALCHEMY_API_KEY}`,
-  59144: `https://linea-mainnet.g.alchemy.com/v2/${process.env.NEXT_PUBLIC_ALCHEMY_API_KEY}`,
-};
-
-const CHUNK_EXECUTED_EVENT = parseAbiItem(
-  "event ChunkExecuted(bytes32 indexed orderHash, uint256 chunkIndex, uint256 sellAmount, uint256 buyAmount)"
-);
-
-// ============ Helper Functions ============
-
-/** Resolve chain + rpc + OrderManager address, or null if unsupported */
-function getChainSyncConfig(chainId: number) {
-  const chain = CHAINS[chainId];
-  const rpcUrl = RPC_URLS[chainId];
-  if (!chain || !rpcUrl) return null;
-
-  const contracts = deployedContracts[chainId as keyof typeof deployedContracts];
-  const orderManagerAddress = contracts?.KapanOrderManager?.address;
-  if (!orderManagerAddress) return null;
-
-  return { chain, rpcUrl, orderManagerAddress };
-}
-
-/** Calculate execution price scaled to 18 decimals */
-function computeExecutionPrice(sellAmount: bigint, buyAmount: bigint): string | null {
-  return sellAmount > 0n ? (buyAmount * 10n ** 18n / sellAmount).toString() : null;
-}
-
-/** Check whether this fill was already persisted */
-async function isFillAlreadyRecorded(orderId: string | number, txHash: string): Promise<boolean> {
-  const [existing] = await db
-    .select()
-    .from(orderFills)
-    .where(and(eq(orderFills.orderId, orderId as any), eq(orderFills.txHash, txHash)))
-    .limit(1);
-  return !!existing;
-}
-/** Record a new fill and update the order cumulative totals */
-async function recordFillAndUpdateOrder(
-  matchingOrder: typeof orders.$inferSelect,
-  txHash: string,
-  sellAmount: bigint,
-  buyAmount: bigint,
-): Promise<void> {
-  await db.insert(orderFills).values({
-    orderId: matchingOrder.id,
-    txHash,
-    fillSellAmount: sellAmount.toString(),
-    fillBuyAmount: buyAmount.toString(),
-    executionPrice: computeExecutionPrice(sellAmount, buyAmount),
-  });
-
-  const newFilledSell = BigInt(matchingOrder.filledSellAmount || "0") + sellAmount;
-  const newFilledBuy = BigInt(matchingOrder.filledBuyAmount || "0") + buyAmount;
-  const isFullyFilled = newFilledSell >= BigInt(matchingOrder.sellAmount);
-
-  await db
-    .update(orders)
-    .set({
-      filledSellAmount: newFilledSell.toString(),
-      filledBuyAmount: newFilledBuy.toString(),
-      status: isFullyFilled ? "filled" : "partially_filled",
-      updatedAt: new Date(),
-    })
-    .where(eq(orders.id, matchingOrder.id));
-}
-async function syncChainOrders(chainId: number, chainOrders: typeof orders.$inferSelect[]): Promise<number> {
-  const config = getChainSyncConfig(chainId);
-  if (!config) { console.log("[Sync] Skip chain:", chainId); return 0; }
-  const client = createPublicClient({ chain: config.chain, transport: http(config.rpcUrl) });
-  const cur = await client.getBlockNumber();
-  const logs = await client.getLogs({ address: config.orderManagerAddress as Address, event: CHUNK_EXECUTED_EVENT, fromBlock: cur - 10000n, toBlock: "latest" });
-  let s = 0;
-  for (const log of logs) {
-    const { orderHash, sellAmount, buyAmount } = log.args;
-    const txHash = log.transactionHash;
-    if (!orderHash || !sellAmount || !buyAmount || !txHash) continue;
-    const mo = chainOrders.find(o => o.orderHash === orderHash);
-    if (!mo || await isFillAlreadyRecorded(String(mo.id), txHash)) continue;
-    await recordFillAndUpdateOrder(mo, txHash, sellAmount, buyAmount);
-    s++;
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.wallet !== "string" || !isAddress(body.wallet)
+    || (body.chainId !== undefined && (!Number.isSafeInteger(body.chainId) || !orderNetwork(body.chainId)))) {
+    return Response.json({ error: "Supply a wallet address and a supported chain ID." }, { status: 400 });
   }
-  return s;
+  try {
+    const recent = await getDb().select({ chainId: orders.chainId, hash: orders.orderHash }).from(orders)
+      .where(and(eq(orders.userAddress, body.wallet.toLowerCase()), isNotNull(orders.orderHash),
+        body.chainId === undefined ? undefined : eq(orders.chainId, body.chainId)))
+      .orderBy(desc(orders.createdAt)).limit(50);
+    const byChain = new Map<number, Set<Hex>>();
+    for (const { chainId, hash } of recent) {
+      if (!hash || !/^0x[0-9a-f]{64}$/i.test(hash) || !orderNetwork(chainId)) continue;
+      const hashes = byChain.get(chainId) ?? new Set<Hex>();
+      hashes.add(hash.toLowerCase() as Hex);
+      byChain.set(chainId, hashes);
+    }
+    let synced = 0;
+    for (const [chainId, hashes] of byChain) synced += await syncOrderFills(chainId, { orderHashes: [...hashes] });
+    return Response.json({ synced });
+  } catch {
+    return Response.json({ error: "Order history could not be synchronized. Try again shortly." }, { status: 503 });
+  }
 }

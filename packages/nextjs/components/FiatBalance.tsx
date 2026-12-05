@@ -95,7 +95,7 @@ export const FiatBalance: FC<FiatBalanceProps> = ({
       console.error("Error formatting raw balance:", error);
       return String(rawValue);
     }
-  }, [rawValue, effectiveDecimals, isNegative, tokenSymbol, maxRawDecimals]);
+  }, [rawValue, effectiveDecimals, isNegative, maxRawDecimals]);
 
   // Calculate the USD value. Using Number conversion for the final division preserves the decimals.
   const usdValue = useMemo(() => {

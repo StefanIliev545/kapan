@@ -4,22 +4,13 @@ const withBundleAnalyzer = require("@next/bundle-analyzer")({
   enabled: process.env.ANALYZE === "true",
 });
 
-/**
- * Common, prod and dev configs are defined separately to keep Vercel from
- * conflating different host rules. We export exactly one based on NODE_ENV.
- */
-
 /** @type {import('next').NextConfig} */
-const commonConfig = {
+const config = {
   reactStrictMode: true,
-  // reactCompiler disabled: incompatible with styled-jsx (causes hydration mismatch)
-  // See: https://github.com/vercel/next.js/issues/65995
-  typescript: {
-    ignoreBuildErrors: process.env.NEXT_PUBLIC_IGNORE_BUILD_ERROR === "true",
-  },
-  // NOTE: the `eslint` config key was removed — Next 16 no longer supports it (it logged an
-  // "Unrecognized key" warning). Lint runs via `yarn lint`, not the build.
-
+  // An explicit empty value lets the bundler discard the optional SDK import.
+  env: { NEXT_PUBLIC_PRIVY_APP_ID: process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim() || "" },
+  // Render MDX with the App Router JSX runtime, including during blog prerendering.
+  transpilePackages: ["next-mdx-remote"],
   experimental: {
     // Reduce webpack memory usage during builds (v15+)
     webpackMemoryOptimizations: true,
@@ -58,54 +49,21 @@ const commonConfig = {
       { protocol: "https", hostname: "xstocks-metadata.backed.fi", pathname: "/**" },
     ],
   },
-};
-
-/** @type {import('next').NextConfig} */
-const prodConfig = {
-  ...commonConfig,
   async rewrites() {
+    // Next matches the hostname (without its port) as a regular expression.
+    const host = process.env.NODE_ENV === "production" ? "app\\.kapan\\.finance" : "app\\.localhost";
     return {
-      beforeFiles: [
-        {
-          source: "/",
-          has: [{ type: "host", value: "app.kapan.finance" }],
-          destination: "/app",
-        },
-      ],
+      beforeFiles: [{ source: "/", has: [{ type: "host", value: host }], destination: "/app" }],
       afterFiles: [
         {
           source: "/:path((?!app/|api/|_next/|\\.well-known/|orders/|markets/|rates/|contracts/).*)",
-          has: [{ type: "host", value: "app.kapan.finance" }],
+          has: [{ type: "host", value: host }],
           destination: "/app/:path*",
         },
       ],
+      fallback: [],
     };
   },
 };
 
-/** @type {import('next').NextConfig} */
-const devConfig = {
-  ...commonConfig,
-  async rewrites() {
-    return {
-      beforeFiles: [
-        {
-          source: "/",
-          has: [{ type: "host", value: "app.localhost:3000" }],
-          destination: "/app",
-        },
-      ],
-      afterFiles: [
-        {
-          source: "/:path((?!app/|api/|_next/|\\.well-known/|orders/|markets/|rates/|contracts/).*)",
-          has: [{ type: "host", value: "app.localhost:3000" }],
-          destination: "/app/:path*",
-        },
-      ],
-    };
-  },
-};
-
-const finalConfig = process.env.NODE_ENV === "production" ? prodConfig : devConfig;
-
-module.exports = withBundleAnalyzer(finalConfig);
+module.exports = withBundleAnalyzer(config);

@@ -69,13 +69,10 @@ function buildSuppliedPositions(
   rows: MorphoPositionRow[],
   findYield: (address?: string, symbol?: string) => ExternalYield | undefined
 ): Array<{ balance: number; currentRate: number }> {
-  return rows.map((row) => {
+  return rows.flatMap((row) => {
     const collateralAddr = row.market.collateralAsset?.address?.toLowerCase() || "";
     const currentRate = getExternalTokenYield(row.collateralSymbol, collateralAddr, findYield);
-    return {
-      balance: row.collateralBalanceUsd,
-      currentRate,
-    };
+    return [{ balance: row.collateralBalanceUsd, currentRate }, { balance: row.supplyBalanceUsd, currentRate: row.supplyApy }];
   });
 }
 
@@ -167,7 +164,7 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
 
   // Use refresh hook for fast updates after transactions
   const refreshEnabled = hasLoadedOnce && marketsWithPositions.length > 0;
-  const { rows: refreshedRows, isFetching: isRefreshing, isLoading: isRefreshLoading, refetch: refetchPositions } = useMorphoPositionsRefresh(
+  const { rows: refreshedRows, hasSnapshot, refetch: refetchPositions } = useMorphoPositionsRefresh(
     marketsWithPositions,
     effectiveChainId,
     refreshEnabled // Only enable after initial load
@@ -180,18 +177,10 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
     refreshEnabled
   );
 
-  // Prioritize on-chain data over API data
-  // The API (GraphQL) lags, so once on-chain query completes, trust it even if empty
-  const rows = useMemo(() => {
-    // If refresh is enabled and has completed (not loading/fetching), trust on-chain result
-    // This ensures that if on-chain shows no position but API does, we show no position
-    if (refreshEnabled && !isRefreshLoading && !isRefreshing && refreshedRows.length > 0) {
-      return refreshedRows;
-    }
-    // Fall back to API data before on-chain query completes or if on-chain returned empty
-    // (avoids flash of "no positions" while on-chain data is loading)
-    return apiRows;
-  }, [refreshedRows, apiRows, isRefreshing, isRefreshLoading, refreshEnabled]);
+  const rows = refreshEnabled && hasSnapshot ? refreshedRows : apiRows;
+  const pricesComplete = rows.every(row =>
+    (row.collateralBalance === 0n || (row.market.collateralAsset?.priceUsd ?? 0) > 0) &&
+    ((row.borrowBalance === 0n && row.supplyBalance === 0n) || (row.market.loanAsset?.priceUsd ?? 0) > 0));
 
   // Compute totals and metrics using extracted helper
   const metrics = useMemo(
@@ -211,8 +200,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
     // `totalBorrowed` off the same `metrics` object, computed by
     // `calculateNetYieldMetrics`. Header now equals dashboard, by
     // construction.
-    setProtocolTotals("Morpho", metrics.totalSupplied, metrics.totalBorrowed);
-  }, [hasLoadedOnce, metrics.totalSupplied, metrics.totalBorrowed, setProtocolTotals, effectiveChainId]);
+    setProtocolTotals("Morpho", metrics.totalSupplied, metrics.totalBorrowed, pricesComplete);
+  }, [hasLoadedOnce, pricesComplete, metrics.totalSupplied, metrics.totalBorrowed, setProtocolTotals, effectiveChainId]);
 
   const hasPositions = rows.length > 0;
 

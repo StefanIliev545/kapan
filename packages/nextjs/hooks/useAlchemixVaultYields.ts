@@ -33,18 +33,9 @@ export interface VaultYieldMap {
 
 async function fetchAlchemixVaultYields(chainId: number): Promise<VaultYieldMap> {
   if (chainId <= 0) return {};
-  try {
-    const res = await fetch(`/api/alchemix/${chainId}/vault-yields`);
-    if (!res.ok) {
-      console.warn(`[useAlchemixVaultYields] /api/alchemix/${chainId}/vault-yields ${res.status}`);
-      return {};
-    }
-    const json = await res.json();
-    return (json?.yields ?? {}) as VaultYieldMap;
-  } catch (err) {
-    console.warn("[useAlchemixVaultYields] fetch failed:", err);
-    return {};
-  }
+  const res = await fetch(`/api/alchemix/${chainId}/vault-yields`);
+  if (!res.ok) throw new Error("Historical vault yields are unavailable");
+  return (await res.json()).yields as VaultYieldMap;
 }
 
 export function useAlchemixVaultYields(chainId: number) {

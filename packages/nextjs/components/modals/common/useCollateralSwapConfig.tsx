@@ -11,10 +11,12 @@
  * - Handle protocol-specific instruction building
  */
 
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useState, useMemo, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { applySlippageReduction } from "~~/utils/slippage";
 import { useDebounceValue } from "usehooks-ts";
-import { track } from "@vercel/analytics";
-import { formatUnits, parseUnits, type Address, encodeAbiParameters } from "viem";
+import { track } from "~~/utils/analytics";
+import { formatUnits, type Address, encodeAbiParameters } from "viem";
 import { useAccount, useWalletClient, usePublicClient } from "wagmi";
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { Tooltip } from "@radix-ui/themes";
@@ -90,7 +92,7 @@ import { ExecutionTypeToggle } from "./ExecutionTypeToggle";
 
 // Types
 import type { SwapAsset, SwapRouter } from "../SwapModalShell";
-import { resolveSwapRouter } from "./swapRouterUtils";
+import { resolveSwapRouter, extractSwapDataForRouter } from "./swapRouterUtils";
 import type { SwapOperationConfig, UseCollateralSwapConfigProps, ExecutionType, FlashLoanInfo, LimitOrderConfig, FlashLoanConfig } from "./swapConfigTypes";
 import type { MorphoMarket } from "~~/hooks/useMorphoLendingPositions";
 import type { TransactionReceipt } from "~~/utils/transactionSimulation";
@@ -119,10 +121,10 @@ function calculateQuoteAmount(
     isMax: boolean,
     providerEnum: FlashLoanProvider | undefined
 ): string {
-    const decimals = selectedFrom?.decimals || 18;
+    const decimals = selectedFrom?.decimals ?? 18;
     const baseAmount = isMax && selectedFrom?.rawBalance
         ? selectedFrom.rawBalance
-        : parseUnits(amountIn || "0", decimals);
+        : (parseAmount(amountIn, decimals).value ?? 0n);
 
     const isAaveWithMax = isMax && providerEnum === FlashLoanProvider.Aave;
 
@@ -555,8 +557,7 @@ function computeMinBuyAmount(
     }
 
     const slippageToUse = executionType === "limit" ? limitSlippage : slippage;
-    const bufferBps = BigInt(Math.round(slippageToUse * 100));
-    const minRaw = (bestQuote.amount * (10000n - bufferBps)) / 10000n;
+    const minRaw = applySlippageReduction(bestQuote.amount, slippageToUse);
     return { raw: minRaw, formatted: formatUnits(minRaw, selectedTo.decimals) };
 }
 
@@ -577,7 +578,7 @@ function computeProportionalDebt(
     if (isMax) {
         return undefined;
     }
-    const amount = parseUnits(amountIn || "0", decimals ?? 18);
+    const amount = parseAmount(amountIn, decimals ?? 18).value ?? 0n;
     if (amount === 0n) {
         return undefined;
     }
@@ -625,7 +626,7 @@ function buildTargetAssets(
             .map(m => ({
                 symbol: m.collateralAsset?.symbol || "???",
                 address: (m.collateralAsset?.address || "") as Address,
-                decimals: m.collateralAsset?.decimals || 18,
+                decimals: m.collateralAsset?.decimals ?? 18,
                 rawBalance: 0n,
                 balance: 0,
                 icon: tokenNameToLogo(m.collateralAsset?.symbol?.toLowerCase() || ""),
@@ -721,29 +722,6 @@ function computeMarketRate(
     return buyAmountFloat / sellAmountFloat;
 }
 
-/**
- * Extracts swap data and validates adapter availability for the given router.
- * Returns null if the required data is missing.
- */
-function extractSwapDataForRouter(
-    swapRouter: SwapRouter,
-    oneInchQuote: { tx: { data: string } } | undefined,
-    pendleQuote: { transaction: { data: string } } | undefined,
-    activeAdapter: { address: string } | undefined,
-    pendleAdapter: { address: string } | undefined,
-): { swapData: string; minOut: string } | null {
-    if (swapRouter === "1inch" || swapRouter === "kyber") {
-        if (!oneInchQuote || !activeAdapter) {
-            return null;
-        }
-        return { swapData: oneInchQuote.tx.data, minOut: "1" };
-    }
-
-    if (!pendleQuote || !pendleAdapter) {
-        return null;
-    }
-    return { swapData: pendleQuote.transaction.data, minOut: "1" };
-}
 
 /**
  * Resolves the active swap adapter based on the current router selection.
@@ -1267,7 +1245,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
     );
 
     const amountOut = useMemo(
-        () => computeAmountOut(executionType, useCustomBuyAmount, customBuyAmount, bestQuote, swapRouter, oneInchQuote, pendleQuote, selectedTo?.decimals || 18),
+        () => computeAmountOut(executionType, useCustomBuyAmount, customBuyAmount, bestQuote, swapRouter, oneInchQuote, pendleQuote, selectedTo?.decimals ?? 18),
         [executionType, bestQuote, swapRouter, oneInchQuote, pendleQuote, selectedTo?.decimals, useCustomBuyAmount, customBuyAmount],
     );
 
@@ -1457,7 +1435,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
             return [];
         }
 
-        const swapDataResult = extractSwapDataForRouter(swapRouter, oneInchQuote, pendleQuote, activeAdapter, pendleAdapter);
+        const swapDataResult = extractSwapDataForRouter(swapRouter, oneInchQuote, pendleQuote, activeAdapter, pendleAdapter, slippage);
         if (!swapDataResult) {
             return [];
         }
@@ -1507,7 +1485,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
         );
     }, [
         selectedFrom, selectedTo, userAddress, swapRouter, oneInchQuote, pendleQuote,
-        activeAdapter, pendleAdapter, selectedProvider, isMorpho, oldMorphoContextEncoded,
+        activeAdapter, pendleAdapter, slippage, selectedProvider, isMorpho, oldMorphoContextEncoded,
         newMorphoContextEncoded, debtTokenAddress, amountInBigInt, isMax, proportionalDebtAmount,
         isEuler, oldEulerContextEncoded, newEulerContextEncoded, buildCollateralSwapFlow,
         protocolName, amountIn, context, currentDebtBalance
@@ -1595,7 +1573,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
                 chain: null,
             });
 
-            const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+            const receipt = await waitForSuccessfulReceipt(publicClient, { hash: txHash });
             receipts.push(receipt);
             notification.remove(stepNotificationId as string);
         }
@@ -1701,7 +1679,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
     // Only block if Morpho debt info hasn't loaded yet (undefined), not if debt is 0
     const morphoDebtInfoNotLoaded = computeMorphoDebtInfoNotLoaded(isMorpho, isMax, amountIn, currentDebtBalance);
 
-    const canSubmitMarket = computeCanSubmitMarket(hasQuote, hasAdapter, amountIn, morphoDebtInfoNotLoaded);
+    const canSubmitMarket = !isQuoteLoading && amountInBigInt > 0n && amountInBigInt <= (selectedFrom?.rawBalance ?? 0n) && computeCanSubmitMarket(hasQuote, hasAdapter, amountIn, morphoDebtInfoNotLoaded);
     const canSubmitLimit = computeCanSubmitLimit(selectedFrom, selectedTo, amountIn, conditionalOrderReady, cowFlashLoanInfo, limitPriceTriggerAddress, conditionalOrderTriggerParams, morphoDebtInfoNotLoaded);
     const canSubmit = executionType === "limit" ? canSubmitLimit : canSubmitMarket;
 
@@ -2002,7 +1980,7 @@ export function useCollateralSwapConfig(props: UseCollateralSwapConfigProps): Sw
         executionType, setExecutionType, cowAvailable, conditionalOrderReady, isQuoteLoading,
         marketRate, selectedFrom, selectedTo, minBuyAmount, numChunks,
         amountInBigInt, slippage, priceImpact, amountOut, flashLoanProviders,
-        selectedProvider, liquidityData, swapRouter, oneInchAvailable, pendleAvailable,
+        selectedProvider, liquidityData, swapRouter, oneInchAvailable, kyberAvailable, pendleAvailable, costBreakdown,
         setSelectedProvider, setSlippage, setSwapRouter
     ]);
 

@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getAccount } from "@wagmi/core";
+import type { Address, Hex } from "viem";
+import { useConfig, useSignMessage } from "wagmi";
 import { referralKeys } from "~~/utils/referral";
+import { buildReferralMessage, isReferralChain } from "~~/utils/referralConsent";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -78,11 +82,19 @@ async function validateReferralCode(code: string): Promise<ValidateCodeResponse>
   return res.json();
 }
 
-async function registerReferral(refereeWallet: string, referralCode: string): Promise<RegisterReferralResponse> {
+interface ReferralRequest {
+  refereeWallet: Address;
+  referralCode: string;
+  chainId: number;
+}
+
+async function registerReferral(
+  proof: ReferralRequest & { expiresAt: number; signature: Hex },
+): Promise<RegisterReferralResponse> {
   const res = await fetch("/api/referral/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refereeWallet, referralCode }),
+    body: JSON.stringify(proof),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -195,23 +207,52 @@ export function useValidateReferralCode(code: string | undefined, options?: { en
 export function useRegisterReferral() {
   const queryClient = useQueryClient();
 
+  const config = useConfig();
+  const { signMessageAsync } = useSignMessage();
+
   const mutation = useMutation({
-    mutationFn: ({ refereeWallet, referralCode }: { refereeWallet: string; referralCode: string }) =>
-      registerReferral(refereeWallet, referralCode),
-    onSuccess: (_, { refereeWallet }) => {
-      // Invalidate stats to reflect the new referral
-      queryClient.invalidateQueries({ queryKey: referralKeys.stats(refereeWallet) });
+    retry: false,
+    mutationFn: async (request: ReferralRequest) => {
+      const { refereeWallet, referralCode, chainId } = request;
+      if (!isReferralChain(chainId)) throw new Error("Switch to a supported EVM network to accept this referral.");
+      const code = await validateReferralCode(referralCode);
+      if (!code.valid) throw new Error(code.reason || "Referral code unavailable.");
+      if (code.referrerAddress?.toLowerCase() === refereeWallet.toLowerCase()) {
+        throw new Error("Choose a referral code from a different wallet.");
+      }
+
+      function checkWallet() {
+        const account = getAccount(config);
+        if (
+          !account.isConnected ||
+          account.chainId !== chainId ||
+          account.address?.toLowerCase() !== refereeWallet.toLowerCase()
+        ) {
+          throw new Error("Your wallet or network changed. Review the referral and try again.");
+        }
+      }
+      checkWallet();
+      const expiresAt = Math.floor(Date.now() / 1000) + 300;
+      const message = buildReferralMessage({ wallet: refereeWallet, code: referralCode, chainId, expiresAt });
+      let signature: Hex;
+      try {
+        signature = await signMessageAsync({ account: refereeWallet, message });
+      } catch {
+        throw new Error("Wallet signature was not completed. You can try again.");
+      }
+      checkWallet();
+      return registerReferral({ ...request, expiresAt, signature });
+    },
+    onSettled: (_, __, { refereeWallet }) => {
+      void queryClient.invalidateQueries({ queryKey: referralKeys.stats(refereeWallet) });
     },
   });
 
   return {
     register: mutation.mutate,
-    registerAsync: mutation.mutateAsync,
     isLoading: mutation.isPending,
-    isError: mutation.isError,
     error: mutation.error?.message ?? null,
-    data: mutation.data,
-    reset: mutation.reset,
+    request: mutation.variables,
   };
 }
 

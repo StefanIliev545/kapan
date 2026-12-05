@@ -1,116 +1,58 @@
-/* eslint-disable sonarjs/no-duplicate-string */
-import { renderHook } from "@testing-library/react";
 import { useAutoConnect } from "../useAutoConnect";
-import { useConnect } from "@starknet-react/core";
-import { useReadLocalStorage } from "usehooks-ts";
-import scaffoldConfig from "~~/scaffold.config";
-import { burnerAccounts } from "@scaffold-stark/stark-burner";
+import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the dependencies
-vi.mock("usehooks-ts", () => ({
-  useReadLocalStorage: vi.fn(),
+const { connect, connectors, config } = vi.hoisted(() => ({
+  connect: vi.fn(),
+  connectors: [{ id: "wallet-1" }, { id: "burner-wallet", burnerAccount: { address: "0x456" } }],
+  config: { walletAutoConnect: true, autoConnectTTL: 60_000 },
 }));
-
-vi.mock("@starknet-react/core", () => ({
-  useConnect: vi.fn(),
-}));
-
-vi.mock("~~/scaffold.config", () => ({
-  default: {
-    walletAutoConnect: true,
-  },
-}));
-
-vi.mock("@scaffold-stark/stark-burner", () => ({
-  burnerAccounts: [{ address: "0x123" }, { address: "0x456" }],
-  BurnerConnector: vi.fn(),
-}));
+vi.mock("@starknet-react/core", () => ({ useConnect: () => ({ connect, connectors: [...connectors] }) }));
+vi.mock("~~/scaffold.config", () => ({ default: config }));
+vi.mock("~~/utils/starkConstants", () => ({ LAST_CONNECTED_TIME_LOCALSTORAGE_KEY: "lastConnectedTime" }));
 
 describe("useAutoConnect", () => {
-  let mockConnect: ReturnType<typeof vi.fn>;
-  let mockConnectors: any[];
-
   beforeEach(() => {
-    mockConnect = vi.fn();
-    mockConnectors = [
-      { id: "wallet-1" },
-      { id: "burner-wallet", burnerAccount: null },
-    ];
-    (useConnect as ReturnType<typeof vi.fn>).mockReturnValue({
-      connect: mockConnect,
-      connectors: mockConnectors,
-    });
-    vi.spyOn(scaffoldConfig, "walletAutoConnect", "get").mockReturnValue(true);
+    config.walletAutoConnect = true;
+    connect.mockClear();
+    localStorage.setItem("lastConnectedTime", String(Date.now()));
+  });
+  afterEach(() => localStorage.clear());
+
+  it.each(["wallet-1", JSON.stringify("wallet-1"), JSON.stringify({ id: "wallet-1" })])(
+    "reconnects a recent session exactly once for stored value %s",
+    value => {
+      localStorage.setItem("lastUsedConnector", value);
+      const { rerender } = renderHook(useAutoConnect);
+      rerender();
+      expect(connect).toHaveBeenCalledOnce();
+      expect(connect).toHaveBeenCalledWith({ connector: connectors[0] });
+    },
+  );
+
+  it("reuses the configured burner connector for a legacy saved account", () => {
+    localStorage.setItem("lastUsedConnector", JSON.stringify({ id: "burner-wallet", ix: 1 }));
+    renderHook(useAutoConnect);
+    expect(connect).toHaveBeenCalledWith({ connector: connectors[1] });
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
+  it("honors the reconnect preference", () => {
+    config.walletAutoConnect = false;
+    localStorage.setItem("lastUsedConnector", "wallet-1");
+    renderHook(useAutoConnect);
+    expect(connect).not.toHaveBeenCalled();
   });
 
-  it("should auto-connect if walletAutoConnect is enabled and a saved connector exists", () => {
-    vi.mocked(useReadLocalStorage).mockReturnValue({ id: "wallet-1" });
-
-    renderHook(() => useAutoConnect());
-
-    expect(mockConnect).toHaveBeenCalledWith({
-      connector: expect.objectContaining({ id: "wallet-1" }),
-    });
+  it.each(["unknown", ""])("ignores missing or unavailable connector %s", value => {
+    if (value) localStorage.setItem("lastUsedConnector", value);
+    renderHook(useAutoConnect);
+    expect(connect).not.toHaveBeenCalled();
   });
 
-  it("should not auto-connect if walletAutoConnect is disabled", () => {
-    vi.spyOn(scaffoldConfig, "walletAutoConnect", "get").mockReturnValue(
-      false as true,
-    );
-    vi.mocked(useReadLocalStorage).mockReturnValue({ id: "wallet-1" });
-
-    renderHook(() => useAutoConnect());
-
-    expect(mockConnect).not.toHaveBeenCalled();
-  });
-
-  it("should auto-connect to the burner wallet and set burnerAccount if savedConnector exists", () => {
-    vi.mocked(useReadLocalStorage).mockReturnValue({
-      id: "burner-wallet",
-      ix: 1,
-    });
-    mockConnectors = [
-      { id: "wallet-1" },
-      {
-        id: "burner-wallet",
-        burnerAccount: burnerAccounts[1],
-      },
-    ];
-    (useConnect as ReturnType<typeof vi.fn>).mockReturnValue({
-      connect: mockConnect,
-      connectors: mockConnectors,
-    });
-
-    renderHook(() => useAutoConnect());
-
-    expect(mockConnect).toHaveBeenCalledWith({
-      connector: expect.objectContaining({
-        id: "burner-wallet",
-        burnerAccount: burnerAccounts[1],
-      }),
-    });
-  });
-
-  it("should not connect if there is no saved connector", () => {
-    vi.mocked(useReadLocalStorage).mockReturnValue(null);
-
-    renderHook(() => useAutoConnect());
-
-    expect(mockConnect).not.toHaveBeenCalled();
-  });
-
-  it("should not connect if saved connector is not found in the connectors list", () => {
-    vi.mocked(useReadLocalStorage).mockReturnValue({
-      id: "non-existent-connector",
-    });
-
-    renderHook(() => useAutoConnect());
-
-    expect(mockConnect).not.toHaveBeenCalled();
+  it.each(["1", "invalid", ""])("ignores expired or invalid connection time %s", time => {
+    localStorage.setItem("lastUsedConnector", "wallet-1");
+    localStorage.setItem("lastConnectedTime", time);
+    renderHook(useAutoConnect);
+    expect(connect).not.toHaveBeenCalled();
   });
 });

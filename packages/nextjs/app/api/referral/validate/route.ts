@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, referralCodes } from "~~/lib/db";
+import { getDb, referralCodes } from "~~/lib/db";
 import { formatReferralCode, isValidReferralCode } from "~~/utils/referral";
 
 /**
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const formattedCode = formatReferralCode(code);
 
   try {
-    const [row] = await db
+    const [row] = await getDb()
       .select({ walletAddress: referralCodes.walletAddress })
       .from(referralCodes)
       .where(eq(referralCodes.code, formattedCode))

@@ -6,6 +6,7 @@ import { MorphoProtocolView } from "../MorphoProtocolView";
 
 const mocks = vi.hoisted(() => ({
   lendingPositions: vi.fn(),
+  hasSnapshot: false,
   refetchApiPositions: vi.fn(),
   refetchMarkets: vi.fn(),
   refetchBrowseMarkets: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("~~/hooks/useMorphoLendingPositions", () => ({
 vi.mock("~~/hooks/useMorphoPositionsRefresh", () => ({
   useMorphoPositionsRefresh: () => ({
     rows: [],
+    hasSnapshot: mocks.hasSnapshot,
     isFetching: false,
     isLoading: false,
     refetch: mocks.refetchOnChainPositions,
@@ -93,11 +95,24 @@ function lendingResult(overrides: Record<string, unknown> = {}) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.hasSnapshot = false;
   mocks.lendingPositions.mockReturnValue(lendingResult());
 });
 
 afterEach(cleanup);
 describe("Morpho variable-position loading failures", () => {
+  it("counts supplied loan tokens and clears a closed market when the gateway confirms zero", () => {
+    mocks.lendingPositions.mockReturnValue(lendingResult({ hasLoadedOnce: true, positionsError: null, rows: [{
+      key: "USDC loan", market: { loanAsset: { priceUsd: 1 } }, collateralSymbol: "?",
+      collateralBalance: 0n, collateralBalanceUsd: 0, supplyBalance: 4000000n, supplyBalanceUsd: 4, supplyApy: 5,
+      hasDebt: false, borrowBalance: 0n,
+    }] }));
+    const { rerender } = render(<MorphoProtocolView chainId={8453} />);
+    expect(mocks.setProtocolTotals).toHaveBeenLastCalledWith("Morpho", 4, 0, true);
+    mocks.hasSnapshot = true;
+    rerender(<MorphoProtocolView chainId={8453} />);
+    expect(mocks.setProtocolTotals).toHaveBeenLastCalledWith("Morpho", 0, 0, true);
+  });
   it("shows an alert while collapsed and retries the API rather than the fast on-chain refresh", () => {
     render(<MorphoProtocolView chainId={8453} />);
     expect(screen.getByRole("alert").textContent).toContain("Variable-rate positions could not be loaded.");

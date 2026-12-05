@@ -7,6 +7,7 @@
  * - Gas estimation utilities
  */
 
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import type { PublicClient, Address, Hex, WalletClient } from "viem";
 import { simulateTransaction, formatErrorForDisplay, decodeRevertReason } from "./errorDecoder";
 
@@ -165,7 +166,7 @@ export async function executeSequentialTransactions(
       hashes.push(hash);
 
       // Wait for confirmation and store receipt
-      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      const receipt = await waitForSuccessfulReceipt(publicClient, { hash });
       receipts.push(receipt);
       onProgress?.(i + 1, calls.length, "confirmed");
     } catch (execError: unknown) {

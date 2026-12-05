@@ -43,6 +43,8 @@ export interface GatewayWithRiskParamsResult extends GatewayContractResult {
   effectiveLltvBps: bigint;
   /** Whether risk params are loading */
   isLoadingRiskParams: boolean;
+  maxBorrowLtvBps: bigint;
+  hasRiskData: boolean;
 }
 
 /**
@@ -99,7 +101,7 @@ export function useGatewayWithRiskParams(
   // Use the provided marketOrToken or default to the gateway address
   const marketAddress = marketOrToken ?? address;
 
-  const { ltvBps, lltvBps, isLoading: isLoadingRiskParams } = useRiskParams({
+  const { ltvBps, lltvBps, maxBorrowLtvBps, hasRiskData, isLoading: isLoadingRiskParams } = useRiskParams({
     gateway: address,
     gatewayAbi: abi,
     marketOrToken: marketAddress,
@@ -121,6 +123,8 @@ export function useGatewayWithRiskParams(
     lltvBps,
     effectiveLltvBps,
     isLoadingRiskParams,
+    maxBorrowLtvBps,
+    hasRiskData,
   };
 }
 

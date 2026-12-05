@@ -46,6 +46,9 @@ interface MorphoPosition {
   borrowShares: string;
   borrowAssets: number;
   collateral: number;
+  supplyAssetsRaw: string;
+  borrowAssetsRaw: string;
+  collateralRaw: string;
   healthFactor: number | null;
 }
 
@@ -261,6 +264,12 @@ function mapApiMarket(m: any): MorphoMarket {
   };
 }
 
+function exactUnits(value: unknown): string {
+  if (typeof value === "string" && /^\d+$/.test(value)) return value;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value);
+  throw new Error("Missing or invalid raw position balance");
+}
+
 /**
  * Flatten a `marketPositions.items` entry into our internal MorphoPosition. The API nests
  * amounts under `state` as BigInt-strings; we coerce asset/collateral balances to numbers
@@ -275,6 +284,9 @@ function mapApiPosition(item: any): MorphoPosition {
     borrowShares: String(state.borrowShares ?? "0"),
     borrowAssets: Number(state.borrowAssets ?? 0),
     collateral: Number(state.collateral ?? 0),
+    supplyAssetsRaw: exactUnits(state.supplyAssets),
+    borrowAssetsRaw: exactUnits(state.borrowAssets),
+    collateralRaw: exactUnits(state.collateral),
     healthFactor: item.healthFactor ?? null,
   };
 }
@@ -316,6 +328,9 @@ function convertOnChainToPosition(
     borrowShares: "0",
     borrowAssets: Number(borrowBalance),
     collateral: Number(collateralBalance),
+    supplyAssetsRaw: supplyBalance.toString(),
+    borrowAssetsRaw: borrowBalance.toString(),
+    collateralRaw: collateralBalance.toString(),
     healthFactor,
   };
 }
@@ -326,6 +341,7 @@ async function fetchMarkets(chainId: number): Promise<MorphoMarket[]> {
   const response = await fetch(MORPHO_GRAPHQL_API, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(12_000),
     body: JSON.stringify({
       query: LISTED_MARKETS_QUERY,
       variables: { chainId, first: 500 },
@@ -343,6 +359,7 @@ async function fetchGraphQLPositions(
   const response = await fetch(MORPHO_GRAPHQL_API, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(12_000),
     body: JSON.stringify({
       query: USER_POSITIONS_QUERY,
       variables: {
@@ -469,7 +486,7 @@ function mergePositions(
 
   for (const gqlPos of graphQLPositions) {
     const uniqueKey = gqlPos.market.uniqueKey.toLowerCase();
-    if (merged.has(uniqueKey)) continue;
+    if (onChainPositions.has(uniqueKey)) continue; // An observed zero balance supersedes stale indexed data.
     if (gqlPos.collateral > 0 || gqlPos.borrowAssets > 0 || gqlPos.supplyAssets > 0) {
       merged.set(uniqueKey, gqlPos);
     }
@@ -485,15 +502,15 @@ export async function GET(
   { params }: { params: Promise<{ chainId: string }> }
 ) {
   const { chainId: chainIdStr } = await params;
-  const chainId = parseInt(chainIdStr, 10);
+  const chainId = Number(chainIdStr);
 
-  if (!Number.isFinite(chainId) || chainId <= 0) {
+  if (!/^\d+$/.test(chainIdStr) || !Number.isSafeInteger(chainId) || chainId <= 0) {
     return NextResponse.json({ error: "Invalid chainId" }, { status: 400 });
   }
 
   const userAddress = request.nextUrl.searchParams.get("user");
-  if (!userAddress) {
-    return NextResponse.json({ error: "Missing user address" }, { status: 400 });
+  if (!userAddress || !/^0x[0-9a-f]{40}$/i.test(userAddress)) {
+    return NextResponse.json({ error: "Invalid user address" }, { status: 400 });
   }
 
   const debug = request.nextUrl.searchParams.get("debug") === "true";

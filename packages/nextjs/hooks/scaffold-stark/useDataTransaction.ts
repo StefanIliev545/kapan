@@ -1,158 +1,88 @@
-import { useMemo, useState, useEffect, useCallback } from "react";
-import { RpcProvider } from "starknet";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTargetNetwork } from "./useTargetNetwork";
-import { fetchPrice } from "~~/services/web3/PriceService";
+import { RpcProvider } from "starknet";
+import { fetchTokenPrices } from "~~/hooks/useTokenPrice";
 
-interface BlockData {
-  transaction: number;
-  blockStatus: string | undefined;
-  blockNumber: number;
-  blockHash: string;
-  blockVersion: string;
-  blockTimestamp: number;
-  blockTransactions: string[];
-  parentBlockHash: string;
-  totalTransactions: number;
-  tps: number | null;
-  gasprice: string;
-  gaspricefri: string;
-  timeDiff: number | null;
-  averageFeeUSD: string;
+type BlockWithReceipts = Awaited<ReturnType<RpcProvider["getBlockWithReceipts"]>>;
+
+async function getAverageFeeUSD(transactions: BlockWithReceipts["transactions"]): Promise<string | null> {
+  if (!transactions.length) return "0.0000";
+  const totals = { eth: 0n, strk: 0n };
+  for (const { receipt } of transactions) {
+    const fee = receipt.actual_fee;
+    if (fee.unit === "FRI") totals.strk += BigInt(fee.amount);
+    else if (fee.unit === "WEI") totals.eth += BigInt(fee.amount);
+    else return null;
+  }
+  const charged = (["eth", "strk"] as const).filter(token => totals[token] > 0n);
+  if (!charged.length) return "0.0000";
+  try {
+    const prices = await fetchTokenPrices(charged);
+    if (charged.some(token => !Number.isFinite(prices[token]) || prices[token] <= 0)) return null;
+    const dollars = charged.reduce((sum, token) => sum + (Number(totals[token]) / 1e18) * prices[token], 0);
+    return (dollars / transactions.length).toFixed(4);
+  } catch {
+    return null;
+  }
+}
+
+async function readBlock(provider: RpcProvider, blockNumber: number) {
+  const [block, previous] = await Promise.all([
+    provider.getBlockWithReceipts(blockNumber),
+    blockNumber > 0 ? provider.getBlock(blockNumber - 1) : null,
+  ]);
+  if (block.block_hash === undefined) throw new Error("Block has not been confirmed");
+  const timeDiff = previous ? block.timestamp - previous.timestamp : null;
+  const blockTransactions = block.transactions.map(({ receipt }) => receipt.transaction_hash);
+  return {
+    transaction: blockTransactions.length,
+    blockStatus: block.status,
+    blockNumber,
+    blockHash: block.block_hash,
+    blockVersion: block.starknet_version,
+    blockTimestamp: block.timestamp,
+    blockTransactions,
+    parentBlockHash: block.parent_hash,
+    totalTransactions: blockTransactions.length,
+    tps: timeDiff !== null && timeDiff > 0 ? blockTransactions.length / timeDiff : null,
+    gasprice: block.l1_gas_price.price_in_wei,
+    gaspricefri: block.l1_gas_price.price_in_fri,
+    timeDiff,
+    averageFeeUSD: await getAverageFeeUSD(block.transactions),
+  };
 }
 
 export const useDataTransaction = (blockNumber: number) => {
   const { targetNetwork } = useTargetNetwork();
-  const [blockData, setBlockData] = useState<BlockData | null>(null);
+  const rpcUrl = targetNetwork.rpcUrls.public.http[0];
+  const provider = useMemo(() => new RpcProvider({ nodeUrl: rpcUrl }), [rpcUrl]);
+  const [blockData, setBlockData] = useState<Awaited<ReturnType<typeof readBlock>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isEnabled, setIsEnabled] = useState(true);
+  const request = useRef(0);
 
-  const publicClient = useMemo(() => {
-    return new RpcProvider({
-      nodeUrl: targetNetwork.rpcUrls.public.http[0],
-    });
-  }, [targetNetwork.rpcUrls.public.http]);
-
-  const getEstimatedTxTime = useCallback(
-    async (blockIdentifier: number): Promise<number | null> => {
-      try {
-        if (blockIdentifier <= 0) {
-          // No previous block exists
-          return null;
-        }
-
-        const currentBlock = await publicClient.getBlock(blockIdentifier);
-        const prevBlockNumber = blockIdentifier - 1;
-        const prevBlock = await publicClient.getBlock(prevBlockNumber);
-
-        if (!currentBlock || !prevBlock) {
-          return null;
-        }
-
-        return currentBlock.timestamp - prevBlock.timestamp;
-      } catch (error) {
-        console.error("Error on getting estimated time:", error);
-        return null;
-      }
-    },
-    [publicClient],
-  );
-
-  const calculateAverageFee = useCallback(
-    async (blockIdentifier: number): Promise<number> => {
-      try {
-        const blockTxHashes =
-          await publicClient.getBlockWithTxHashes(blockIdentifier);
-        const txHashes = blockTxHashes.transactions;
-
-        if (!txHashes || txHashes.length === 0) return 0;
-
-        let totalFeeFri = BigInt(0);
-        for (const txHash of txHashes) {
-          const receipt: any = await publicClient.getTransactionReceipt(txHash);
-          if (receipt?.actual_fee) {
-            totalFeeFri += BigInt(receipt.actual_fee.amount);
-          }
-        }
-
-        const totalFee = Number(totalFeeFri) / 1e18;
-
-        const starkPriceInUSD = await fetchPrice();
-
-        const averageFeeUSD = (totalFee * starkPriceInUSD) / txHashes.length;
-
-        return averageFeeUSD;
-      } catch (error) {
-        console.error("Error calculating average fee:", error);
-        return 0;
-      }
-    },
-    [publicClient],
-  );
-
-  const fetchBlockData = useCallback(async () => {
+  const refetch = useCallback(async () => {
+    const id = ++request.current;
+    setError(null);
     try {
-      setError(null);
-      const currentBlock = await publicClient.getBlock(blockNumber);
-
-      const prevBlockNumber = blockNumber - 1;
-      let tps: number | null = null;
-
-      if (prevBlockNumber >= 0) {
-        const prevBlock = await publicClient.getBlock(prevBlockNumber);
-        if (currentBlock && prevBlock) {
-          const currentTxCount = currentBlock.transactions?.length || 0;
-          const timeDiffBetweenBlocks =
-            currentBlock.timestamp - prevBlock.timestamp;
-
-          tps =
-            timeDiffBetweenBlocks > 0
-              ? currentTxCount / timeDiffBetweenBlocks
-              : null;
-        }
-      }
-
-      const timeDiff = await getEstimatedTxTime(blockNumber);
-      const averageFeeUSD = await calculateAverageFee(blockNumber);
-
-      const data: BlockData = {
-        transaction: currentBlock.transactions?.length || 0,
-        blockStatus: currentBlock.status,
-        blockNumber: blockNumber,
-        blockHash: currentBlock.sequencer_address,
-        blockVersion: currentBlock.starknet_version,
-        blockTimestamp: currentBlock.timestamp,
-        blockTransactions: currentBlock.transactions || [],
-        parentBlockHash: currentBlock.parent_hash ?? "",
-        totalTransactions: currentBlock.transactions?.length || 0,
-        tps,
-        gasprice: currentBlock.l1_gas_price.price_in_wei,
-        gaspricefri: currentBlock.l1_gas_price.price_in_fri,
-        timeDiff: timeDiff !== null ? timeDiff : null,
-        averageFeeUSD: averageFeeUSD.toFixed(4),
-      };
-
-      setBlockData(data);
-    } catch (e: any) {
-      console.error("Error fetching block data:", e);
-      setError(e.message || "Failed to fetch block data");
+      const block = await readBlock(provider, blockNumber);
+      if (id === request.current) setBlockData(block);
+    } catch (e) {
+      if (id === request.current) setError(e instanceof Error ? e.message : "Failed to fetch block data");
     }
-  }, [publicClient, getEstimatedTxTime, calculateAverageFee, blockNumber]);
+  }, [provider, blockNumber]);
 
   useEffect(() => {
-    if (isEnabled) {
-      fetchBlockData();
-    }
-  }, [fetchBlockData, isEnabled]);
+    setBlockData(null);
+    setError(null);
+  }, [provider, blockNumber]);
 
-  const toggleFetching = () => {
-    setIsEnabled((prev) => !prev);
-  };
+  useEffect(() => {
+    if (isEnabled) void refetch();
+    return () => {
+      request.current += 1;
+    };
+  }, [refetch, isEnabled]);
 
-  return {
-    blockData,
-    error,
-    refetch: fetchBlockData,
-    isEnabled,
-    toggleFetching,
-  };
+  return { blockData, error, refetch, isEnabled, toggleFetching: () => setIsEnabled(value => !value) };
 };

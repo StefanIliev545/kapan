@@ -64,7 +64,7 @@ export const useRepayModal = ({
 
   // Calculate the "before" value (current debt in human-readable form)
   const before = useMemo(() => {
-    return effectiveDecimals ? Number(formatUnits(debtBalance, effectiveDecimals)) : 0;
+    return Number(formatUnits(debtBalance, effectiveDecimals));
   }, [debtBalance, effectiveDecimals]);
 
   // Calculate the 101% bump for max repay buffer

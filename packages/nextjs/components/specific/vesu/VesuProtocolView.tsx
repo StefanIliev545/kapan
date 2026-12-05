@@ -83,7 +83,7 @@ type PoolPositionsListProps<T extends string> = {
   accountStatus: string;
   isViewingOtherAddress: boolean;
   onBorrowRequest: (params: { version: VesuVersionKey; tokens: AssetWithRates[]; collateralAddress: string; vesuContext: VesuContext; position: PositionManager }) => void;
-  openDepositModal: (version: VesuVersionKey, tokens: AssetWithRates[]) => void;
+  openDepositModal: (version: VesuVersionKey, tokens: AssetWithRates[], options: { vesuContext: VesuContext }) => void;
 };
 
 // Memoized row component for PoolPositionsList
@@ -98,7 +98,7 @@ type PoolPositionRowProps<T extends string> = {
   accountStatus: string;
   isViewingOtherAddress: boolean;
   onBorrowRequest: (params: { version: VesuVersionKey; tokens: AssetWithRates[]; collateralAddress: string; vesuContext: VesuContext; position: PositionManager }) => void;
-  openDepositModal: (version: VesuVersionKey, tokens: AssetWithRates[]) => void;
+  openDepositModal: (version: VesuVersionKey, tokens: AssetWithRates[], options: { vesuContext: VesuContext }) => void;
 };
 
 function PoolPositionRow<T extends string>({
@@ -120,14 +120,15 @@ function PoolPositionRow<T extends string>({
   const positionsReady = data.hasLoadedOnce && (
     data.rows.length > 0 || (!data.isLoadingAssets && !data.assetsError)
   );
-  const shouldRender = data.rows.length > 0 || !!positionsError || rawName === defaultPoolName;
+  const shouldRender = data.rows.length > 0 || data.valuationUnavailable || !!positionsError || rawName === defaultPoolName;
 
   const metrics = useMemo(() => computeMetrics(data.rows), [computeMetrics, data.rows]);
 
+  const { refetchPositions, refetchAssets } = data;
   const handleRetryPositions = useCallback(() => {
-    data.refetchPositions();
-    data.refetchAssets();
-  }, [data.refetchPositions, data.refetchAssets]);
+    refetchPositions();
+    refetchAssets();
+  }, [refetchPositions, refetchAssets]);
 
   const handleBorrowRequest = useCallback(({ tokens, collateralAddress, vesuContext, position }: { tokens: AssetWithRates[]; collateralAddress: string; vesuContext: VesuContext; position: PositionManager }) => {
     onBorrowRequest({ version, tokens, collateralAddress, vesuContext, position });
@@ -138,8 +139,9 @@ function PoolPositionRow<T extends string>({
     const filtered = data.assetsWithRates.filter(a =>
       allow.has(`0x${a.address.toString(16).padStart(64, "0")}`.toLowerCase()),
     );
-    if (!isViewingOtherAddress) {
-      openDepositModal(version, filtered);
+    const context = data.suppliablePositions[0]?.vesuContext?.deposit;
+    if (!isViewingOtherAddress && context) {
+      openDepositModal(version, filtered, { vesuContext: context });
     }
   }, [data.suppliablePositions, data.assetsWithRates, isViewingOtherAddress, openDepositModal, version]);
 
@@ -157,9 +159,12 @@ function PoolPositionRow<T extends string>({
         assetsWithRates={data.assetsWithRates}
         userAddress={userAddress}
         accountStatus={accountStatus}
+        readOnly={isViewingOtherAddress}
+        borrowablePositions={data.borrowablePositions}
         hasLoadedOnce={positionsReady}
         isUpdating={data.isUpdating}
         positionsError={positionsError}
+        valuationUnavailable={data.valuationUnavailable}
         onRetryPositions={handleRetryPositions}
         onBorrowRequest={handleBorrowRequest}
         onDepositRequest={handleDepositRequest}
@@ -352,7 +357,7 @@ export const VesuProtocolView: FC = () => {
   useTxCompletedListener(handleTxCompleted);
 
   const allPoolsReady = [...Object.values(v1All), ...Object.values(v2All)].every(
-    data => data.hasLoadedOnce && !data.positionsError && !data.isLoadingAssets && !data.assetsError,
+    data => data.hasLoadedOnce && !data.positionsError && !data.isLoadingAssets && !data.assetsError && !data.valuationUnavailable,
   );
 
   useEffect(() => {
@@ -494,6 +499,7 @@ export const VesuProtocolView: FC = () => {
           onToggle={handleToggleMarketsV2}
           isLoadingAssets={isLoadingAssetsV2}
           assetsError={assetsErrorV2}
+          valuationUnavailable={Object.values(v2All).some(data => data.valuationUnavailable)}
           suppliablePositions={suppliablePositionsV2}
           borrowablePositions={borrowablePositionsV2}
           userAddress={userAddress}
@@ -542,6 +548,7 @@ export const VesuProtocolView: FC = () => {
           onToggle={handleToggleMarketsV1}
           isLoadingAssets={isLoadingAssetsV1}
           assetsError={assetsErrorV1}
+          valuationUnavailable={Object.values(v1All).some(data => data.valuationUnavailable)}
           suppliablePositions={suppliablePositionsV1}
           borrowablePositions={borrowablePositionsV1}
           userAddress={userAddress}

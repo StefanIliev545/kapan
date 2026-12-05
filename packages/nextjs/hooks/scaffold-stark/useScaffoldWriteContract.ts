@@ -3,7 +3,8 @@ import { useTargetNetwork } from "./useTargetNetwork";
 import type { Abi } from "@starknet-react/core";
 import { useNetwork } from "@starknet-react/core";
 import { Contract as StarknetJsContract } from "starknet";
-import { useDeployedContractInfo, useSmartTransactor } from "~~/hooks/scaffold-stark";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useSmartTransactor } from "./useSmartTransactor";
 import type {
   ContractAbi,
   ContractName,

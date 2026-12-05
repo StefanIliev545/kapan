@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
-import { eq, desc, count } from "drizzle-orm";
-import { db, referralCodes, referrals } from "~~/lib/db";
+import { asc, eq, desc, count } from "drizzle-orm";
+import { getDb, referrals } from "~~/lib/db";
+import { findReferralCode } from "~~/lib/referral/records";
 import { normalizeAddress } from "~~/utils/referral";
 
 interface ReferralInfo {
@@ -33,21 +34,18 @@ export async function GET(req: NextRequest) {
     // Fetch all data in parallel
     const [codeResult, referredByResult, referralsResult, countResult] = await Promise.all([
       // Get user's referral code
-      db
-        .select({ code: referralCodes.code })
-        .from(referralCodes)
-        .where(eq(referralCodes.walletAddress, normalizedWallet))
-        .limit(1),
+      findReferralCode(normalizedWallet),
 
       // Check if user was referred by someone
-      db
+      getDb()
         .select({ referrerAddress: referrals.referrerAddress })
         .from(referrals)
         .where(eq(referrals.refereeAddress, normalizedWallet))
+        .orderBy(asc(referrals.createdAt), asc(referrals.id))
         .limit(1),
 
       // Get recent users this wallet has referred
-      db
+      getDb()
         .select({ refereeAddress: referrals.refereeAddress, createdAt: referrals.createdAt })
         .from(referrals)
         .where(eq(referrals.referrerAddress, normalizedWallet))
@@ -55,13 +53,13 @@ export async function GET(req: NextRequest) {
         .limit(10),
 
       // Get total count
-      db
+      getDb()
         .select({ count: count() })
         .from(referrals)
         .where(eq(referrals.referrerAddress, normalizedWallet)),
     ]);
 
-    const code = codeResult[0]?.code ?? null;
+    const code = codeResult?.code ?? null;
     const referredBy = referredByResult[0]?.referrerAddress ?? null;
     const totalReferrals = countResult[0]?.count ?? 0;
 

@@ -25,7 +25,6 @@ export * from "./useInterval";
 export * from "./useWindowEventListener";
 
 // Header state management
-export * from "./useHeaderState";
 
 // Network switching
 export * from "./useNetworkSwitch";

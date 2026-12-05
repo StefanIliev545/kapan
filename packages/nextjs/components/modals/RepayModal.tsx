@@ -1,6 +1,6 @@
 import { FC, useCallback } from "react";
 import { BatchingPreference } from "./common/BatchingPreference";
-import { REPAY_MODAL_CONFIG, ensureTokenDecimals, useRepayModal } from "./common/useRepayModal";
+import { REPAY_MODAL_CONFIG, useRepayModal } from "./common/useRepayModal";
 import { TokenActionModal, TokenInfo } from "./TokenActionModal";
 import { useEvmTransactionFlow } from "~~/hooks/useEvmTransactionFlow";
 import { useKapanRouterV2 } from "~~/hooks/useKapanRouterV2";
@@ -30,11 +30,8 @@ export const RepayModal: FC<RepayModalProps> = ({
   context,
 }) => {
   const { balance: walletBalance, decimals } = useTokenBalance(token.address, "evm", chainId, token.decimals);
-  const { buildRepayFlowAsync } = useKapanRouterV2();
+  const { buildRepayFlowAsync } = useKapanRouterV2({ chainId });
   const normalizedProtocolName = protocolName.toLowerCase();
-
-  // Ensure token has decimals set (backwards compatibility)
-  ensureTokenDecimals(token, decimals);
 
   // Use shared hook for common repay calculations
   const { before, maxInput, effectiveDecimals } = useRepayModal({
@@ -72,7 +69,7 @@ export const RepayModal: FC<RepayModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       action={REPAY_MODAL_CONFIG.action}
-      token={token}
+      token={{ ...token, decimals: decimals ?? token.decimals }}
       protocolName={protocolName}
       apyLabel={REPAY_MODAL_CONFIG.apyLabel}
       apy={token.currentRate}

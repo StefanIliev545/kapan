@@ -10,9 +10,12 @@
  * - Direct swap via 1inch/Pendle
  */
 
-import { useState, useMemo, useCallback, useEffect, type ReactNode } from "react";
-import { formatUnits, parseUnits, type Address, erc20Abi } from "viem";
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
+import { useState, useMemo, useCallback, useEffect, useRef, useLayoutEffect, type ReactNode } from "react";
+import { formatUnits, type Address, erc20Abi } from "viem";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
+import { parseAmount } from "~~/utils/validation";
+import { getEffectiveChainId } from "~~/utils/forkChain";
 import { useBatchingPreference } from "~~/hooks/useBatchingPreference";
 import { use1inchTokens } from "~~/hooks/use1inchTokens";
 import { usePendleTokens, formatPTTokenForPicker } from "~~/hooks/usePendleTokens";
@@ -55,6 +58,9 @@ const COMMON_SWAP_TARGETS: Record<number, Array<{ address: Address; symbol: stri
 // Router addresses
 const ONE_INCH_ROUTER: Record<number, Address> = {
   1: "0x111111125421cA6dc452d289314280a0f8842A65",
+  137: "0x111111125421cA6dc452d289314280a0f8842A65",
+  56: "0x111111125421cA6dc452d289314280a0f8842A65",
+  130: "0x111111125421cA6dc452d289314280a0f8842A65",
   42161: "0x111111125421cA6dc452d289314280a0f8842A65",
   8453: "0x111111125421cA6dc452d289314280a0f8842A65",
   10: "0x111111125421cA6dc452d289314280a0f8842A65",
@@ -133,13 +139,15 @@ function pendleTokenToAsset(
 export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperationConfig {
   const { isOpen, onClose, chainId, fromToken, walletTokens, onSuccess } = props;
 
-  const { address: userAddress } = useAccount();
+  const { address: userAddress, chainId: walletChainId } = useAccount();
   const publicClient = usePublicClient({ chainId });
   const { data: walletClient } = useWalletClient({ chainId });
 
   // ============ State ============
-  const [selectedFrom, setSelectedFrom] = useState<SwapAsset | null>(null);
-  const [selectedTo, setSelectedTo] = useState<SwapAsset | null>(null);
+  const [fromSelection, setFromSelection] = useState<Address | null>(null);
+  const [toSelection, setToSelection] = useState<Address | null>(null);
+  const setSelectedFrom = useCallback((asset: SwapAsset | null) => setFromSelection(asset?.address ?? null), []);
+  const setSelectedTo = useCallback((asset: SwapAsset | null) => setToSelection(asset?.address ?? null), []);
   const [amountIn, setAmountIn] = useState("");
   const [isMax, setIsMax] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -151,7 +159,7 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
   const { enabled: preferBatching, setEnabled: setPreferBatching } = useBatchingPreference();
 
   // Router availability
-  const oneInchAvailable = is1inchSupported(chainId);
+  const oneInchAvailable = is1inchSupported(chainId) && !!ONE_INCH_ROUTER[getEffectiveChainId(chainId)];
   const pendleAvailable = isPendleSupported(chainId);
 
   // ============ Token Lists ============
@@ -183,6 +191,9 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
         price: BigInt(Math.floor(t.price * 1e8)),
       }));
   }, [walletTokens]);
+
+  const defaultFrom = fromToken.address === NATIVE_TOKEN_ZERO ? NATIVE_TOKEN_1INCH : fromToken.address;
+  const selectedFrom = fromAssets.find(asset => asset.address.toLowerCase() === (fromSelection ?? defaultFrom).toLowerCase()) ?? null;
 
   // Build "to" assets from 1inch tokens and Pendle PT tokens
   const toAssets = useMemo<ExtendedSwapAsset[]>(() => {
@@ -217,27 +228,14 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
   }, [chainId, selectedFrom, oneInchTokens, pendleTokens, pendleAvailable]);
 
   // ============ Effects ============
-  // Initialize from token when modal opens
+  const selectedTo = toAssets.find(asset => asset.address.toLowerCase() === toSelection?.toLowerCase()) ?? null;
   useEffect(() => {
-    if (isOpen && fromToken) {
-      // Map zero address to 1inch native address for matching
-      const lookupAddr = fromToken.address === NATIVE_TOKEN_ZERO
-        ? NATIVE_TOKEN_1INCH.toLowerCase()
-        : fromToken.address.toLowerCase();
-      const asset = fromAssets.find(a => a.address.toLowerCase() === lookupAddr);
-      if (asset) setSelectedFrom(asset);
-    }
-  }, [isOpen, fromToken, fromAssets]);
-
-  // Reset state when modal closes
-  useEffect(() => {
-    if (!isOpen) {
-      setAmountIn("");
-      setIsMax(false);
-      setError(null);
-      setIsSubmitting(false);
-    }
-  }, [isOpen]);
+    setFromSelection(null);
+    setToSelection(null);
+    setAmountIn("");
+    setIsMax(false);
+    setError(null);
+  }, [isOpen, chainId, userAddress, fromToken.address]);
 
   // Auto-switch router based on PT token involvement
   useEffect(() => {
@@ -253,13 +251,11 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
 
   // ============ Quote Fetching ============
   const rawAmountIn = useMemo(() => {
-    if (!selectedFrom || !amountIn) return "0";
-    try {
-      return parseUnits(amountIn, selectedFrom.decimals).toString();
-    } catch {
-      return "0";
-    }
+    if (!selectedFrom) return "0";
+    const parsed = parseAmount(amountIn, selectedFrom.decimals);
+    return parsed.value !== null && parsed.value > 0n ? parsed.value.toString() : "0";
   }, [amountIn, selectedFrom]);
+  const validAmount = !!selectedFrom && BigInt(rawAmountIn) > 0n && BigInt(rawAmountIn) <= selectedFrom.rawBalance;
 
   // 1inch quote
   const {
@@ -324,119 +320,64 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
   }, [swapRouter, oneInchQuote, pendleQuote]);
 
   // ============ Approval & Execution ============
-  const getRouterAddress = useCallback((): Address | null => {
-    if (swapRouter === "1inch") return ONE_INCH_ROUTER[chainId] || null;
-    return PENDLE_ROUTER;
-  }, [swapRouter, chainId]);
+  const router = swapRouter === "1inch" ? ONE_INCH_ROUTER[getEffectiveChainId(chainId)] : PENDLE_ROUTER;
+  const tx = swapRouter === "1inch" ? oneInchQuote?.tx : pendleQuote?.transaction;
+  const native = selectedFrom?.address.toLowerCase() === NATIVE_TOKEN_1INCH.toLowerCase();
+  const validTransaction = !!tx && !!router && tx.to?.toLowerCase() === router.toLowerCase()
+    && (!tx.from || tx.from.toLowerCase() === userAddress?.toLowerCase())
+    && (swapRouter !== "1inch" || !oneInchQuote?.srcAmount || oneInchQuote.srcAmount === rawAmountIn)
+    && /^0x([0-9a-f]{2}){4,}$/i.test(tx.data)
+    && /^(?:[0-9]+|0x[0-9a-f]+)$/i.test(tx.value ?? "0")
+    && BigInt(tx.value ?? "0") === (native ? BigInt(rawAmountIn) : 0n);
+  const canSubmit = isOpen && !!userAddress && walletChainId === chainId && !!walletClient && !!publicClient
+    && validAmount && !!selectedTo && validTransaction && !isQuoteLoading && !isSubmitting
+    && (swapRouter === "1inch" ? oneInchAvailable : pendleAvailable);
 
-  const isNativeToken = selectedFrom?.address === NATIVE_TOKEN_1INCH || selectedFrom?.address === NATIVE_TOKEN_ZERO;
-
-  const checkApproval = useCallback(async (): Promise<boolean> => {
-    // Native ETH doesn't need approval — it's sent as msg.value
-    if (isNativeToken) return true;
-    if (!publicClient || !userAddress || !selectedFrom || rawAmountIn === "0") return false;
-    const routerAddress = getRouterAddress();
-    if (!routerAddress) return false;
-
-    try {
-      const allowance = await publicClient.readContract({
-        address: selectedFrom.address,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [userAddress, routerAddress],
-      });
-      return allowance >= BigInt(rawAmountIn);
-    } catch {
-      return false;
-    }
-  }, [isNativeToken, publicClient, userAddress, selectedFrom, rawAmountIn, getRouterAddress]);
-
-  const handleApprove = useCallback(async () => {
-    if (!walletClient || !publicClient || !selectedFrom || !userAddress) return;
-    const routerAddress = getRouterAddress();
-    if (!routerAddress) throw new Error(`${swapRouter} router not found for this chain`);
-
-    const hash = await walletClient.writeContract({
-      address: selectedFrom.address,
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [routerAddress, BigInt(rawAmountIn)],
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-  }, [walletClient, publicClient, selectedFrom, userAddress, swapRouter, rawAmountIn, getRouterAddress]);
-
+  // An ERC-20 approval may stay in the wallet for minutes. Submit the swap only for the form the user approved.
+  const revision = useRef(0);
+  const submitting = useRef(false);
+  useLayoutEffect(() => () => { revision.current++; }, [
+    isOpen, chainId, walletChainId, userAddress, selectedFrom?.address, selectedTo?.address, rawAmountIn, slippage, swapRouter,
+  ]);
   const handleSubmit = useCallback(async () => {
-    if (!walletClient || !publicClient || !userAddress) return;
-    if (swapRouter === "1inch" && !oneInchQuote?.tx) return;
-    if (swapRouter === "pendle" && !pendleQuote?.transaction) return;
-
+    if (!canSubmit || submitting.current || !walletClient || !publicClient || !userAddress || !selectedFrom || !tx) return;
+    const generation = revision.current;
+    const assertCurrent = () => {
+      if (revision.current !== generation) throw new Error("The swap details changed. Review the current quote.");
+    };
+    submitting.current = true;
     setIsSubmitting(true);
     setError(null);
-
     try {
-      // Check and handle approval
-      const hasApproval = await checkApproval();
-      if (!hasApproval) {
-        await handleApprove();
-      }
-
-      // Execute swap
-      let hash: `0x${string}`;
-      if (swapRouter === "1inch") {
-        if (!oneInchQuote?.tx) throw new Error("1inch quote not available");
-        const tx = oneInchQuote.tx;
-        hash = await walletClient.sendTransaction({
-          to: tx.to,
-          data: tx.data,
-          value: BigInt(tx.value || "0"),
+      if (!native) {
+        const allowance = await publicClient.readContract({
+          address: selectedFrom.address, abi: erc20Abi, functionName: "allowance", args: [userAddress, router],
         });
-      } else {
-        if (!pendleQuote?.transaction) throw new Error("Pendle quote not available");
-        const tx = pendleQuote.transaction;
-        hash = await walletClient.sendTransaction({
-          to: tx.to,
-          data: tx.data,
-          value: BigInt(tx.value || "0"),
-        });
+        if (allowance < BigInt(rawAmountIn)) {
+          assertCurrent();
+          const hash = await walletClient.writeContract({
+            account: userAddress, chain: publicClient.chain, address: selectedFrom.address, abi: erc20Abi,
+            functionName: "approve", args: [router, BigInt(rawAmountIn)],
+          });
+          await waitForSuccessfulReceipt(publicClient, { hash });
+        }
       }
-
-      await publicClient.waitForTransactionReceipt({ hash });
-      onSuccess?.();
-      onClose();
+      assertCurrent();
+      const hash = await walletClient.sendTransaction({
+        account: userAddress, chain: publicClient.chain, to: router, data: tx.data, value: BigInt(tx.value ?? "0"),
+      });
+      await waitForSuccessfulReceipt(publicClient, { hash });
+      if (generation === revision.current) {
+        onSuccess?.();
+        onClose();
+      }
     } catch (err) {
-      console.error("[WalletSwapConfig] Swap failed:", err);
-      setError(err instanceof Error ? err.message : "Swap failed");
+      if (generation === revision.current) setError(err instanceof Error ? err.message : "Swap failed");
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
-  }, [
-    walletClient,
-    publicClient,
-    userAddress,
-    swapRouter,
-    oneInchQuote,
-    pendleQuote,
-    checkApproval,
-    handleApprove,
-    onSuccess,
-    onClose,
-  ]);
-
-  // ============ Can Submit ============
-  const canSubmit = useMemo(() => {
-    const hasQuote = swapRouter === "1inch" ? !!oneInchQuote?.tx : !!pendleQuote?.transaction;
-    const routerSupported = swapRouter === "1inch" ? oneInchAvailable : pendleAvailable;
-
-    return (
-      !!selectedFrom &&
-      !!selectedTo &&
-      hasQuote &&
-      !isQuoteLoading &&
-      !isSubmitting &&
-      rawAmountIn !== "0" &&
-      routerSupported
-    );
-  }, [selectedFrom, selectedTo, swapRouter, oneInchQuote, pendleQuote, isQuoteLoading, isSubmitting, rawAmountIn, oneInchAvailable, pendleAvailable]);
+  }, [canSubmit, walletClient, publicClient, userAddress, selectedFrom, tx, native, router, rawAmountIn, onSuccess, onClose]);
 
   // ============ Submit Label ============
   const submitLabel = useMemo(() => {
@@ -444,9 +385,13 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
     if (!routerSupported) return `${swapRouter === "1inch" ? "1inch" : "Pendle"} not supported`;
     if (!selectedFrom) return "Select token";
     if (!selectedTo) return "Select output token";
-    if (rawAmountIn === "0") return "Enter amount";
+    if (!userAddress) return "Connect wallet";
+    if (walletChainId !== chainId) return "Switch wallet network";
+    if (rawAmountIn === "0") return "Enter a valid amount";
+    if (!validAmount) return "Insufficient balance";
+    if (tx && !validTransaction) return "Invalid swap route";
     return "Swap";
-  }, [swapRouter, oneInchAvailable, pendleAvailable, selectedFrom, selectedTo, rawAmountIn]);
+  }, [swapRouter, oneInchAvailable, pendleAvailable, selectedFrom, selectedTo, rawAmountIn, tx, validTransaction, userAddress, walletChainId, chainId, validAmount]);
 
   // ============ Custom Token Picker ============
   const tokenPickerOptions = useMemo<TokenOption[]>(() => {
@@ -475,7 +420,7 @@ export function useWalletSwapConfig(props: UseWalletSwapConfigProps): SwapOperat
   const handleTokenPickerSelect = useCallback((token: TokenOption) => {
     const asset = toAssets.find(a => a.address.toLowerCase() === token.address.toLowerCase());
     if (asset) setSelectedTo(asset);
-  }, [toAssets]);
+  }, [toAssets, setSelectedTo]);
 
   const customToTokenPicker: ReactNode = (
     <SearchableTokenPicker

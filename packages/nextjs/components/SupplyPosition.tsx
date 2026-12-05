@@ -1,6 +1,6 @@
 import { FC, ReactNode, useCallback, useMemo } from "react";
 import { PlusIcon, MinusIcon, ArrowPathIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
-import { ProtocolPosition } from "./ProtocolView";
+import type { ProtocolPosition } from "./protocol-view/protocolView.types";
 import { DepositModal } from "./modals/DepositModal";
 import { WithdrawModal } from "./modals/WithdrawModal";
 import { MoveSupplyModal } from "./modals/MoveSupplyModal";
@@ -33,6 +33,7 @@ export type SupplyPositionProps = ProtocolPosition & {
   /** ADL protection status - lights up left border when active */
   adlActive?: boolean;
   hideBalanceColumn?: boolean;
+  hideRateColumns?: boolean;
   subtitle?: ReactNode;
   infoButton?: ReactNode;
   availableActions?: {
@@ -61,6 +62,8 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   name,
   tokenBalance,
   currentRate,
+  rateUnavailable = false,
+  rateLabel,
   protocolName,
   tokenAddress,
   tokenPrice,
@@ -77,6 +80,7 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   actionsDisabledReason,
   containerClassName,
   hideBalanceColumn = false,
+  hideRateColumns = false,
   subtitle,
   infoButton,
   availableActions,
@@ -308,12 +312,14 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
         protocolName={protocolName}
         networkType={networkType}
         currentRate={currentRate}
+        rateUnavailable={rateUnavailable}
         // Position type
         positionType="supply"
-        rateLabel="APY"
+        rateLabel={rateLabel ?? "APY"}
         // UI customization
         containerClassName={containerClassName}
         hideBalanceColumn={hideBalanceColumn}
+        hideRateColumns={hideRateColumns}
         subtitle={subtitle}
         infoButton={infoButton}
         afterInfoContent={afterInfoContent}

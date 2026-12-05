@@ -16,7 +16,6 @@ import { CrossPositionLayout } from "~~/components/positions/CrossPositionLayout
 import {
   UtilizationWithTooltip,
   UtilizationMobile,
-  calculateUtilizationMetrics,
   type CollateralBreakdownItem,
 } from "../common/UtilizationTooltip";
 import type { SwapAsset } from "../../modals/SwapModalShell";
@@ -46,13 +45,13 @@ function positionToSwapAsset(pos: ProtocolPosition): SwapAsset {
   return {
     symbol: pos.name,
     address: pos.tokenAddress as `0x${string}`,
-    decimals: pos.tokenDecimals || 18,
+    decimals: pos.tokenDecimals ?? 18,
     rawBalance: pos.tokenBalance || 0n,
-    balance: Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals || 18),
+    balance: Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals ?? 18),
     icon: pos.icon,
     price: pos.tokenPrice,
     usdValue: pos.tokenPrice
-      ? (Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals || 18)) * (Number(pos.tokenPrice) / 1e8)
+      ? (Number(pos.tokenBalance || 0n) / 10 ** (pos.tokenDecimals ?? 18)) * (Number(pos.tokenPrice) / 1e8)
       : undefined,
   };
 }
@@ -61,7 +60,7 @@ function positionToSwapAsset(pos: ProtocolPosition): SwapAsset {
 
 interface PositionMetrics {
   netBalance: number;
-  netYield30d: number;
+  netYield30d: number | null;
   netApyPercent: number | null;
   totalSupplied: number;
   totalBorrowed: number;
@@ -108,7 +107,9 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
     borrowedPositions,
     hasLoadedOnce,
     comptrollerAddress,
-    vTokenAddresses,
+    vTokenByUnderlying,
+    balancesComplete,
+    readError,
   } = useVenusLendingPositions(chainId);
 
   // ── Reserve configs (for LTV column in markets table) ─────────
@@ -118,7 +119,7 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
   const { data: gateway } = useScaffoldContract({ contractName: "VenusGatewayView", chainId: chainId as any });
   const gatewayAddress = gateway?.address as Address | undefined;
 
-  const { ltvBps, lltvBps } = useRiskParams({
+  const { ltvBps, lltvBps, maxBorrowLtvBps, hasRiskData } = useRiskParams({
     gateway: gatewayAddress,
     gatewayAbi: gateway?.abi,
     marketOrToken: gatewayAddress,
@@ -195,10 +196,11 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
   const metrics = useMemo((): PositionMetrics => {
     if (!hasPositions) return EMPTY_METRICS;
     const yieldMetrics = calculateNetYieldMetrics(activeSupply, activeDebt);
+    const ratesAvailable = [...activeSupply, ...activeDebt].every(p => !p.rateUnavailable);
     return {
       netBalance: yieldMetrics.netBalance,
-      netYield30d: yieldMetrics.netYield30d,
-      netApyPercent: yieldMetrics.netApyPercent,
+      netYield30d: ratesAvailable ? yieldMetrics.netYield30d : null,
+      netApyPercent: ratesAvailable ? yieldMetrics.netApyPercent : null,
       totalSupplied: yieldMetrics.totalSupplied,
       totalBorrowed: yieldMetrics.totalBorrowed,
     };
@@ -219,7 +221,7 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
   );
   const totalDebtUsd = useMemo(
     () => activeDebt.reduce((sum, d) => {
-      const balance = Number(d.tokenBalance || 0n) / 10 ** (d.tokenDecimals || 18);
+      const balance = Number(d.tokenBalance || 0n) / 10 ** (d.tokenDecimals ?? 18);
       const price = d.tokenPrice ? Number(d.tokenPrice) / 1e8 : 0;
       return sum + BigInt(Math.round(balance * price * 1e8));
     }, 0n),
@@ -229,10 +231,7 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
   const selectedDebt = activeDebt[0]; // First debt for ADL modal
 
   // ── Utilization ───────────────────────────────────────────────
-  const { utilizationPercentage } = useMemo(
-    () => calculateUtilizationMetrics(metrics.totalSupplied, metrics.totalBorrowed, ltvBps, effectiveLltvBps),
-    [metrics.totalSupplied, metrics.totalBorrowed, ltvBps, effectiveLltvBps],
-  );
+  const utilizationPercentage = hasRiskData && lltvBps > 0n ? Number(ltvBps) * 100 / Number(lltvBps) : null;
 
   // ── Collateral breakdown for utilization tooltip ─────────────────
   const collateralBreakdown = useMemo((): CollateralBreakdownItem[] => {
@@ -257,13 +256,13 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
 
   // ── Position manager for borrow/deposit modals (correct LTV display) ──
   const borrowPosition = useMemo(() => {
-    if (metrics.totalSupplied <= 0) return undefined;
+    if (metrics.totalSupplied <= 0 || maxBorrowLtvBps <= 0n) return undefined;
     return new PositionManager(
       metrics.totalSupplied,
       metrics.totalBorrowed,
-      Number(ltvBps > 0n ? ltvBps : 7500n),
+      Number(maxBorrowLtvBps),
     );
-  }, [metrics.totalSupplied, metrics.totalBorrowed, ltvBps]);
+  }, [metrics.totalSupplied, metrics.totalBorrowed, maxBorrowLtvBps]);
 
   // ── Loop availability ─────────────────────────────────────────
   // Venus: all listed markets have non-zero collateral factors (enterMarkets pattern),
@@ -313,7 +312,7 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
       value: null,
       type: "custom",
       customRender: (hasData: boolean) => {
-        if (!hasData || !hasDebt) {
+        if (!hasData || !hasDebt || utilizationPercentage === null) {
           return <span className={`font-mono text-xs font-bold tabular-nums ${MetricColors.MUTED}`}>{"\u2014"}</span>;
         }
         return (
@@ -411,15 +410,17 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
           suppliedPositions={suppliedPositions}
           borrowedPositions={borrowedPositions}
           reserveConfigs={reserveConfigs}
-          renderRowExtra={(_pos, index) =>
-            comptrollerAddress && vTokenAddresses ? (
+          renderRowExtra={(_pos) => {
+            const vTokenAddress = vTokenByUnderlying.get(_pos.tokenAddress.toLowerCase());
+            return connectedAddress && comptrollerAddress && vTokenAddress ? (
               <VenusMarketEntry
-                vTokenAddress={vTokenAddresses[index]}
+                vTokenAddress={vTokenAddress}
+                chainId={chainId}
                 comptrollerAddress={comptrollerAddress}
                 tokenSymbol={_pos.tokenSymbol || _pos.name}
               />
-            ) : null
-          }
+            ) : null;
+          }}
         />
       </CollapsibleSection>
 
@@ -427,7 +428,10 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
       {!isCollapsed && (
         <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
           <div className="card-body p-4">
-            {!hasLoadedOnce ? (
+            {hasLoadedOnce && !balancesComplete && <p role="status" className="text-sm">Some Venus balances or prices are unavailable.</p>}
+            {readError && !hasLoadedOnce ? (
+              <p role="status" className="p-3 text-sm">Venus balances are unavailable.</p>
+            ) : !hasLoadedOnce ? (
               <div className="flex justify-center py-4">
                 <LoadingSpinner />
               </div>
@@ -523,8 +527,6 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
           chainId={chainId || 1}
           collaterals={allSupplyAssets}
           debtOptions={debtOptions}
-          maxLtvBps={ltvBps > 0n ? ltvBps : 8000n}
-          lltvBps={effectiveLltvBps > 0n ? effectiveLltvBps : 8500n}
           supplyApyMap={supplyApyMap}
           borrowApyMap={borrowApyMap}
         />
@@ -543,8 +545,8 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
           debtToken={{
             address: selectedDebt.tokenAddress,
             symbol: selectedDebt.name,
-            decimals: selectedDebt.tokenDecimals || 18,
-            balance: selectedDebt.tokenBalance,
+            decimals: selectedDebt.tokenDecimals ?? 18,
+            price: selectedDebt.tokenPrice,
           }}
           totalCollateralUsd={totalCollateralUsd}
           totalDebtUsd={totalDebtUsd}

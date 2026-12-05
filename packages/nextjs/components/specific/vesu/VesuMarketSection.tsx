@@ -21,6 +21,7 @@ interface VesuMarketSectionProps {
   onToggle: () => void;
   isLoadingAssets: boolean;
   assetsError?: unknown;
+  valuationUnavailable?: boolean;
   suppliablePositions: ProtocolPosition[];
   borrowablePositions: ProtocolPosition[];
   userAddress?: string;
@@ -46,6 +47,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
   onToggle,
   isLoadingAssets,
   assetsError,
+  valuationUnavailable,
   suppliablePositions,
   borrowablePositions,
   userAddress,
@@ -67,6 +69,15 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
     const formatted = formatPercentage(Math.abs(value));
     return `${value >= 0 ? "" : "-"}${formatted}%`;
   };
+
+  const handleDeposit = React.useCallback((event: React.MouseEvent) => {
+    event.stopPropagation();
+    onDeposit();
+  }, [onDeposit]);
+  const handleToggleMarkets = React.useCallback((event: React.MouseEvent) => {
+    event.stopPropagation();
+    onToggle();
+  }, [onToggle]);
 
   const renderMarketContent = () => {
     if (assetsError) {
@@ -105,7 +116,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
               <button
                 className="btn btn-xs btn-outline"
                 type="button"
-                onClick={e => { stopClick(e); onDeposit(); }}
+                onClick={handleDeposit}
                 disabled={!canDeposit}
               >
                 Deposit
@@ -176,7 +187,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
                 <span className="label-text-xs-semibold">Balance</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netBalanceUsd >= 0 ? "text-success" : "text-error"}`}>
-                  {formatCurrency(netBalanceUsd)}
+                  {valuationUnavailable ? "Unavailable" : formatCurrency(netBalanceUsd)}
                 </span>
               </div>
 
@@ -184,7 +195,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
                 <span className="label-text-xs-semibold">30D Yield</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netYield30d >= 0 ? "text-success" : "text-error"}`}>
-                  {formatCurrency(netYield30d)}
+                  {valuationUnavailable ? "—" : formatCurrency(netYield30d)}
                 </span>
               </div>
 
@@ -192,7 +203,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
                 <span className="label-text-xs-semibold">Net APY</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netApyPercent == null ? "text-base-content/40" : netApyPercent >= 0 ? "text-success" : "text-error"}`}>
-                  {netApyPercent == null ? "—" : formatSignedPercentage(netApyPercent)}
+                  {valuationUnavailable || netApyPercent == null ? "—" : formatSignedPercentage(netApyPercent)}
                 </span>
               </div>
             </div>
@@ -209,7 +220,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
               <button
                 className="btn btn-sm btn-ghost gap-1.5"
                 type="button"
-                onClick={e => { stopClick(e); onToggle(); }}
+                onClick={handleToggleMarkets}
               >
                 <span className="text-[10px] font-semibold uppercase tracking-widest">Markets</span>
                 {isOpen ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}

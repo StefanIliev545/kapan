@@ -1,4 +1,4 @@
-import type { ProtocolPosition } from "~~/components/ProtocolView";
+import type { ProtocolPosition } from "~~/components/protocol-view/protocolView.types";
 
 const DAYS_IN_YEAR = 365;
 const EPSILON = 1e-8;

@@ -11,51 +11,51 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
 
     - name: Use Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
-        node-version: '18.x'
+        node-version: 22
 
-    - name: Cache dependencies
-      uses: actions/cache@v3
+    - uses: actions/cache@v4
       with:
-        path: |
-          **/node_modules
-          packages/hardhat/.yarn/cache
-          packages/hardhat/.yarn/unplugged
-          packages/hardhat/.yarn/install-state.gz
-        key: ${{ runner.os }}-modules-${{ hashFiles('**/yarn.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-modules-
+        path: .yarn/cache
+        key: yarn3-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
 
     - name: Cache Hardhat compilation
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: |
           packages/hardhat/cache
           packages/hardhat/artifacts
           packages/hardhat/typechain-types
-        key: ${{ runner.os }}-hardhat-${{ hashFiles('packages/hardhat/contracts/**/*.sol') }}
+        key: ${{ runner.os }}-hardhat-${{ hashFiles('yarn.lock', 'packages/hardhat/hardhat.config.ts', 'packages/hardhat/contracts/**/*.sol') }}
         restore-keys: |
           ${{ runner.os }}-hardhat-
 
     - name: Install dependencies
-      run: yarn install --frozen-lockfile
-      working-directory: packages/hardhat
+      run: node .yarn/releases/yarn-3.2.3.cjs install --immutable
 
     - name: Run unit tests
-      run: yarn test
+      run: |
+        mapfile -d '' -t tests < <(find test -type f -name '*.ts' ! -path '*/helpers/*' ! -name '*.fork.*' -print0 | sort -z)
+        (( ${#tests[@]} > 0 ))
+        node ../../.yarn/releases/yarn-3.2.3.cjs exec hardhat test "${tests[@]}"
       working-directory: packages/hardhat
       env:
+        REPORT_GAS: "true"
         ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
 
     - name: Run fork tests
       if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      run: yarn test:fork
+      run: |
+        mapfile -d '' -t tests < <(find test -type f -name '*.fork.*ts' ! -path '*/helpers/*' -print0 | sort -z)
+        (( ${#tests[@]} > 0 ))
+        node ../../.yarn/releases/yarn-3.2.3.cjs exec hardhat test "${tests[@]}"
       working-directory: packages/hardhat
       env:
+        REPORT_GAS: "true"
         ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
         MAINNET_FORKING_ENABLED: "true"
         COMPOUND_USDC_COMET: "0x9c4ec768c28520B50860ea7a15bd7213a9fF58bf"
@@ -68,29 +68,23 @@ jobs:
   snforge-tests:
     name: Starknet Forge Tests
     runs-on: ubuntu-latest
-    if: ${{ secrets.STARKNET_RPC_URL_MAINNET != '' }}
+    env:
+      FORK_URL: ${{ secrets.STARKNET_RPC_URL_MAINNET }}
     defaults:
       run:
         working-directory: packages/snfoundry
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Setup Scarb
+      - if: env.FORK_URL != ''
+        uses: actions/checkout@v4
+      - if: env.FORK_URL != ''
         uses: software-mansion/setup-scarb@v1
         with:
           scarb-version: "2.9.4"
-
-      - name: Install Starknet Foundry
-        run: |
-          curl -L https://raw.githubusercontent.com/foundry-rs/starknet-foundry/master/scripts/install.sh | sh
-          echo "$HOME/.starknet-foundry/bin" >> $GITHUB_PATH
-          ~/.starknet-foundry/bin/snfoundryup
-
+      - if: env.FORK_URL != ''
+        uses: foundry-rs/setup-snfoundry@v4
+        with:
+          starknet-foundry-version: "0.49.0"
       - name: Run snforge tests against mainnet fork
-        env:
-          RPC_URL_MAINNET: ${{ secrets.STARKNET_RPC_URL_MAINNET }}
-        run: |
-          set -a
-          source ./.env
-          cd contracts
-          FORK_URL=$RPC_URL_MAINNET snforge test
+        if: env.FORK_URL != ''
+        working-directory: packages/snfoundry/contracts
+        run: snforge test

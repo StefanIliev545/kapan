@@ -13,7 +13,7 @@ import { BorrowModalStark } from "./modals/stark/BorrowModalStark";
 import { TokenSelectModalStark } from "./modals/stark/TokenSelectModalStark";
 import type { ProtocolPosition, ProtocolViewProps } from "./protocol-view/protocolView.types";
 import type { CollateralWithAmount } from "./specific/collateral/CollateralSelector";
-import { HealthStatus } from "./specific/common";
+import { HealthStatus } from "./specific/common/HealthStatus";
 import { AnimatePresence, motion } from "framer-motion";
 import { Address, encodeAbiParameters } from "viem";
 import { ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
@@ -375,14 +375,6 @@ function getProtocolContext(
     return encodeAbiParameters([{ type: "address" }], [position.tokenAddress as Address]) as `0x${string}`;
   }
   return position.protocolContext as `0x${string}` | undefined;
-}
-
-/** Get market address for multiply modal */
-function getMultiplyMarket(protocolName: string, collaterals: SwapAsset[]): Address | undefined {
-  if (protocolName.toLowerCase().includes("compound") && collaterals.length > 0) {
-    return collaterals[0]?.address as Address;
-  }
-  return undefined;
 }
 
 /** Renders the Markets button in header */
@@ -1194,8 +1186,6 @@ interface EvmModalsProps {
   isMultiplyModalOpen: boolean;
   onCloseMultiplyModal: () => void;
   debtOptions: SwapAsset[];
-  ltvBps: bigint;
-  lltvBps: bigint;
   supplyApyMap: Record<string, number>;
   borrowApyMap: Record<string, number>;
   isAaveProtocol: boolean;
@@ -1224,8 +1214,6 @@ const EvmModals: FC<EvmModalsProps> = ({
   isMultiplyModalOpen,
   onCloseMultiplyModal,
   debtOptions,
-  ltvBps,
-  lltvBps,
   supplyApyMap,
   borrowApyMap,
   isAaveProtocol,
@@ -1273,9 +1261,6 @@ const EvmModals: FC<EvmModalsProps> = ({
         chainId={chainId || 1}
         collaterals={availableCollaterals}
         debtOptions={debtOptions}
-        market={getMultiplyMarket(protocolName, availableCollaterals)}
-        maxLtvBps={ltvBps > 0n ? ltvBps : 8000n}
-        lltvBps={lltvBps > 0n ? lltvBps : 8500n}
         supplyApyMap={supplyApyMap}
         borrowApyMap={borrowApyMap}
         eMode={isAaveProtocol ? userEMode : undefined}
@@ -1935,8 +1920,6 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
           isMultiplyModalOpen,
           onCloseMultiplyModal: handleCloseMultiplyModal,
           debtOptions,
-          ltvBps,
-          lltvBps,
           supplyApyMap,
           borrowApyMap,
           isAaveProtocol,

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useScaffoldReadContract } from "~~/hooks/scaffold-stark";
 import type { TokenMetadata } from "~~/utils/protocols";
 import type { AssetWithRates } from "~~/hooks/useVesuAssets";
@@ -41,23 +42,23 @@ const toDecimalsNumber = (decimals: unknown): number => {
 
 type RateField = { value?: unknown; decimals?: unknown } | null | undefined;
 
-const extractRateValue = (field: RateField): number => {
-  if (!field || typeof field !== "object") return 0;
+const extractRateValue = (field: RateField): number | null => {
+  if (!field || typeof field !== "object") return null;
   const { value, decimals } = field as { value?: unknown; decimals?: unknown };
 
   const valueStr = toValueString(value);
-  if (!valueStr) return 0;
+  if (!valueStr) return null;
 
   const decimalsNum = toDecimalsNumber(decimals);
-  if (!Number.isFinite(decimalsNum)) return 0;
+  if (!Number.isFinite(decimalsNum)) return null;
 
   const decimalsInt = Math.max(0, Math.floor(decimalsNum));
 
   const base = Number(valueStr);
-  if (!Number.isFinite(base)) return 0;
+  if (!Number.isFinite(base)) return null;
 
   const scale = 10 ** decimalsInt;
-  return scale === 0 ? 0 : base / scale;
+  return Number.isFinite(scale) ? base / scale : null;
 };
 
 /**
@@ -72,12 +73,12 @@ const computeSupplyAPY = (stats: {
   lstApr?: RateField;
   defiSpringSupplyApr?: RateField;
   btcFiSupplyApr?: RateField;
-} | null | undefined): number => {
+} | null | undefined): number | null => {
   const base = extractRateValue(stats?.supplyApy);
   const lst = extractRateValue(stats?.lstApr);
   const defiSpring = extractRateValue(stats?.defiSpringSupplyApr);
   const btcFi = extractRateValue(stats?.btcFiSupplyApr);
-  return base + lst + defiSpring + btcFi;
+  return base == null ? null : base + (lst ?? 0) + (defiSpring ?? 0) + (btcFi ?? 0);
 };
 
 type ApiAsset = {
@@ -93,11 +94,12 @@ type ApiAsset = {
 
 const processApiAssets = (
   assets: ApiAsset[],
-): Record<string, { borrowAPR: number; supplyAPY: number }> => {
-  const nextRates: Record<string, { borrowAPR: number; supplyAPY: number }> = {};
+): Record<string, { borrowAPR: number | null; supplyAPY: number | null }> => {
+  const nextRates: Record<string, { borrowAPR: number | null; supplyAPY: number | null }> = {};
 
   for (const asset of assets) {
-    const address = typeof asset.address === "string" ? asset.address.toLowerCase() : undefined;
+    const address = typeof asset.address === "string" && /^0x[0-9a-f]{1,64}$/i.test(asset.address)
+      ? `0x${asset.address.slice(2).toLowerCase().padStart(64, "0")}` : undefined;
     if (!address) continue;
 
     const stats = asset.stats ?? undefined;
@@ -109,11 +111,6 @@ const processApiAssets = (
 
   return nextRates;
 };
-
-const isAbortError = (error: unknown): boolean =>
-  typeof DOMException !== "undefined" &&
-  error instanceof DOMException &&
-  error.name === "AbortError";
 
 const parseSupportedAssets = (assets: unknown): TokenMetadata[] => {
   if (!Array.isArray(assets)) return [];
@@ -177,92 +174,57 @@ const parseSupportedAssets = (assets: unknown): TokenMetadata[] => {
   });
 };
 
-export const useVesuV2Assets = (poolAddress: string) => {
-  // For now, use VesuGateway with a different pool address to simulate V2
-  // This will be updated once VesuGatewayV2 is properly integrated
+export const useVesuV2Assets = (
+  poolAddress: string,
+  { enabled = true, includeCollateralList = true } = {},
+) => {
   const {
     data: supportedAssets,
+    isLoading: assetsLoading,
     error: assetsError,
     refetch: refetchSupportedAssets,
   } = useScaffoldReadContract({
     contractName: "VesuGatewayV2",
     functionName: "get_supported_assets_ui",
     args: [poolAddress],
+    enabled,
     refetchInterval: 0,
   });
 
   useLogError(assetsError, "Error fetching V2 supported assets:");
 
-  const [poolRates, setPoolRates] = useState<Record<string, { borrowAPR: number; supplyAPY: number }>>({});
-  const [ratesError, setRatesError] = useState<Error | null>(null);
-  const [isRatesLoading, setIsRatesLoading] = useState(false);
-  const [ratesRetryCount, setRatesRetryCount] = useState(0);
-
-  useEffect(() => {
-    if (!poolAddress) {
-      setPoolRates({});
-      return;
-    }
-
-    const abortController = new AbortController();
-    let isMounted = true;
-
-    const fetchRates = async () => {
-      setIsRatesLoading(true);
-      setRatesError(null);
-
-      try {
-        const normalizedPoolAddress = poolAddress.toLowerCase();
-        const response = await fetch(
-          `https://api.vesu.xyz/pools/${normalizedPoolAddress}?onlyEnabledAssets=true`,
-          { signal: abortController.signal },
-        );
-
-        if (!response.ok) {
-          throw new Error(`Failed to fetch Vesu V2 rates: ${response.status} ${response.statusText}`);
-        }
-
-        const json = (await response.json()) as { data?: { assets?: ApiAsset[] } };
-        const assets = Array.isArray(json?.data?.assets) ? (json?.data?.assets as ApiAsset[]) : [];
-        const nextRates = processApiAssets(assets);
-
-        if (isMounted) {
-          setPoolRates(nextRates);
-        }
-      } catch (error) {
-        if (!isMounted) return;
-        if (isAbortError(error)) return;
-        console.error("Error fetching Vesu V2 rates:", error);
-        setRatesError(error instanceof Error ? error : new Error("Unknown error fetching Vesu V2 rates"));
-        setPoolRates({});
-      } finally {
-        if (isMounted) {
-          setIsRatesLoading(false);
-        }
-      }
-    };
-
-    fetchRates();
-
-    return () => {
-      isMounted = false;
-      abortController.abort();
-    };
-  }, [poolAddress, ratesRetryCount]);
+  const ratesQuery = useQuery({
+    queryKey: ["vesu-v2-pool-rates", poolAddress.toLowerCase()],
+    enabled: enabled && !!poolAddress,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(
+        `https://api.vesu.xyz/pools/${poolAddress.toLowerCase()}?onlyEnabledAssets=true`,
+        { signal },
+      );
+      if (!response.ok) throw new Error(`Failed to fetch Vesu V2 rates (HTTP ${response.status})`);
+      const json = (await response.json()) as { data?: { assets?: ApiAsset[] } };
+      if (!Array.isArray(json?.data?.assets)) throw new Error("Invalid Vesu pool response");
+      return processApiAssets(json.data.assets);
+    },
+  });
+  const { data: poolRates, refetch: refetchRates } = ratesQuery;
 
   const normalizedAssets = useMemo(() => parseSupportedAssets(supportedAssets), [supportedAssets]);
 
   // Fetch explicit allowlists for collateral and debt (V2 variant)
-  const { data: supportedCollaterals, refetch: refetchSupportedCollaterals } = useScaffoldReadContract({
+  const { data: supportedCollaterals, refetch: refetchSupportedCollaterals, error: collateralsError } = useScaffoldReadContract({
     contractName: "VesuGatewayV2",
     functionName: "get_supported_collateral_assets",
     args: [poolAddress],
+    enabled: enabled && includeCollateralList,
     refetchInterval: 0,
   });
-  const { data: supportedDebts, refetch: refetchSupportedDebts } = useScaffoldReadContract({
+  const { data: supportedDebts, refetch: refetchSupportedDebts, error: debtsError, isLoading: debtsLoading } = useScaffoldReadContract({
     contractName: "VesuGatewayV2",
     functionName: "get_supported_debt_assets",
     args: [poolAddress],
+    enabled,
     refetchInterval: 0,
   });
 
@@ -270,14 +232,14 @@ export const useVesuV2Assets = (poolAddress: string) => {
     void refetchSupportedAssets();
     void refetchSupportedCollaterals();
     void refetchSupportedDebts();
-    setRatesRetryCount(count => count + 1);
-  }, [refetchSupportedAssets, refetchSupportedCollaterals, refetchSupportedDebts]);
+    void refetchRates();
+  }, [refetchSupportedAssets, refetchSupportedCollaterals, refetchSupportedDebts, refetchRates]);
 
   const assetsWithRates = useMemo<AssetWithRates[]>(() => {
     return normalizedAssets.map(asset => {
       const hexAddress = `0x${asset.address.toString(16).padStart(64, "0")}`;
       const normalizedAddress = hexAddress.toLowerCase();
-      const rates = poolRates[normalizedAddress];
+      const rates = poolRates?.[normalizedAddress];
 
       // Note: display-name resolution (override > on-chain > fallback) happens at
       // render sites via resolveTokenDisplayName. Don't mutate asset.symbol here —
@@ -324,9 +286,13 @@ export const useVesuV2Assets = (poolAddress: string) => {
     assetsWithRates,
     assetMap,
     collateralSet,
+    collateralCount: Array.isArray(supportedCollaterals) ? supportedCollaterals.length : undefined,
     debtSet,
-    isLoading: supportedAssets == null || isRatesLoading,
-    assetsError: assetsError ?? ratesError,
+    poolRates,
+    isLoading: enabled && Boolean(
+      assetsLoading || ratesQuery.isLoading || debtsLoading || (includeCollateralList && !collateralsError && supportedCollaterals == null)
+    ),
+    assetsError: assetsError ?? ratesQuery.error ?? debtsError ?? collateralsError ?? null,
     refetchAssets,
   };
 };

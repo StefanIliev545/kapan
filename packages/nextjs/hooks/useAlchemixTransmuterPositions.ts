@@ -12,7 +12,7 @@
  * Cached aggressively (60s stale, 5min gc) via react-query.
  */
 import { useMemo } from "react";
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Address, type PublicClient } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import {
@@ -41,6 +41,7 @@ export interface AlchemixTransmuterPosition extends TransmuterStakingPosition {
 
 interface FetchResult {
   positions: AlchemixTransmuterPosition[];
+  complete: boolean;
 }
 
 async function fetchTransmuterPositions(
@@ -56,7 +57,7 @@ async function fetchTransmuterPositions(
     args: [user],
   })) as bigint;
 
-  if (balance === 0n) return { positions: [] };
+  if (balance === 0n) return { positions: [], complete: true };
 
   // Step 2: enumerate token ids — one multicall covering N reads.
   const indexCalls = Array.from({ length: Number(balance) }, (_, i) => ({
@@ -91,7 +92,7 @@ async function fetchTransmuterPositions(
     });
   }
 
-  return { positions };
+  return { positions, complete: positions.length === ids.length };
 }
 
 export function useAlchemixTransmuterPositions({
@@ -108,18 +109,18 @@ export function useAlchemixTransmuterPositions({
   const query = useQuery<FetchResult, Error>({
     queryKey: ["alchemix-transmuter-positions", chainId, marketId, transmuter, user],
     queryFn: async () => {
-      if (!publicClient || !user || !transmuter) return { positions: [] };
+      if (!publicClient || !user || !transmuter) throw new Error("Alchemix transmuter is unavailable");
       return fetchTransmuterPositions(publicClient, user, transmuter);
     },
     enabled: enabled && !!publicClient && !!user && !!transmuter,
     staleTime: 60_000,
     gcTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
 
   return {
     positions: query.data?.positions ?? [],
+    complete: !transmuter || query.data?.complete === true,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,

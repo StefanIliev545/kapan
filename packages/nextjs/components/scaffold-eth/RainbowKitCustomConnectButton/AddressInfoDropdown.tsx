@@ -15,7 +15,8 @@ import {
   QrCodeIcon,
 } from "@heroicons/react/24/outline";
 import { ReferralDropdownSection } from "~~/components/referral/ReferralDropdownSection";
-import { BlockieAvatar, isENS } from "~~/components/scaffold-eth";
+import { BlockieAvatar } from "../BlockieAvatar";
+import { isENS } from "~~/components/common/Input";
 import { useEvmWalletSession } from "~~/components/wallet/EvmWalletSession";
 import { useEvmDisconnect } from "~~/components/wallet/useEvmDisconnect";
 import { useCopyToClipboard, useOutsideClick } from "~~/hooks/scaffold-eth";

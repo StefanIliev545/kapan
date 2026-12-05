@@ -1,3 +1,4 @@
+import { applySlippageReduction } from "~~/utils/slippage";
 /**
  * Configuration hook for DebtSwapModal.
  *
@@ -13,10 +14,13 @@
  *   - Aave/Compound/Venus: Standard shared-pool model
  */
 
+import type { EulerCollateralInfo } from "./swapConfigTypes";
+export type { EulerCollateralInfo } from "./swapConfigTypes";
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useState, useMemo, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { formatUnits, parseUnits, Address, type TransactionReceipt } from "viem";
 import { useDebounceValue } from "usehooks-ts";
-import { track } from "@vercel/analytics";
+import { track } from "~~/utils/analytics";
 import { useAccount, useWalletClient, usePublicClient } from "wagmi";
 
 // Hooks
@@ -96,20 +100,6 @@ interface ExtendedDebtSwapConfigProps extends UseDebtSwapConfigProps {
   context?: string;
   /** Success callback */
   onSuccess?: () => void;
-}
-
-/** Euler collateral info for debt swap with sub-account migration */
-export interface EulerCollateralInfo {
-  /** Vault address (where shares are held) */
-  vaultAddress: string;
-  /** Underlying token address */
-  tokenAddress: string;
-  /** Underlying token symbol */
-  tokenSymbol: string;
-  /** Token decimals */
-  decimals: number;
-  /** User's collateral balance (shares) */
-  balance: bigint;
 }
 
 // ============================================================================
@@ -295,7 +285,7 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
         .map(m => ({
           symbol: m.loanAsset?.symbol || "???",
           address: (m.loanAsset?.address || "") as Address,
-          decimals: m.loanAsset?.decimals || 18,
+          decimals: m.loanAsset?.decimals ?? 18,
           rawBalance: 0n,
           balance: 0,
           icon: tokenNameToLogo(m.loanAsset?.symbol?.toLowerCase() || ""),
@@ -473,8 +463,7 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
     if (!swapQuote) return repayAmountRaw;
     const dstAmount = BigInt(swapQuote.dstAmount);
     // Apply same slippage tolerance as the aggregator (slippage is in %, e.g., 1 = 1%)
-    const slippageBps = BigInt(Math.round(slippage * 100));
-    return (dstAmount * (10000n - slippageBps)) / 10000n;
+    return applySlippageReduction(dstAmount, slippage);
   }, [swapQuote, slippage, repayAmountRaw]);
 
   // ============ CoW Quote for Limit Orders ============
@@ -788,7 +777,7 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
           chain: null,
         });
 
-        const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+        const receipt = await waitForSuccessfulReceipt(publicClient, { hash: txHash });
         receipts.push(receipt);
         notification.remove(stepNotificationId as string);
       }
@@ -818,7 +807,7 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
           sellTokenSymbol: selectedTo.symbol,
           buyTokenSymbol: debtFromName,
           sellAmount: effectiveLimitOrderNewDebt.toString(),
-          buyAmount: repayAmountRaw.toString(),
+          buyAmount: limitOrderBuyAmount.toString(),
         });
 
         if (orderHash && effectiveLimitOrderNewDebt > 0n && repayAmountRaw > 0n) {
@@ -841,10 +830,10 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
     } finally {
       setIsLimitSubmitting(false);
     }
-  }, [selectedTo, userAddress, conditionalOrderManagerAddress, walletClient, publicClient, cowFlashLoanInfo, limitPriceTriggerAddress, conditionalOrderTriggerParams, protocolName, chainId, debtFromToken, debtFromName, buildConditionalOrderCalls, buildConditionalOrderInstructionsData, numChunks, effectiveLimitOrderNewDebt, repayAmountRaw, saveOrder, onSuccess, onClose]);
+  }, [selectedTo, userAddress, conditionalOrderManagerAddress, walletClient, publicClient, cowFlashLoanInfo, limitPriceTriggerAddress, conditionalOrderTriggerParams, protocolName, chainId, debtFromToken, debtFromName, buildConditionalOrderCalls, buildConditionalOrderInstructionsData, numChunks, effectiveLimitOrderNewDebt, repayAmountRaw, limitOrderBuyAmount, saveOrder, onSuccess, onClose]);
 
   // ============ Can Submit ============
-  const canSubmitMarket = !!swapQuote && parseFloat(amountIn) > 0 && requiredNewDebt > 0n && hasAdapter;
+  const canSubmitMarket = !isQuoteLoading && !!swapQuote && parseFloat(amountIn) > 0 && requiredNewDebt > 0n && hasAdapter;
   const canSubmitLimit = executionType === "limit" && conditionalOrderReady && !!cowFlashLoanInfo &&
     parseFloat(amountIn) > 0 && !!conditionalOrderManagerAddress && !!limitPriceTriggerAddress &&
     !!conditionalOrderTriggerParams && effectiveLimitOrderNewDebt > 0n;
@@ -1069,7 +1058,7 @@ export function useDebtSwapConfig(props: ExtendedDebtSwapConfigProps): SwapOpera
       isCowQuoteLoading={isCowQuoteLoading}
       repayAmountRaw={repayAmountRaw}
     />
-  ), [executionType, setExecutionType, cowAvailable, conditionalOrderReady, slippage, setSlippage, swapRouter, setSwapRouter, oneInchAvailable, pendleAvailable, flashLoanProviders, selectedProvider, setSelectedProvider, costBreakdown, debtFromName, debtFromDecimals, selectedTo, limitOrderConfig, numChunks, setNumChunks, effectiveLimitOrderNewDebt, limitOrderNewDebt, isCowQuoteLoading, repayAmountRaw]);
+  ), [executionType, setExecutionType, cowAvailable, conditionalOrderReady, slippage, setSlippage, swapRouter, setSwapRouter, oneInchAvailable, kyberAvailable, pendleAvailable, flashLoanProviders, selectedProvider, setSelectedProvider, costBreakdown, debtFromName, debtFromDecimals, selectedTo, limitOrderConfig, numChunks, setNumChunks, effectiveLimitOrderNewDebt, limitOrderNewDebt, isCowQuoteLoading, repayAmountRaw]);
 
   // ============ Return Config ============
   return {

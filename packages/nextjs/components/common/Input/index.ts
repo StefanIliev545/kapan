@@ -1,6 +1,2 @@
-"use client";
-
-export * from "./utils";
-export * from "./InputBase";
-export * from "./etherInputUtils";
-export * from "./EtherInputCore";
+// Wallet dropdowns abbreviate addresses and preserve dot-separated names.
+export const isENS = (address = "") => /.+\..+/.test(address);

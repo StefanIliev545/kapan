@@ -1,5 +1,6 @@
 "use client";
 
+import { calculateNetYieldMetrics } from "~~/utils/netYield";
 import { FC, useState, useMemo, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { useAccount } from "wagmi";
@@ -161,7 +162,8 @@ const CompoundMarketRow: FC<CompoundMarketRowProps> = ({
 
   // Health status computation
   const healthStatus = useMemo(() => {
-    if (market.borrowBalance <= 0n || market.totalCollateralUsd <= 0) return null;
+    if (market.borrowBalance <= 0n || market.borrowBalanceUsd <= 0 || market.totalCollateralUsd <= 0 ||
+        market.weightedLltvBps <= 0n || market.collaterals.some(c => c.balance > 0n && c.usdValue <= 0)) return null;
     const currentLtv = market.utilizationPercent;
     const lltvPercent = Number(market.weightedLltvBps) / 100;
     const utilizationOfLltv = lltvPercent > 0 ? (currentLtv / lltvPercent) * 100 : 0;
@@ -258,6 +260,26 @@ const CompoundMarketRow: FC<CompoundMarketRowProps> = ({
     return col ? Number(col.lltvBps) : undefined;
   }, [borrowCollateral, market.collaterals]);
 
+  const baseSupplyPosition = market.supplyBalance > 0n ? (
+        <SupplyPosition
+          icon={market.baseIcon}
+          name={market.baseSymbol}
+          tokenSymbol={market.baseSymbol}
+          balance={market.supplyBalanceUsd}
+          tokenBalance={market.supplyBalance}
+          currentRate={market.supplyApr}
+          rateLabel="APR"
+          tokenAddress={market.baseToken}
+          tokenDecimals={market.baseDecimals}
+          tokenPrice={market.priceRaw}
+          protocolName="Compound"
+          networkType="evm"
+          chainId={chainId}
+          protocolContext={compoundContext}
+          position={existingPosition}
+        />
+  ) : null;
+
   // Supply-only: base token earning yield, no collateral/debt → simple single-column layout
   if (hasSupplyOnly) {
     return (
@@ -271,28 +293,14 @@ const CompoundMarketRow: FC<CompoundMarketRowProps> = ({
             {market.supplyApr.toFixed(2)}% APR
           </span>
         </div>
-        <SupplyPosition
-          icon={market.baseIcon}
-          name={market.baseSymbol}
-          tokenSymbol={market.baseSymbol}
-          balance={market.supplyBalanceUsd}
-          tokenBalance={market.supplyBalance}
-          currentRate={market.supplyApr}
-          tokenAddress={market.baseToken}
-          tokenDecimals={market.baseDecimals}
-          tokenPrice={market.priceRaw}
-          protocolName="Compound"
-          networkType="evm"
-          chainId={chainId}
-          protocolContext={compoundContext}
-          position={existingPosition}
-        />
+        {baseSupplyPosition}
       </div>
     );
   }
 
   return (
     <div className="py-3 first:pt-0 last:pb-0">
+      {baseSupplyPosition}
       <MultiPositionLayout
         group={positionGroup}
         header={
@@ -546,7 +554,7 @@ const CompoundMarketRow: FC<CompoundMarketRowProps> = ({
             address: market.baseToken,
             symbol: market.baseSymbol,
             decimals: market.baseDecimals,
-            balance: market.borrowBalance,
+            price: market.priceRaw,
           }}
           totalCollateralUsd={BigInt(Math.round(market.totalCollateralUsd * 1e8))}
           totalDebtUsd={BigInt(Math.round(market.borrowBalanceUsd * 1e8))}
@@ -598,7 +606,7 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
   }, [chainId]);
 
   // Fetch positions via the extracted hook
-  const { markets, hasLoadedOnce, isLoading } = useCompoundLendingPositions(chainId);
+  const { markets, hasLoadedOnce, totalsComplete, readError, isLoading } = useCompoundLendingPositions(chainId);
 
   // Check if ADL is supported
   const { isSupported: isADLSupported } = useADLContracts(chainId || 1);
@@ -620,23 +628,14 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
   const metrics = useMemo((): PositionMetrics => {
     if (activeMarkets.length === 0) return EMPTY_METRICS;
 
-    let totalCollateral = 0;
-    let totalSupply = 0;
-    let totalDebt = 0;
-    let debtCount = 0;
-
-    for (const market of activeMarkets) {
-      totalCollateral += market.totalCollateralUsd;
-      totalSupply += market.supplyBalanceUsd;
-      totalDebt += market.borrowBalanceUsd;
-      if (market.borrowBalance > 0n) debtCount++;
-    }
-
+    const supplied = activeMarkets.flatMap(market => [
+      { balance: market.supplyBalanceUsd, currentRate: market.supplyApr },
+      { balance: market.totalCollateralUsd, currentRate: 0 },
+    ]);
+    const borrowed = activeMarkets.map(market => ({ balance: market.borrowBalanceUsd, currentRate: market.borrowApr }));
     return {
-      netBalance: totalCollateral + totalSupply - totalDebt,
-      netYield30d: 0,
-      netApyPercent: null,
-      positionsWithDebt: debtCount,
+      ...calculateNetYieldMetrics(supplied, borrowed),
+      positionsWithDebt: activeMarkets.filter(market => market.borrowBalance > 0n).length,
     };
   }, [activeMarkets]);
 
@@ -653,8 +652,8 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
       totalBorrowed += market.borrowBalanceUsd;
     }
 
-    setProtocolTotals("Compound", totalSupplied, totalBorrowed);
-  }, [hasLoadedOnce, markets, setProtocolTotals, chainId]);
+    setProtocolTotals("Compound", totalSupplied, totalBorrowed, totalsComplete);
+  }, [hasLoadedOnce, totalsComplete, markets, setProtocolTotals]);
 
   const hasPositions = activeMarkets.length > 0;
 
@@ -817,6 +816,7 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
         />
       </CollapsibleSection>
 
+      {!isCollapsed && (readError || (hasLoadedOnce && !totalsComplete)) && <p role="status" className="p-3 text-sm">Some Compound balances or prices are unavailable.</p>}
       {/* Positions Section - one row per Comet market */}
       {!isCollapsed && hasPositions && (
         <div className="card bg-base-200/40 border-base-300/50 border shadow-md">

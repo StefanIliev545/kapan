@@ -29,7 +29,8 @@ export function useProtocolTotals(
   protocolName: string,
   totalSupplied: number,
   totalBorrowed: number,
-  enabled = true
+  enabled = true,
+  complete = true,
 ): void {
   const setProtocolTotals = useSetProtocolTotals();
 
@@ -37,8 +38,8 @@ export function useProtocolTotals(
     if (!enabled) {
       return;
     }
-    setProtocolTotals(protocolName, totalSupplied, totalBorrowed);
-  }, [protocolName, totalSupplied, totalBorrowed, enabled, setProtocolTotals]);
+    setProtocolTotals(protocolName, totalSupplied, totalBorrowed, complete);
+  }, [protocolName, totalSupplied, totalBorrowed, enabled, complete, setProtocolTotals]);
 }
 
 /**
@@ -63,7 +64,8 @@ export function useProtocolTotalsFromPositions<
   protocolName: string,
   suppliedPositions: T[],
   borrowedPositions: T[],
-  enabled = true
+  enabled = true,
+  complete = true,
 ): void {
   const setProtocolTotals = useSetProtocolTotals();
 
@@ -78,6 +80,6 @@ export function useProtocolTotalsFromPositions<
       0
     );
 
-    setProtocolTotals(protocolName, totalSupplied, totalBorrowed);
-  }, [protocolName, suppliedPositions, borrowedPositions, enabled, setProtocolTotals]);
+    setProtocolTotals(protocolName, totalSupplied, totalBorrowed, complete);
+  }, [protocolName, suppliedPositions, borrowedPositions, enabled, complete, setProtocolTotals]);
 }

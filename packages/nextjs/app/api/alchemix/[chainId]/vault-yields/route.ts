@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createPublicClient, http, Address, Chain } from "viem";
+import { createPublicClient, http, Address } from "viem";
 import { arbitrum } from "viem/chains";
 import { getAlchemixMarkets } from "~~/utils/alchemix/markets";
-import scaffoldConfig from "~~/scaffold.config";
+import { serverAlchemyKey } from "~~/utils/server/alchemy";
 
 /**
  * Server-side computation of MYT (Morpho V2 Vault) yield for each Alchemix market on a chain.
@@ -15,8 +15,7 @@ import scaffoldConfig from "~~/scaffold.config";
  *
  *   APY = (currentAssets / pastAssets)^(SECONDS_PER_YEAR / actualSeconds) − 1
  *
- * This is real on-chain data, no third-party API dependency. Falls back to a per-market
- * estimate if either read fails (vault deployed < 7 days ago, RPC error, etc.).
+ * This is real on-chain data, no third-party API dependency. Only measured samples appear in the response.
  *
  * Cache: 5 min via Next.js route segment config below — APYs don't change minute-to-minute.
  */
@@ -42,17 +41,6 @@ const SAMPLE_WINDOW_SECONDS_LIST = [
   1 * 60 * 60,
 ] as const;
 
-// Build per-chain RPC URLs that hit Alchemy's archive endpoint via the project's existing key.
-// Falls back to the public RPC if the env var (or default key from scaffold.config) is missing,
-// at which point historical reads >= a few hours back will revert and APY samples will fail open.
-const ALCHEMY_KEY = scaffoldConfig.alchemyApiKey;
-const CHAIN_CONFIG: Record<number, { chain: Chain; rpcUrl?: string }> = {
-  42161: {
-    chain: arbitrum,
-    rpcUrl: ALCHEMY_KEY ? `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}` : undefined,
-  },
-};
-
 const ERC4626_ABI = [
   {
     name: "convertToAssets",
@@ -76,19 +64,20 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ chainId: s
   const { chainId: chainIdRaw } = await ctx.params;
   const chainId = Number(chainIdRaw);
 
-  const chainConfig = CHAIN_CONFIG[chainId];
   const markets = getAlchemixMarkets(chainId);
-  if (!chainConfig || markets.length === 0) {
+  if (chainId !== arbitrum.id || markets.length === 0) {
     return NextResponse.json({ yields: {} satisfies VaultYieldMap });
   }
 
+  const key = serverAlchemyKey();
+  const url = key ? `https://arb-mainnet.g.alchemy.com/v2/${key}` : undefined;
   const client = createPublicClient({
-    chain: chainConfig.chain,
-    transport: http(chainConfig.rpcUrl),
+    chain: arbitrum,
+    transport: http(url, { retryCount: 0, timeout: 5000 }),
   });
 
   // Markets only land in `map` when the on-chain rate sample succeeds. Anything missing from
-  // the response will surface as 0% in the UI — honest "no data" rather than a guessed number.
+  // the response has no measured APY.
   const map: VaultYieldMap = {};
 
   try {
@@ -191,9 +180,12 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ chainId: s
 
       if (allMarketsResolved) break;
     }
-  } catch (err) {
-    console.warn(`[alchemix/vault-yields] block resolution failed for chain ${chainId}:`, err);
+  } catch {
+    // Provider errors can contain credential-bearing RPC URLs.
   }
 
+  if (!Object.keys(map).length) {
+    return NextResponse.json({ yields: {}, error: "Historical vault yields are unavailable" }, { status: 503 });
+  }
   return NextResponse.json({ yields: map });
 }

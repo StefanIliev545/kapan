@@ -1,3 +1,4 @@
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useCallback, useMemo, useState } from "react";
 import { useAccount, useChainId, usePublicClient, useWalletClient } from "wagmi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -283,6 +284,8 @@ export function formatLtvPercent(bps: bigint | number): string {
 // ============ Hook ============
 
 export interface UseConditionalOrdersOptions {
+  chainId?: number;
+  enabled?: boolean;
   /** Only return active orders */
   activeOnly?: boolean;
   /** Fetch trigger status for each order */
@@ -293,14 +296,15 @@ export function useConditionalOrders(options: UseConditionalOrdersOptions = {}) 
   const { activeOnly = false, fetchTriggerStatus = false } = options;
 
   const { address: userAddress } = useAccount();
-  const chainId = useChainId();
+  const walletChainId = useChainId();
+  const chainId = options.chainId ?? walletChainId;
   const publicClient = usePublicClient({ chainId });
   const { data: walletClient } = useWalletClient({ chainId });
 
   const [isCancelling, setIsCancelling] = useState(false);
   const queryClient = useQueryClient();
 
-  const { data: contractInfo } = useDeployedContractInfo({
+  const { data: contractInfo, isConfigured, isLoading: deploymentLoading, isError: deploymentError } = useDeployedContractInfo({
     contractName: "KapanConditionalOrderManager" as any,
     chainId: chainId as any,
   });
@@ -375,38 +379,25 @@ export function useConditionalOrders(options: UseConditionalOrdersOptions = {}) 
       return [];
     }
 
-    try {
-      const orderHashes = (await publicClient.readContract({
-        address: contractAddress,
-        abi: CONDITIONAL_ORDER_MANAGER_ABI,
-        functionName: "getUserOrders",
-        args: [userAddress],
-      })) as readonly `0x${string}`[];
+    const orderHashes = await publicClient.readContract({
+      address: contractAddress,
+      abi: CONDITIONAL_ORDER_MANAGER_ABI,
+      functionName: "getUserOrders",
+      args: [userAddress],
+    });
 
-      if (orderHashes.length === 0) return [];
-
-      const orders: ConditionalOrder[] = [];
-      for (const hash of orderHashes) {
-        try {
-          const order = await fetchSingleOrder(hash, activeOnly, fetchTriggerStatus);
-          if (order) orders.push(order);
-        } catch (error) {
-          console.warn(`[useConditionalOrders] Failed to fetch order ${hash}:`, error);
-        }
-      }
-
-      orders.sort((a, b) => Number(b.context.createdAt - a.context.createdAt));
-      return orders;
-    } catch (error) {
-      console.error("[useConditionalOrders] Failed to fetch orders:", error);
-      return [];
+    const orders: ConditionalOrder[] = [];
+    for (const hash of orderHashes) {
+      const order = await fetchSingleOrder(hash, activeOnly, fetchTriggerStatus);
+      if (order) orders.push(order);
     }
+    return orders.sort((a, b) => Number(b.context.createdAt - a.context.createdAt));
   }, [isAvailable, contractAddress, publicClient, userAddress, activeOnly, fetchTriggerStatus, fetchSingleOrder]);
 
   const query = useQuery({
     queryKey: ["conditionalOrders", chainId, userAddress, activeOnly, fetchTriggerStatus],
     queryFn: fetchOrders,
-    enabled: isAvailable,
+    enabled: isAvailable && (options.enabled ?? true),
     staleTime: 10000, // 10 seconds
     refetchInterval: 30000, // Refresh every 30 seconds
     refetchOnWindowFocus: true, // Refresh when tab becomes active
@@ -442,7 +433,7 @@ export function useConditionalOrders(options: UseConditionalOrdersOptions = {}) 
         account: userAddress,
       });
 
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      await waitForSuccessfulReceipt(publicClient, { hash: txHash });
 
       notification.remove(notificationId);
       notification.success("ADL order cancelled successfully");
@@ -465,8 +456,10 @@ export function useConditionalOrders(options: UseConditionalOrdersOptions = {}) 
 
   return {
     orders: query.data || [],
-    isLoading: query.isLoading,
-    isError: query.isError,
+    isLoading: deploymentLoading || query.isLoading,
+    isError: deploymentError || query.isError,
+    isConfigured,
+    isSuccess: query.isSuccess && isAvailable,
     error: query.error,
     refetch: query.refetch,
     cancelOrder,
@@ -622,8 +615,9 @@ export function useActiveADL(options: UseActiveADLOptions) {
 /**
  * Check if user has any active conditional orders (for deauthorization guard)
  */
-export function useHasActiveConditionalOrders() {
-  const { orders, isLoading, isAvailable } = useConditionalOrders({
+export function useHasActiveConditionalOrders(options: Pick<UseConditionalOrdersOptions, "chainId" | "enabled"> = {}) {
+  const { orders, isLoading, isAvailable, isConfigured, isSuccess, refetch } = useConditionalOrders({
+    ...options,
     activeOnly: true,
     fetchTriggerStatus: false,
   });
@@ -642,7 +636,16 @@ export function useHasActiveConditionalOrders() {
     return tokens;
   }, [activeOrders]);
 
+  const checkCanRevokePermissions = useCallback(async () => {
+    if (!isConfigured) return true;
+    if (!isAvailable) return false;
+    const latest = await refetch();
+    return latest.isSuccess && latest.data.length === 0;
+  }, [isConfigured, isAvailable, refetch]);
+
   return {
+    canRevokePermissions: !isConfigured || (isSuccess && activeOrders.length === 0),
+    checkCanRevokePermissions,
     hasActiveOrders: activeOrders.length > 0,
     activeOrderCount: activeOrders.length,
     activeOrders,

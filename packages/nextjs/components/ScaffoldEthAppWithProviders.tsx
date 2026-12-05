@@ -8,7 +8,7 @@ if (typeof BigInt !== "undefined") {
   };
 }
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo } from "react";
 import {
   StarknetConfig,
   argent,
@@ -22,17 +22,16 @@ import { Toaster } from "sonner";
 import { Fordefi } from "starknetkit/fordefi";
 import { Keplr } from "starknetkit/keplr";
 import { MetaMask } from "starknetkit/metamask";
-import { PendingOrdersDrawer } from "~~/components/common/PendingOrdersDrawer";
+import { useAccount } from "wagmi";
+import dynamic from "next/dynamic";
 import { Footer } from "~~/components/Footer";
-import { Header } from "~~/components/Header";
-import { LandingHeader } from "~~/components/LandingHeader";
 import { AppHeader } from "~~/components/AppHeader";
 import { WalletAnalytics } from "~~/components/WalletAnalytics";
 import { StarknetWalletAnalytics } from "~~/components/StarknetWalletAnalytics";
 import { StarknetSessionRecovery } from "~~/components/StarknetSessionRecovery";
+
 import { usePathname } from "next/navigation";
 import { useInitializeNativeCurrencyPrice } from "~~/hooks/scaffold-eth";
-import { useBridgeTracking } from "~~/hooks/useBridgeTracking";
 import { BlockNumberProvider } from "~~/hooks/scaffold-eth";
 import { StarkBlockNumberProvider } from "~~/hooks/scaffold-stark";
 import { appChains } from "~~/services/web3/connectors";
@@ -40,11 +39,15 @@ import provider, { paymasterProvider } from "~~/services/web3/provider";
 import { EvmWalletProvider } from "~~/components/wallet/EvmWalletProvider";
 import { AccountProvider } from "~~/contexts/AccountContext";
 import { SelectedGasTokenProvider } from "~~/contexts/SelectedGasTokenContext";
-import { LandingSectionProvider } from "~~/contexts/LandingSectionContext";
 import { ReferralProvider } from "~~/contexts/ReferralContext";
 import { ControllerConnector } from "@cartridge/connector";
 import { constants } from "starknet";
 import { queryClient } from "~~/lib/queryClient";
+
+const PendingOrdersDrawer = dynamic(
+  () => import("~~/components/common/PendingOrdersDrawer").then(module => module.PendingOrdersDrawer),
+  { ssr: false },
+);
 
 const cartridgeConnector = new ControllerConnector({
   chains: [
@@ -59,54 +62,18 @@ const ScaffoldEthApp = ({
 }: {
   children: React.ReactNode;
 }) => {
-  useInitializeNativeCurrencyPrice();
-  useBridgeTracking();
+  const { address } = useAccount();
   const pathname = usePathname();
-  // Host is read on the client only (after mount). We intentionally do NOT seed this from the
-  // server (it used to come from headers() in the root layout) — reading headers() there forced
-  // every route into dynamic rendering, blocking SSG/ISR for the programmatic /rates pages.
-  // Starting null keeps the server and first client render identical (no hydration mismatch).
-  //
-  // KNOWN TRADE-OFF: on the `app.` subdomain, next.config rewrites `/` -> `/app` transparently, but
-  // usePathname() still sees `/`, so until this effect runs the chrome falls back to LandingHeader
-  // for one tick before swapping to AppHeader (and PendingOrdersDrawer mounts). Cosmetic, app-side,
-  // self-correcting. The proper fix (host-aware chrome without tainting the static pages) is to give
-  // the SEO route group its own minimal layout with no wallet providers — tracked as a follow-up.
-  const [hostname, setHostname] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setHostname(window.location.hostname);
-    }
-  }, []);
-
-  const isAppSubdomain = hostname?.startsWith("app.") ?? false;
-  const isAppExperience = pathname.startsWith("/app") || pathname.startsWith("/markets") || pathname.startsWith("/orders") || isAppSubdomain;
-  const isLandingRoute = pathname === "/" || pathname.startsWith("/info") || pathname.startsWith("/about");
-
-  const renderHeader = () => {
-    if (isAppExperience) {
-      return <AppHeader />;
-    }
-
-    if (isLandingRoute) {
-      return <LandingHeader fixed={pathname !== "/"} />;
-    }
-
-    return <Header />;
-  };
-
+  useInitializeNativeCurrencyPrice(pathname !== "/markets" || !!address);
   return (
     <SelectedGasTokenProvider>
-      <LandingSectionProvider>
-        <div className={`flex min-h-screen flex-col `}>
-          {renderHeader()}
-          <main className="relative flex flex-1 flex-col">{children}</main>
-          <Footer />
-        </div>
-        {isAppExperience && <PendingOrdersDrawer />}
-        <Toaster position="bottom-right" />
-      </LandingSectionProvider>
+      <div className="flex min-h-screen flex-col">
+        <AppHeader />
+        <main id="main-content" className="relative flex flex-1 flex-col">{children}</main>
+        <Footer />
+      </div>
+      {address && <PendingOrdersDrawer key={address} />}
+      <Toaster position="bottom-right" />
     </SelectedGasTokenProvider>
   );
 };
@@ -155,12 +122,12 @@ export const ScaffoldEthAppWithProviders = ({
       explorer={starkscan}
       autoConnect={true}
     >
-      <Suspense fallback={null}>
+      <Suspense fallback={<p role="status" className="p-6">Loading workspace…</p>}>
         <AccountProvider>
           <EvmWalletProvider>
             <BlockNumberProvider>
               <StarkBlockNumberProvider>
-                <ProgressBar height="3px" color="#2299dd" />
+                <Suspense fallback={null}><ProgressBar height="3px" color="#2299dd" /></Suspense>
                 <ReferralProvider>
                   <StarknetSessionRecovery />
                   <StarknetWalletAnalytics />

@@ -162,8 +162,9 @@ export async function fetchSlipstreamPositions(
 
   return positions.map(({ id, p }, i) => {
     const [, , token0, token1, , tickLower, tickUpper, liquidity, fg0Last, fg1Last, owed0, owed1] = p;
-    const m0 = meta.get(token0.toLowerCase())!;
-    const m1 = meta.get(token1.toLowerCase())!;
+    const m0 = meta.get(token0.toLowerCase());
+    const m1 = meta.get(token1.toLowerCase());
+    if (!m0 || !m1) throw new Error("Missing token metadata for liquidity position");
     const b = poolBase + i * 6;
     const slot = ok(res[b]) as Slot0 | undefined;
     const feeRaw = ok(res[b + 1]) as number | undefined; // Slipstream pool fee (hundredths of a bip)

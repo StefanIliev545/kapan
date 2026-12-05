@@ -1,175 +1,71 @@
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { useScaffoldContract } from "../useScaffoldContract";
 import { renderHook } from "@testing-library/react";
-import { useScaffoldContract } from "~~/hooks/scaffold-stark/useScaffoldContract";
-import { useDeployedContractInfo } from "~~/hooks/scaffold-stark/useDeployedContractInfo";
-import { useAccount } from "@starknet-react/core";
-import { Contract } from "starknet";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Mock } from "vitest";
-import type { ContractName } from "~~/utils/scaffold-stark/contract";
-import { useProvider } from "@starknet-react/core";
+const mocks = vi.hoisted(() => ({
+  deployment: vi.fn(),
+  account: vi.fn(),
+  provider: { nodeUrl: "https://rpc.example" },
+  call: vi.fn(),
+  construct: vi.fn(),
+}));
+vi.mock("../useDeployedContractInfo", () => ({ useDeployedContractInfo: mocks.deployment }));
+vi.mock("~~/hooks/useAccount", () => ({ useAccount: mocks.account }));
+vi.mock("@starknet-react/core", () => ({ useProvider: () => ({ provider: mocks.provider }) }));
+vi.mock("starknet", () => ({ Contract: mocks.construct }));
 
-//Using vitest's functionality to mock modules from different paths
-vi.mock("~~/hooks/scaffold-stark/useDeployedContractInfo");
-vi.mock("@starknet-react/core");
-vi.mock("starknet", () => {
-  const actualStarknet = vi.importActual("starknet");
-  return {
-    ...actualStarknet,
-    Contract: vi.fn(),
-    RpcProvider: vi.fn(),
-  };
-});
+const deployed = { abi: [{ type: "function", name: "balance", inputs: [], outputs: [] }], address: "0x123" };
+const renderContract = () => renderHook(() => useScaffoldContract({ contractName: "Strk" }));
 
 describe("useScaffoldContract", () => {
-  const mockAbi = [
-    { type: "function", name: "mockFunction", inputs: [], outputs: [] },
-  ];
-  const mockAddress = "0x12345";
-  const contractName: ContractName = "Strk";
-  const mockPublicClient = {
-    nodeUrl: "https://mock-rpc-url",
-  };
-  //Some necessary mocks
-  const mockedUseDeployedContractInfo =
-    useDeployedContractInfo as unknown as Mock;
-  const mockUseProvider = useProvider as unknown as Mock;
-  const mockedUseAccount = useAccount as unknown as Mock;
-  const MockedContract = Contract as unknown as Mock;
-
   beforeEach(() => {
     vi.resetAllMocks();
-
-    mockedUseDeployedContractInfo.mockReturnValue({
-      data: {
-        abi: mockAbi,
-        address: mockAddress,
-      },
-      isLoading: false,
-    });
-
-    mockUseProvider.mockReturnValue({
-      provider: mockPublicClient,
-    });
-
-    mockedUseAccount.mockReturnValue({
-      account: {
-        address: "0x129846",
-        connect: vi.fn(),
-      },
-    });
-
-    MockedContract.mockImplementation(() => ({
-      address: mockAddress,
-      abi: mockAbi,
-      call: vi.fn(),
-      connect: vi.fn(),
-    }));
+    mocks.deployment.mockReturnValue({ data: deployed, isLoading: false });
+    mocks.account.mockReturnValue({ account: undefined });
+    mocks.construct.mockImplementation(() => ({ ...deployed, call: mocks.call }));
   });
 
-  it("should return a contract when deployedContractData is available", () => {
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-
-    expect(result.current.data).toBeDefined();
-    expect(result.current.data?.address).toBe(mockAddress);
-    expect(result.current.data?.abi).toEqual(mockAbi);
+  it("creates a readable contract with the deployed ABI, address and provider", () => {
+    const { result } = renderContract();
+    expect(result.current.data?.address).toBe(deployed.address);
+    expect(result.current.data?.abi).toEqual(deployed.abi);
+    expect(mocks.construct).toHaveBeenCalledWith({ ...deployed, providerOrAccount: mocks.provider });
   });
 
-  it("should return undefined contract when deployedContractData is not available", () => {
-    mockedUseDeployedContractInfo.mockReturnValueOnce({
-      data: undefined,
-      isLoading: false,
-    });
-
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-
-    expect(result.current.data).toBeUndefined();
-    expect(result.current.isLoading).toBe(false);
+  it("binds a connected wallet account", () => {
+    const account = { address: "0x456" };
+    mocks.account.mockReturnValue({ account });
+    renderContract();
+    expect(mocks.construct).toHaveBeenCalledWith({ ...deployed, providerOrAccount: account });
   });
 
-  it("should set isLoading to true when deployed contract is loading", () => {
-    mockedUseDeployedContractInfo.mockReturnValueOnce({
-      data: undefined,
-      isLoading: true,
-    });
-
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-
-    expect(result.current.isLoading).toBe(true);
-    expect(result.current.data).toBeUndefined();
+  it.each([true, false])("reports deployment loading=%s for an unavailable contract", isLoading => {
+    mocks.deployment.mockReturnValue({ data: undefined, isLoading });
+    expect(renderContract().result.current).toEqual({ data: undefined, isLoading });
+    expect(mocks.construct).not.toHaveBeenCalled();
   });
 
-  it("should create a contract instance with the correct parameters", () => {
-    renderHook(() => useScaffoldContract({ contractName }));
-    expect(MockedContract).toHaveBeenCalledWith(
-      mockAbi,
-      mockAddress,
-      expect.anything(),
-    );
+  it("places raw response options in the SDK options slot and preserves calldata", async () => {
+    mocks.call.mockResolvedValue(["0x1"]);
+    const { result } = renderContract();
+    await expect(result.current.data?.call("balance", ["0xabc"], { blockIdentifier: 1 })).resolves.toEqual(["0x1"]);
+    expect(mocks.call).toHaveBeenCalledOnce();
+    expect(mocks.call).toHaveBeenCalledWith("balance", ["0xabc"], { blockIdentifier: 1, parseResponse: false });
   });
 
-  it("should return undefined when deployedContractData is not available", () => {
-    mockedUseDeployedContractInfo.mockReturnValueOnce({
-      data: undefined,
-      isLoading: false,
-    });
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-    expect(result.current.data).toBeUndefined();
-    expect(result.current.isLoading).toBe(false);
+  it("falls back to the SDK response behavior when a raw call fails", async () => {
+    mocks.call.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce("parsed");
+    const { result } = renderContract();
+    await expect(result.current.data?.call("balance")).resolves.toBe("parsed");
+    expect(mocks.call).toHaveBeenNthCalledWith(1, "balance", undefined, { parseResponse: false });
+    expect(mocks.call).toHaveBeenNthCalledWith(2, "balance", undefined, undefined);
   });
 
-  it("should create a contract instance with the correct parameters (duplicate)", () => {
-    renderHook(() => useScaffoldContract({ contractName }));
-    expect(MockedContract).toHaveBeenCalledWith(
-      mockAbi,
-      mockAddress,
-      expect.anything(),
-    );
-  });
-
-  it("should return original result if first call succeeds", async () => {
-    const mockOriginalCall = vi.fn().mockResolvedValue("SuccessResult");
-    MockedContract.mockImplementationOnce(() => ({
-      address: mockAddress,
-      abi: mockAbi,
-      call: mockOriginalCall,
-      connect: vi.fn(),
-    }));
-
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-    const modifiedCall = result.current.data?.call;
-    const callResult = await modifiedCall?.("mockMethod");
-
-    expect(mockOriginalCall).toHaveBeenCalledTimes(1);
-    expect(mockOriginalCall).toHaveBeenCalledWith("mockMethod", {
-      parseResponse: false,
-    });
-    expect(callResult).toBe("SuccessResult");
-  });
-
-  it("should retry call without parseResponse on error", async () => {
-    const originalCall = vi
-      .fn()
-      .mockImplementationOnce(() => {
-        throw new Error("Mock Error");
-      })
-      .mockResolvedValueOnce("fallback-response");
-
-    MockedContract.mockImplementationOnce(() => ({
-      address: mockAddress,
-      abi: mockAbi,
-      call: originalCall,
-      connect: vi.fn(),
-    }));
-
-    const { result } = renderHook(() => useScaffoldContract({ contractName }));
-    const response = await result.current.data?.call("mockFunction");
-
-    expect(originalCall).toHaveBeenCalledTimes(2);
-    expect(originalCall).toHaveBeenNthCalledWith(1, "mockFunction", {
-      parseResponse: false,
-    });
-    expect(originalCall).toHaveBeenNthCalledWith(2, "mockFunction");
-    expect(response).toBe("fallback-response");
+  it("respects explicit SDK response options", async () => {
+    mocks.call.mockResolvedValue("parsed");
+    const { result } = renderContract();
+    await result.current.data?.call("balance", [], { parseResponse: true });
+    expect(mocks.call).toHaveBeenCalledOnce();
+    expect(mocks.call).toHaveBeenCalledWith("balance", [], { parseResponse: true });
   });
 });

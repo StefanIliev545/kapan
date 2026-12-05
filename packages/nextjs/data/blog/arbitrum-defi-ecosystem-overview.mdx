@@ -1,110 +1,26 @@
 ---
-title: "Arbitrum DeFi Ecosystem: An In-depth Overview"
-excerpt: "Explore the growing DeFi ecosystem on Arbitrum and the advantages of using Layer 2 solutions for optimizing your borrowing strategy."
-coverImage: 
+title: "A guide to lending markets and positions on Arbitrum"
+excerpt: "Find markets for an asset on Arbitrum, read the quoted supply and borrow rates, and locate a lending position in Kapan."
+coverImage:
   src: "/blog/arbitrum-pepe.webp"
-  alt: "Arbitrum DeFi Ecosystem"
+  alt: "Illustration for the Arbitrum lending guide"
   width: 1200
   height: 630
 date: "February 14, 2025"
-readTime: "10 min read"
+readTime: "2 min read"
 category: "Ecosystem"
 ---
 
-# Introduction
+Two Arbitrum users looking up USDC can have different questions. A holder may want to see which markets pay interest on deposits. A borrower may want to know what their existing debt costs. Start by choosing the side of the market that applies to you.
 
-Arbitrum has emerged as one of the leading Layer 2 (L2) scaling solutions for Ethereum, offering significantly lower transaction fees and faster confirmation times while maintaining Ethereum's security guarantees. This has led to a flourishing DeFi ecosystem that provides unique opportunities for borrowers and lenders.
+# Find a market for an asset
 
-# What is Arbitrum?
+Open the Arbitrum rate directory and select a token to compare the protocols with available quotes. Supply is the rate shown to a lender. Borrow is the rate charged on debt. Each row describes a particular market, and the quoted rate can change. [Arbitrum rates](/rates/arbitrum)
 
-Arbitrum is an Optimistic Rollup solution that processes transactions off the Ethereum mainnet (Layer 1) while still posting transaction data to the main chain. This approach offers several benefits:
+For a broader search, choose Arbitrum in Markets and enter the asset symbol. Expand a token to inspect the protocols and pools underneath it. For a collateral-and-loan pair, check which asset can be supplied and which can be borrowed. [Browse markets](/markets)
 
-* **Lower gas fees** - Often 10-100x cheaper than Ethereum mainnet
-* **Faster transactions** - Confirmations typically take seconds rather than minutes
-* **Ethereum security** - Inherits the security guarantees of the Ethereum network
-* **EVM compatibility** - Supports existing Ethereum smart contracts with minimal modifications
+# Find an existing position
 
-# The Arbitrum DeFi Landscape
+Open Positions, select Arbitrum and connect the EVM wallet holding the position. Look under the underlying lending protocol for the supplied assets and outstanding debt. The same dashboard can also display wallet balances and eligible Uniswap liquidity positions. [Open positions](/app)
 
-## Lending Protocols
-
-Several major lending protocols have deployed on Arbitrum:
-
-### Aave V3
-* Full-featured implementation of Aave's latest version
-* Support for major assets including ETH, USDC, DAI, and WBTC
-* Efficiency Mode (E-Mode) for optimized borrowing of correlated assets
-* Isolation mode for newly listed assets
-
-### Compound V3
-* Compound's latest "Comet" implementation
-* Currently supports USDC as base asset
-* More capital-efficient design than previous versions
-* Streamlined user experience
-
-## DEXs and Liquidity
-
-Vibrant exchange infrastructure supports the lending ecosystem:
-
-* **GMX** - Decentralized perpetual exchange with deep liquidity
-* **Camelot** - Arbitrum-native DEX with concentrated liquidity
-* **Uniswap** - The leading DEX with significant liquidity on Arbitrum
-* **SushiSwap** - Alternative DEX with unique trading pairs
-
-## Bridges
-
-Moving assets to and from Arbitrum is facilitated by:
-
-* **Arbitrum Bridge** - Official bridge with 7-day security delay for withdrawals
-* **Third-party bridges** like Hop, Across, and Connext offering faster withdrawals
-
-# Advantages for DeFi Users
-
-## Cost Efficiency
-
-The dramatically lower transaction costs on Arbitrum make several strategies viable that would be prohibitively expensive on Ethereum mainnet:
-
-* **Frequent rebalancing** - Adjust positions as rates change without high gas costs
-* **Smaller positions** - Lower minimum viable debt size due to reduced gas overhead
-* **Complex transactions** - Multi-step operations become affordable
-
-## Emerging Opportunities
-
-The Arbitrum ecosystem offers unique opportunities:
-
-* **Protocol incentives** - Many protocols offer additional token rewards
-* **Growing liquidity** - Increasing TVL creates more borrowing/lending opportunities
-* **Innovative projects** - Arbitrum-native projects with novel approaches to DeFi
-
-# Considerations and Risks
-
-While Arbitrum offers many benefits, users should be aware of:
-
-* **Bridge risks** - Moving assets between L1 and L2 involves additional trust assumptions
-* **Sequencer centralization** - Currently, Arbitrum relies on a centralized sequencer
-* **Lower liquidity** - Despite growth, liquidity is still lower than on Ethereum mainnet
-* **Technical complexity** - Using L2s requires understanding of additional concepts
-
-# How Kapan Finance Leverages Arbitrum
-
-Kapan Finance is built specifically to leverage the advantages of Arbitrum for debt management:
-
-* **Gas-efficient operations** - Our smart contracts are optimized for Arbitrum's gas model
-* **Cross-protocol strategies** - We facilitate movement between lending protocols on Arbitrum
-* **Real-time monitoring** - Low gas costs enable frequent updates to rate information
-* **Automated optimization** - Complex debt management becomes viable due to lower transaction costs
-
-# Future Outlook
-
-The Arbitrum ecosystem continues to evolve rapidly:
-
-* **Governance decentralization** via the Arbitrum DAO
-* **Technical improvements** through protocol upgrades
-* **Expanding protocol selection** as more projects deploy to Arbitrum
-* **Increasing liquidity** as more users discover the benefits of L2
-
-# Conclusion
-
-Arbitrum represents a significant evolution for DeFi, addressing many of the cost and speed limitations that have hindered adoption on Ethereum mainnet. For borrowers and lenders, it offers an environment where optimization strategies become much more accessible and cost-effective.
-
-As the ecosystem continues to mature, we expect to see even more innovative approaches to lending and borrowing emerge, creating new opportunities for users to maximize their capital efficiency. 
+An eligible lending position offers actions such as repaying debt, changing collateral or moving to a supported market on Arbitrum. To review a move, check the source, destination, debt asset and the wallet permissions it requires. A rate comparison alone tells you only what the listed markets currently quote. [Read the product guide](/info)

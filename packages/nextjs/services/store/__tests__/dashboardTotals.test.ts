@@ -40,3 +40,21 @@ it("does not notify subscribers when a protocol publishes the same amounts", () 
   expect(notify).toHaveBeenCalledOnce();
   unsubscribe();
 });
+
+it("includes visible partial balances without counting the source as complete", () => {
+  const store = createDashboardTotalsStore(true);
+  const publish = store.getState().setProtocolTotals;
+  publish("Uniswap", 42, 0, false);
+  expect(store.getState()).toMatchObject({ totalSupplied: 42, loadedProtocolCount: 0 });
+  publish("Uniswap", 42, 0);
+  expect(store.getState()).toMatchObject({ totalSupplied: 42, loadedProtocolCount: 1 });
+});
+
+it("retains the last usable figure when a protocol publishes a non-finite USD valuation", () => {
+  const store = createDashboardTotalsStore(true);
+  const publish = store.getState().setProtocolTotals;
+  publish("Aave", 15, 5);
+  publish("Wallet", 10, 0);
+  publish("Aave", NaN, 7);
+  expect(store.getState()).toMatchObject({ totalSupplied: 25, totalBorrowed: 7, totalNet: 18, loadedProtocolCount: 1 });
+});

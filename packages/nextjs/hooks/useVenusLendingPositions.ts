@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { formatUnits } from "viem";
-import { useAccount } from "wagmi";
+import { useMemo } from "react";
+import { formatUnits, parseAbi, zeroAddress } from "viem";
+import { useAccount, useReadContracts } from "wagmi";
 import type { ProtocolPosition } from "~~/components/ProtocolView";
 import type { SupplyPositionProps } from "~~/components/SupplyPosition";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
-import { useScaffoldReadContract, useScaffoldContract } from "~~/hooks/scaffold-eth";
+import { useScaffoldReadContract } from "~~/hooks/scaffold-eth";
 import { useProtocolTotalsFromPositions } from "~~/hooks/common";
 import { filterPositionsByWalletStatus } from "~~/utils/tokenSymbols";
 
@@ -19,7 +19,9 @@ export interface VenusLendingResult {
   /** Comptroller address for VenusMarketEntry (collateral toggle) */
   comptrollerAddress: string | undefined;
   /** vToken addresses for market-entry UI */
-  vTokenAddresses: readonly string[] | undefined;
+  vTokenByUnderlying: Map<string, string>;
+  balancesComplete: boolean;
+  readError: boolean;
 }
 
 // ── Constants ──────────────────────────────────────────────────────
@@ -32,19 +34,19 @@ const TOKEN_OVERRIDES: Record<string, { name: string; logo: string }> = {
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-/**
- * Convert Venus per-block rate to APY percentage.
- * Venus uses rates per block (1 sec blocks on BNB Chain).
- * Following: https://docs-v4.venus.io/guides/protocol-math#calculating-the-apy-using-rate-per-block
- */
-function venusRateToAPY(ratePerBlock: bigint): number {
-  const ethMantissa = 1e18;
-  const blocksPerDay = 60 * 60 * 24;
-  const daysPerYear = 365;
+const vTokenAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function borrowBalanceStored(address) view returns (uint256)",
+  "function exchangeRateStored() view returns (uint256)",
+  "function interestRateModel() view returns (address)",
+]);
+const clockAbi = parseAbi([
+  "function blocksOrSecondsPerYear() view returns (uint256)",
+  "function blocksPerYear() view returns (uint256)",
+]);
 
-  const ratePerBlockNum = Number(ratePerBlock) / ethMantissa;
-  const apy = (Math.pow((ratePerBlockNum * blocksPerDay) + 1, daysPerYear - 1) - 1) * 100;
-  return apy;
+function dailyCompoundedApy(rate: bigint, slotsPerYear: bigint): number {
+  return Math.expm1(365 * Math.log1p(Number(rate * slotsPerYear) / 1e18 / 365)) * 100;
 }
 
 function getTokenDisplay(tokenAddress: string, originalSymbol: string) {
@@ -57,116 +59,79 @@ function getTokenDisplay(tokenAddress: string, originalSymbol: string) {
 
 // ── Hook ────────────────────────────────────────────────────────────
 
-/**
- * Data-fetching hook for Venus Protocol positions.
- *
- * Combines multiple contract calls (getAllMarkets, getAllVenusMarkets,
- * getMarketRates, getUserBalances, getCollateralStatus) and converts
- * Venus per-block rates to APY.
- *
- * Extracted from VenusProtocolView to allow use in topology-based rendering.
- */
+/** Reads wallet balances against the same ordered vTokens used for pricing and market controls. */
 export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
   const { address: connectedAddress } = useAccount();
 
-  const { data: gateway } = useScaffoldContract({ contractName: "VenusGatewayView", chainId: chainId as any });
-  const comptrollerAddress = useMemo(() => gateway?.address as string | undefined, [gateway]);
-
+  const { data: comptrollerAddress } = useScaffoldReadContract({
+    contractName: "VenusGatewayView", functionName: "comptroller", chainId: chainId as any,
+  });
   const isWalletConnected = !!connectedAddress;
   const forceShowAll = !isWalletConnected;
-
-  // Step 1: Get vToken addresses
-  const { data: vTokenAddresses, isLoading: isLoadingVTokens } = useScaffoldReadContract({
-    contractName: "VenusGatewayView",
-    functionName: "getAllMarkets",
-    chainId: chainId as any,
+  const { data: marketDetails, isLoading: isLoadingMarkets, isError: marketsError } = useScaffoldReadContract({
+    contractName: "VenusGatewayView", functionName: "getAllVenusMarkets", chainId: chainId as any,
   });
+  const vTokens = marketDetails?.[0];
+  const vTokenByUnderlying = useMemo(() => new Map(marketDetails?.[1].map((asset, i) =>
+    [asset.toLowerCase(), marketDetails[0][i]])), [marketDetails]);
 
-  // Step 2: Get detailed market information including prices from oracles
-  const { data: marketDetails, isLoading: isLoadingMarketDetails } = useScaffoldReadContract({
-    contractName: "VenusGatewayView",
-    functionName: "getAllVenusMarkets",
-    chainId: chainId as any,
+  // Read components directly: the gateway balance helper catches a vToken revert and returns zero.
+  const balanceCalls = useMemo(() => !connectedAddress ? [] : (vTokens ?? []).flatMap(address => [
+    { address, abi: vTokenAbi, functionName: "balanceOf" as const, args: [connectedAddress] as const, chainId },
+    { address, abi: vTokenAbi, functionName: "exchangeRateStored" as const, chainId },
+    { address, abi: vTokenAbi, functionName: "borrowBalanceStored" as const, args: [connectedAddress] as const, chainId },
+  ]), [vTokens, connectedAddress, chainId]);
+  const { data: balances, isLoading: isLoadingBalances, isError: balancesError } = useReadContracts({
+    contracts: balanceCalls, query: { enabled: balanceCalls.length > 0 },
   });
-
-  // Step 3: Get market rates after we have vToken addresses
-  const { data: ratesData, isLoading: isLoadingRates } = useScaffoldReadContract({
-    contractName: "VenusGatewayView",
-    functionName: "getMarketRates",
-    args: [vTokenAddresses],
-    chainId: chainId as any,
+  const { data: ratesData } = useScaffoldReadContract({
+    contractName: "VenusGatewayView", functionName: "getMarketRates", args: [vTokens], chainId: chainId as any,
   });
-
-  // Step 4: Get user balances if wallet is connected
-  const { data: userBalances, isLoading: isLoadingBalances } = useScaffoldReadContract({
-    contractName: "VenusGatewayView",
-    functionName: "getUserBalances",
-    args: [vTokenAddresses, connectedAddress],
-    chainId: chainId as any,
+  const { data: models } = useReadContracts({
+    contracts: (vTokens ?? []).map(address => ({ address, abi: vTokenAbi, functionName: "interestRateModel" as const, chainId })),
+    query: { enabled: !!vTokens?.length, staleTime: 300_000 },
   });
-
-  // Step 5: Get collateral status if wallet is connected
-  const { data: collateralStatus, isLoading: isLoadingCollateral } = useScaffoldReadContract({
-    contractName: "VenusGatewayView",
-    functionName: "getCollateralStatus",
-    args: [vTokenAddresses, connectedAddress],
-    chainId: chainId as any,
+  const modelsToRead = useMemo(() => [...new Set(models?.flatMap(model => model.result ? [model.result] : []))], [models]);
+  const { data: clocks } = useReadContracts({
+    contracts: modelsToRead.flatMap(address => (["blocksOrSecondsPerYear", "blocksPerYear"] as const)
+      .map(functionName => ({ address, abi: clockAbi, functionName, chainId }))),
+    query: { enabled: modelsToRead.length > 0, staleTime: 300_000 },
   });
+  const slotsByModel = useMemo(() => new Map(modelsToRead.map((model, i) =>
+    [model, clocks?.[2 * i]?.result ?? clocks?.[2 * i + 1]?.result])), [modelsToRead, clocks]);
 
-  // Track first load
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-
-  useEffect(() => {
-    setHasLoadedOnce(false);
-  }, [chainId]);
-
-  const isLoading = isLoadingVTokens || isLoadingMarketDetails || isLoadingRates ||
-    (!!connectedAddress && (isLoadingBalances || isLoadingCollateral));
-
-  useEffect(() => {
-    if (!isLoading && !hasLoadedOnce && vTokenAddresses && marketDetails && ratesData) {
-      setHasLoadedOnce(true);
-    }
-  }, [isLoading, hasLoadedOnce, vTokenAddresses, marketDetails, ratesData]);
-
-  // Combine all data into positions
-  const { suppliedPositions, borrowedPositions } = useMemo(() => {
+  const hasLoadedOnce = !!marketDetails && (!connectedAddress || !vTokens?.length || !!balances);
+  const isLoading = isLoadingMarkets || isLoadingBalances;
+  const { suppliedPositions, borrowedPositions, complete } = useMemo(() => {
     const supplied: SupplyPositionProps[] = [];
     const borrowed: ProtocolPosition[] = [];
-
-    if (!vTokenAddresses || !marketDetails || !ratesData || (connectedAddress && (!userBalances || !collateralStatus))) {
-      return { suppliedPositions: supplied, borrowedPositions: borrowed };
-    }
-
+    let complete = true;
+    if (!marketDetails) return { suppliedPositions: supplied, borrowedPositions: borrowed, complete: false };
     const [vTokens, tokens, symbols, , decimals, prices] = marketDetails;
-    const [, supplyRates, borrowRates] = ratesData;
-
     for (let i = 0; i < vTokens.length; i++) {
       const symbol = symbols[i];
       const decimal = decimals[i];
       const tokenAddress = tokens[i];
 
-      // Skip tokens with no underlying
-      if (tokenAddress === "0x0000000000000000000000000000000000000000") continue;
-
-      const { displayName, logo } = getTokenDisplay(tokenAddress, symbol);
-
-      const supplyAPY = venusRateToAPY(supplyRates[i]);
-      const borrowAPY = venusRateToAPY(borrowRates[i]);
-
-      // Venus oracle prices: USD with scale factor of 1e18
-      const tokenPrice = Number(formatUnits(prices[i], 18 + (18 - decimal)));
-
-      // Supply position
-      let supplyBalance = 0n;
-      let supplyUsdBalance = 0;
-      if (userBalances) {
-        const [balances] = userBalances;
-        supplyBalance = balances[i];
-        const supplyFormatted = Number(formatUnits(supplyBalance, decimal));
-        supplyUsdBalance = supplyFormatted * tokenPrice;
+      const shares = balances?.[3 * i]?.result as bigint | undefined;
+      const exchangeRate = balances?.[3 * i + 1]?.result as bigint | undefined;
+      const debt = balances?.[3 * i + 2]?.result as bigint | undefined;
+      if (connectedAddress && (shares === undefined || debt === undefined || (shares > 0n && !exchangeRate))) complete = false;
+      const holdsAssets = (shares ?? 0n) > 0n || (debt ?? 0n) > 0n;
+      if (tokenAddress === zeroAddress || decimal > 36) {
+        if (holdsAssets) complete = false;
+        continue;
       }
-
+      const { displayName, logo } = getTokenDisplay(tokenAddress, symbol);
+      const model = models?.[i]?.result;
+      const slots = model && slotsByModel.get(model);
+      const ratesAvailable = !!slots && !!ratesData;
+      const supplyAPY = ratesAvailable ? dailyCompoundedApy(ratesData[1][i], slots) : 0;
+      const borrowApr = ratesAvailable ? Number(ratesData[2][i] * slots) / 1e16 : 0;
+      const tokenPrice = Number(formatUnits(prices[i], 36 - decimal));
+      if (holdsAssets && tokenPrice <= 0) complete = false;
+      const supplyBalance = ((shares ?? 0n) * (exchangeRate ?? 0n)) / 10n ** 18n;
+      const supplyUsdBalance = Number(formatUnits(supplyBalance, decimal)) * tokenPrice;
       const priceWith8Decimals = BigInt(Math.round(tokenPrice * 1e8));
 
       supplied.push({
@@ -175,6 +140,7 @@ export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
         balance: supplyUsdBalance,
         tokenBalance: supplyBalance,
         currentRate: supplyAPY,
+        rateUnavailable: !ratesAvailable,
         tokenAddress,
         tokenPrice: priceWith8Decimals,
         usdPrice: tokenPrice,
@@ -185,21 +151,16 @@ export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
       });
 
       // Borrow position
-      let borrowBalance = 0n;
-      let borrowUsdBalance = 0;
-      if (userBalances) {
-        const [, borrowBalances] = userBalances;
-        borrowBalance = borrowBalances[i];
-        const borrowFormatted = Number(formatUnits(borrowBalance, decimal));
-        borrowUsdBalance = borrowFormatted * tokenPrice;
-      }
+      const borrowBalance = debt ?? 0n;
+      const borrowUsdBalance = Number(formatUnits(borrowBalance, decimal)) * tokenPrice;
 
       borrowed.push({
         icon: logo,
         name: displayName,
         balance: -borrowUsdBalance,
         tokenBalance: borrowBalance,
-        currentRate: borrowAPY,
+        currentRate: borrowApr,
+        rateUnavailable: !ratesAvailable,
         tokenAddress,
         tokenPrice: priceWith8Decimals,
         usdPrice: tokenPrice,
@@ -208,8 +169,8 @@ export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
       });
     }
 
-    return { suppliedPositions: supplied, borrowedPositions: borrowed };
-  }, [vTokenAddresses, marketDetails, ratesData, userBalances, collateralStatus, connectedAddress]);
+    return { suppliedPositions: supplied, borrowedPositions: borrowed, complete };
+  }, [marketDetails, ratesData, balances, slotsByModel, models, connectedAddress]);
 
   const filteredSupplied = filterPositionsByWalletStatus(
     suppliedPositions as SupplyPositionProps[],
@@ -217,24 +178,7 @@ export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
   );
   const filteredBorrowed = filterPositionsByWalletStatus(borrowedPositions, isWalletConnected);
 
-  // Determine if data is ready for totals calculation
-  const isDataReady = !!(
-    vTokenAddresses &&
-    marketDetails &&
-    ratesData &&
-    !isLoadingVTokens &&
-    !isLoadingMarketDetails &&
-    !isLoadingRates &&
-    (!connectedAddress || (!isLoadingBalances && !isLoadingCollateral))
-  );
-
-  // Report totals to global state
-  useProtocolTotalsFromPositions(
-    "Venus",
-    filteredSupplied,
-    filteredBorrowed,
-    isDataReady,
-  );
+  useProtocolTotalsFromPositions("Venus", filteredSupplied, filteredBorrowed, hasLoadedOnce, complete);
 
   return {
     suppliedPositions: filteredSupplied,
@@ -243,6 +187,8 @@ export function useVenusLendingPositions(chainId?: number): VenusLendingResult {
     hasLoadedOnce,
     isLoading,
     comptrollerAddress,
-    vTokenAddresses: vTokenAddresses as readonly string[] | undefined,
+    vTokenByUnderlying,
+    balancesComplete: complete,
+    readError: marketsError || balancesError,
   };
 }

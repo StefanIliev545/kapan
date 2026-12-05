@@ -3,7 +3,9 @@ import { QueryObserverResult, RefetchOptions } from "@tanstack/react-query";
 import type { ExtractAbiFunctionNames } from "abitype";
 import { ReadContractErrorType } from "viem";
 import { useReadContract } from "wagmi";
-import { useBlockNumberContext, useDeployedContractInfo, useSelectedNetwork } from "~~/hooks/scaffold-eth";
+import { useBlockNumberContext } from "./useBlockNumberContext";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useSelectedNetwork } from "./useSelectedNetwork";
 import { AllowedChainIds } from "~~/utils/scaffold-eth";
 import { replacer } from "~~/utils/scaffold-eth/common";
 import {

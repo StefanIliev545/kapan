@@ -1,21 +1,17 @@
-import { useEffect, useState } from "react";
-import { useIsMounted } from "usehooks-ts";
-import { usePublicClient } from "wagmi";
-import { useSelectedNetwork } from "~~/hooks/scaffold-eth";
+import { useBytecode } from "wagmi";
+import { useSelectedNetwork } from "./useSelectedNetwork";
 import {
   Contract,
-  ContractCodeStatus,
   ContractName,
   UseDeployedContractConfig,
   contracts,
 } from "~~/utils/scaffold-eth/contract";
 
-// Cache deployment checks per chain + address to avoid spamming RPC nodes
-const deploymentStatusCache = new Map<string, ContractCodeStatus>();
-
 type DeployedContractData<TContractName extends ContractName> = {
   data: Contract<TContractName> | undefined;
   isLoading: boolean;
+  isConfigured: boolean;
+  isError: boolean;
 };
 
 /**
@@ -35,63 +31,22 @@ export function useDeployedContractInfo<TContractName extends ContractName>(
 export function useDeployedContractInfo<TContractName extends ContractName>(
   configOrName: UseDeployedContractConfig<TContractName> | TContractName,
 ): DeployedContractData<TContractName> {
-  const isMounted = useIsMounted();
-
-  const finalConfig: UseDeployedContractConfig<TContractName> =
-    typeof configOrName === "string" ? { contractName: configOrName } : configOrName;
-
-  useEffect(() => {
-    if (typeof configOrName === "string") {
-      console.warn(
-        "Using `useDeployedContractInfo` with a string parameter is deprecated. Please use the object parameter version instead.",
-      );
-    }
-  }, [configOrName]);
+  const finalConfig = typeof configOrName === "string" ? { contractName: configOrName } : configOrName;
   const { contractName, chainId } = finalConfig;
   const selectedNetwork = useSelectedNetwork(chainId);
-  const deployedContract = contracts?.[selectedNetwork.id]?.[contractName as ContractName] as Contract<TContractName>;
-  const cacheKey = deployedContract ? `${selectedNetwork.id}-${deployedContract.address}` : undefined;
-  const cachedStatus = cacheKey ? deploymentStatusCache.get(cacheKey) : undefined;
-  const [status, setStatus] = useState<ContractCodeStatus>(
-    cachedStatus ?? ContractCodeStatus.LOADING,
-  );
-  const publicClient = usePublicClient({ chainId: selectedNetwork.id });
-
-  useEffect(() => {
-    const checkContractDeployment = async () => {
-      if (!deployedContract || !cacheKey) {
-        setStatus(ContractCodeStatus.NOT_FOUND);
-        return;
-      }
-      if (!isMounted() || !publicClient) return;
-
-      const cached = deploymentStatusCache.get(cacheKey);
-      if (cached) {
-        setStatus(cached);
-        return;
-      }
-
-      try {
-        const code = await publicClient.getBytecode({
-          address: deployedContract.address,
-        });
-
-        const newStatus = code === "0x" ? ContractCodeStatus.NOT_FOUND : ContractCodeStatus.DEPLOYED;
-        deploymentStatusCache.set(cacheKey, newStatus);
-        setStatus(newStatus);
-      } catch (error) {
-        console.error(error);
-        // Don't cache network errors - they might be temporary
-        // Only update local state, allowing retry on next render
-        setStatus(ContractCodeStatus.NOT_FOUND);
-      }
-    };
-
-    checkContractDeployment();
-  }, [isMounted, cacheKey, deployedContract, publicClient]);
+  const deployedContract = chainId === undefined || chainId === selectedNetwork.id
+    ? contracts?.[selectedNetwork.id]?.[contractName as ContractName] as Contract<TContractName> | undefined
+    : undefined;
+  const code = useBytecode({
+    chainId: selectedNetwork.id,
+    address: deployedContract?.address,
+    query: { enabled: !!deployedContract, staleTime: 300_000 },
+  });
 
   return {
-    data: status === ContractCodeStatus.DEPLOYED ? deployedContract : undefined,
-    isLoading: status === ContractCodeStatus.LOADING,
+    data: code.data && code.data !== "0x" ? deployedContract : undefined,
+    isLoading: !!deployedContract && code.isLoading,
+    isConfigured: !!deployedContract,
+    isError: !!deployedContract && code.isError,
   };
 }

@@ -1,5 +1,5 @@
 import { FC, useMemo, useCallback } from "react";
-import { ProtocolPosition } from "../ProtocolView";
+import type { ProtocolPosition } from "../protocol-view/protocolView.types";
 import { BorrowModal } from "./BorrowModal";
 import { DepositModal } from "./DepositModal";
 import {

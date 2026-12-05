@@ -63,7 +63,8 @@ const indexedPosition = {
   },
 };
 
-const run = (kind: "markets" | "positions-onchain") => {
+const positionsRoute = "positions-onchain";
+const run = (kind: "markets" | typeof positionsRoute) => {
   const query = kind === "markets" ? "curation=all&first=1" : `user=${address}`;
   const handler = kind === "markets" ? getMarkets : getPositions;
   return handler(new NextRequest(`http://localhost/api/morpho/8453/${kind}?${query}`), {
@@ -86,7 +87,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   readContract.mockReset();
   readContract.mockRejectedValue(new Error("RPC unavailable"));
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -115,7 +116,7 @@ describe("Morpho API schema compatibility", () => {
       ],
     );
     const markets = await (await run("markets")).json();
-    const positions = await (await run("positions-onchain")).json();
+    const positions = await (await run(positionsRoute)).json();
     for (const normalized of [markets.markets.items[0], positions.userByAddress.marketPositions[0].market]) {
       expect(normalized.uniqueKey).toBe(marketId);
       expect(normalized.collateralAsset).toBeNull();
@@ -139,7 +140,7 @@ describe("Morpho API schema compatibility", () => {
   });
   it("preserves nonzero GraphQL positions when the RPC read fails", async () => {
     mockDiscovery([market], [indexedPosition]);
-    const response = await run("positions-onchain");
+    const response = await run(positionsRoute);
     expect(response.status).toBe(200);
     expect(readContract).toHaveBeenCalledOnce();
     expect((await response.json()).userByAddress.marketPositions[0]).toMatchObject({
@@ -158,7 +159,7 @@ describe("Morpho API schema compatibility", () => {
         healthFactor: 2n * 10n ** 18n,
       },
     ]);
-    const response = await run("positions-onchain");
+    const response = await run(positionsRoute);
     expect(response.status).toBe(200);
     expect((await response.json()).userByAddress.marketPositions[0]).toMatchObject({
       collateral: 2e18,
@@ -168,7 +169,7 @@ describe("Morpho API schema compatibility", () => {
   });
   it("keeps successful empty discovery distinct from failure", async () => {
     mockDiscovery();
-    const positions = await run("positions-onchain");
+    const positions = await run(positionsRoute);
     expect(positions.status).toBe(200);
     expect((await positions.json()).userByAddress.marketPositions).toEqual([]);
     expect(readContract).not.toHaveBeenCalled();
@@ -207,7 +208,7 @@ describe("Morpho upstream failure handling", () => {
         }
         return Promise.resolve(Response.json({ data: {} }));
       });
-      for (const route of ["markets", "positions-onchain"] as const) {
+      for (const route of ["markets", positionsRoute] as const) {
         const response = await run(route);
         expect(response.status).toBe(502);
         expect(await response.json()).toHaveProperty("error");
@@ -224,7 +225,7 @@ describe("Morpho upstream failure handling", () => {
           : Response.json({ data: { [collection]: { items: [] } } }),
       );
     });
-    expect((await run("positions-onchain")).status).toBe(502);
+    expect((await run(positionsRoute)).status).toBe(502);
     expect(readContract).not.toHaveBeenCalled();
   });
 });
@@ -243,7 +244,7 @@ it("keeps recovered unindexed positions when a later RPC batch fails", async () 
     healthFactor: 2n * 10n ** 18n,
   }]).mockRejectedValueOnce(new Error("Second batch unavailable"));
 
-  const response = await run("positions-onchain");
+  const response = await run(positionsRoute);
 
   expect(readContract).toHaveBeenCalledTimes(2);
   expect(response.status).toBe(200);

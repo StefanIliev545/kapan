@@ -1,8 +1,9 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "~~/hooks/useAccount";
 import { CairoCustomEnum, CairoOption, CairoOptionVariant, CallData, uint256 } from "starknet";
 import { useDeployedContractInfo, useScaffoldMultiWriteContract } from "~~/hooks/scaffold-stark";
-import { useLendingAuthorizations, type LendingAuthorization } from "~~/hooks/useLendingAuthorizations";
+import { useLendingAuthorizations } from "~~/hooks/useLendingAuthorizations";
 import { buildModifyDelegationRevokeCalls } from "~~/utils/authorizations";
 import { normalizeStarknetAddress } from "~~/utils/vesu";
 import { parseUnits } from "viem";
@@ -93,55 +94,9 @@ export const useStarknetMovePositionLegacy = (params: LegacyParams): LegacyResul
     selectedV2PoolAddress,
   } = params;
 
-  const { address: starkUserAddress } = useAccount();
+  const { address: starkUserAddress, chainId, isConnected } = useAccount();
   const { data: routerGateway } = useDeployedContractInfo("RouterGateway");
   const { getAuthorizations, isReady: isAuthReady } = useLendingAuthorizations();
-  const [fetchedAuthorizations, setFetchedAuthorizations] = useState<LendingAuthorization[]>([]);
-  const [isLoadingAuths, setIsLoadingAuths] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  const paramsKey = useMemo(() => {
-    const entries = Object.entries(addedCollaterals).map(([a, v]) => [addrKey(a), v] as const).sort((a, b) => a[0].localeCompare(b[0]));
-    return JSON.stringify({
-      isOpen,
-      debtAmount,
-      fromProtocol,
-      toProtocol,
-      selectedVersion,
-      positionToken: position.tokenAddress,
-      positionDecimals: position.decimals,
-      positionPoolId:
-        position.poolId == null ? null : typeof position.poolId === "string" ? position.poolId.toLowerCase() : position.poolId.toString(),
-      entries,
-      maxMap: Object.entries(collateralIsMaxMap)
-        .map(([k, v]) => [addrKey(k), Boolean(v)] as const)
-        .sort((a, b) => a[0].localeCompare(b[0])),
-      colls: collaterals.map(c => ({ a: addrKey(c.address), d: c.decimals, r: c.rawBalance.toString() })).sort((a, b) => a.a.localeCompare(b.a)),
-      selectedPoolId: selectedPoolId?.toString(),
-      selectedV2PoolAddress,
-      isDebtMaxClicked,
-      starkUserAddress,
-      router: routerGateway?.address,
-    });
-  }, [
-    isOpen,
-    debtAmount,
-    fromProtocol,
-    toProtocol,
-    selectedVersion,
-    position.tokenAddress,
-    position.decimals,
-    position.poolId,
-    addedCollaterals,
-    collateralIsMaxMap,
-    collaterals,
-    selectedPoolId,
-    selectedV2PoolAddress,
-    isDebtMaxClicked,
-    starkUserAddress,
-    routerGateway?.address,
-  ]);
-
   const { pairInstructions, authInstructions, authCalldataKey } = useMemo(() => {
     if (!isOpen || !debtAmount || !starkUserAddress || !routerGateway?.address) {
       return { pairInstructions: [], authInstructions: [], authCalldataKey: "" };
@@ -159,6 +114,10 @@ export const useStarknetMovePositionLegacy = (params: LegacyParams): LegacyResul
 
     const MAX_UINT = (1n << 256n) - 1n;
     const buf = (x: bigint) => ((x * 101n) / 100n) + 1n;
+
+    if (entries.some(e => !collaterals.some(c => addrKey(c.address) === e.lower))) {
+      return { pairInstructions: [], authInstructions: [], authCalldataKey: "" };
+    }
 
     const pairs = entries.map((e, i) => {
       const col = collaterals.find(c => addrKey(c.address) === e.lower);
@@ -232,39 +191,39 @@ export const useStarknetMovePositionLegacy = (params: LegacyParams): LegacyResul
       authInstructions: auths,
       authCalldataKey: JSON.stringify(CallData.compile({ instructions: auths, rawSelectors: false })),
     };
-  }, [paramsKey]);
+  }, [
+    isOpen,
+    debtAmount,
+    fromProtocol,
+    toProtocol,
+    selectedVersion,
+    position.tokenAddress,
+    position.decimals,
+    position.poolId,
+    addedCollaterals,
+    collateralIsMaxMap,
+    collaterals,
+    selectedPoolId,
+    selectedV2PoolAddress,
+    isDebtMaxClicked,
+    starkUserAddress,
+    routerGateway?.address,
+  ]);
 
-  // Fetch authorizations (legacy)
-  useEffect(() => {
-    if (!isOpen || !isAuthReady || !authInstructions || authInstructions.length === 0 || !authCalldataKey) {
-      setFetchedAuthorizations([]);
-      setAuthError(null);
-      setIsLoadingAuths(false);
-      return;
-    }
-    let cancelled = false;
-    const run = async () => {
-      try {
-        setIsLoadingAuths(true);
-        setAuthError(null);
-        const auths = await getAuthorizations(authInstructions as any);
-        if (!cancelled) setFetchedAuthorizations(auths);
-      } catch (e: any) {
-        if (!cancelled) {
-          setFetchedAuthorizations([]);
-          setAuthError(e.message || "Failed to fetch authorizations");
-        }
-      } finally {
-        if (!cancelled) setIsLoadingAuths(false);
-      }
-    };
-    run();
-    return () => { cancelled = true; };
-  }, [isOpen, isAuthReady, getAuthorizations, authInstructions, authCalldataKey]);
-
+  const canAuthorize = isOpen && !!isConnected && isAuthReady && !!authCalldataKey;
+  const authorization = useQuery({
+    queryKey: ["starknet-move-authorizations", chainId?.toString(), starkUserAddress, routerGateway?.address, authCalldataKey],
+    queryFn: () => getAuthorizations(authInstructions),
+    enabled: canAuthorize,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const authorizations = canAuthorize && authorization.isSuccess && !authorization.isFetching
+    ? authorization.data
+    : undefined;
   const calls = useMemo(() => {
-    if (!pairInstructions || pairInstructions.length === 0) return [];
-    const authorizations = fetchedAuthorizations ?? [];
+    if (!authorizations || !pairInstructions.length) return [];
     const revokeAuthorizations = buildModifyDelegationRevokeCalls(authorizations);
     const moveCalls = pairInstructions.map(instructions => ({
       contractName: "RouterGateway" as const,
@@ -276,15 +235,15 @@ export const useStarknetMovePositionLegacy = (params: LegacyParams): LegacyResul
       ...moveCalls,
       ...(revokeAuthorizations as any),
     ];
-  }, [pairInstructions, fetchedAuthorizations]);
+  }, [pairInstructions, authorizations]);
 
   const { sendAsync } = useScaffoldMultiWriteContract({ calls });
 
   return {
     calls,
-    isLoadingAuths,
-    sendAsync: sendAsync || null,
-    error: authError,
+    isLoadingAuths: canAuthorize && authorization.isFetching,
+    sendAsync: calls.length > 0 ? sendAsync : null,
+    error: canAuthorize && authorization.error ? authorization.error.message : null,
   };
 };
 

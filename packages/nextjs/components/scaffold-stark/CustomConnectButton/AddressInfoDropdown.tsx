@@ -9,7 +9,8 @@ import {
   ChevronDownIcon,
   DocumentDuplicateIcon,
 } from "@heroicons/react/24/outline";
-import { BlockieAvatar, isENS } from "~~/components/scaffold-stark";
+import { BlockieAvatar } from "../BlockieAvatar";
+import { isENS } from "~~/components/common/Input";
 import { useOutsideClick, useCopyToClipboard } from "~~/hooks/scaffold-stark";
 import { useScaffoldStarkProfile } from "~~/hooks/scaffold-stark/useScaffoldStarkProfile";
 import { truncateAddress } from "~~/utils/address";

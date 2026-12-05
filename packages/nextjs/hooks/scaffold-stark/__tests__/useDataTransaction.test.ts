@@ -1,317 +1,134 @@
-import { renderHook, act, waitFor } from "@testing-library/react";
 import { useDataTransaction } from "../useDataTransaction";
-import { useTargetNetwork } from "../useTargetNetwork";
-import {
-  vi,
-  describe,
-  beforeEach,
-  it,
-  expect,
-  afterEach,
-  type Mock,
-} from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const mocks = vi.hoisted(() => ({
+  getBlockWithReceipts: vi.fn(),
+  getBlock: vi.fn(),
+  prices: vi.fn(),
+}));
 vi.mock("../useTargetNetwork", () => ({
-  useTargetNetwork: vi.fn(),
+  useTargetNetwork: () => ({ targetNetwork: { rpcUrls: { public: { http: ["https://rpc.example"] } } } }),
 }));
-
-const mockGetBlock = vi.fn();
-const mockGetBlockWithTxHashes = vi.fn();
-const mockGetTransactionReceipt = vi.fn();
-const mockGetClass: any[] = [];
-const mockGetTransaction: any[] = [];
-
 vi.mock("starknet", () => ({
-  RpcProvider: vi.fn().mockImplementation(() => ({
-    getBlock: mockGetBlock,
-    getBlockWithTxHashes: mockGetBlockWithTxHashes,
-    getTransactionReceipt: mockGetTransactionReceipt,
-    getClass: mockGetClass,
-    getTransaction: mockGetTransaction,
-  })),
+  RpcProvider: vi.fn(() => ({ getBlockWithReceipts: mocks.getBlockWithReceipts, getBlock: mocks.getBlock })),
 }));
+vi.mock("~~/hooks/useTokenPrice", () => ({ fetchTokenPrices: mocks.prices }));
+
+const block = {
+  block_hash: "0xabc",
+  sequencer_address: "0xfff",
+  timestamp: 100,
+  starknet_version: "0.13.4",
+  status: "ACCEPTED_ON_L2",
+  parent_hash: "0xaaa",
+  l1_gas_price: { price_in_wei: "10", price_in_fri: "20" },
+  transactions: [
+    { receipt: { transaction_hash: "0x1", actual_fee: { amount: "1000000000000000000", unit: "FRI" } } },
+    { receipt: { transaction_hash: "0x2", actual_fee: { amount: "1000000000000000000", unit: "WEI" } } },
+  ],
+};
 
 describe("useDataTransaction", () => {
-  const mockTargetNetwork = {
-    rpcUrls: {
-      public: {
-        http: ["https://mock-rpc-url"],
-      },
-    },
-  };
-
-  const mockBlockLatest = {
-    status: "ACCEPTED_ON_L2",
-    sequencer_address: "0xabcdef",
-    starknet_version: "1.0.0",
-    timestamp: 1692200000,
-    transactions: ["0xhash1", "0xhash2"],
-    parent_hash: "0xparent_hash_latest",
-    l1_gas_price: {
-      price_in_wei: "10000000000",
-      price_in_fri: "20000000000",
-    },
-  };
-
-  const mockBlockPrevious = {
-    status: "ACCEPTED_ON_L2",
-    sequencer_address: "0xabc123",
-    starknet_version: "1.0.0",
-    timestamp: 1692199990,
-    transactions: ["0xhash3"],
-    parent_hash: "0xparent_hash_prev",
-    l1_gas_price: {
-      price_in_wei: "10000000000",
-      price_in_fri: "20000000000",
-    },
-  };
-
-  const mockBlockWithTxHashes = {
-    transactions: ["0xhash1", "0xhash2"],
-  };
-
-  // Mocks for transactions
-  const mockTransactionReceipt1 = {
-    actual_fee: { amount: "1000000000000000000" }, // 1 Ether in Wei
-  };
-
-  const mockTransactionReceipt2 = {
-    actual_fee: { amount: "1000000000000000000" }, // 1 Ether in Wei
-  };
-
   beforeEach(() => {
-    // eslint-disable-next-line @typescript-eslint/no-empty-function -- intentional no-op mock for tests
-    vi.spyOn(console, "error").mockImplementation(() => {});
-
-    // Set up the mock for useTargetNetwork
-    (useTargetNetwork as Mock).mockReturnValue({
-      targetNetwork: mockTargetNetwork,
-    });
-
-    // Mock fetch to get ETH price
-    global.fetch = vi.fn().mockResolvedValue({
-      json: vi.fn().mockResolvedValue({ ethereum: { usd: 2000 } }),
-    });
-
-    // Configure RpcProvider mocks
-    mockGetBlock.mockImplementation((identifier: number) => {
-      if (identifier === 10) return Promise.resolve(mockBlockLatest);
-      if (identifier === 9) return Promise.resolve(mockBlockPrevious);
-      return Promise.resolve(mockBlockPrevious);
-    });
-
-    mockGetBlockWithTxHashes.mockResolvedValue(mockBlockWithTxHashes);
-
-    // Simulate getTransactionReceipt being called twice, returning 1 Ether each time
-    mockGetTransactionReceipt
-      .mockResolvedValueOnce(mockTransactionReceipt1)
-      .mockResolvedValueOnce(mockTransactionReceipt2);
-
-    // Mock getClass and getTransaction as arrays with fixed lengths
-    mockGetClass.length = 10; // Arbitrary value
-    mockGetTransaction.length = 5; // Arbitrary value
+    vi.resetAllMocks();
+    mocks.getBlockWithReceipts.mockResolvedValue(block);
+    mocks.getBlock.mockResolvedValue({ timestamp: 90 });
+    mocks.prices.mockResolvedValue({ eth: 2000, strk: 2 });
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("should fetch block data and set blockData with the given blockNumber", async () => {
-    // Call the hook with blockNumber = 10
+  it("loads a block, its canonical hash and average fee using each receipt's currency", async () => {
     const { result } = renderHook(() => useDataTransaction(10));
-
-    // Initially, there is no data
     expect(result.current.blockData).toBeNull();
-    expect(result.current.error).toBeNull();
-    expect(result.current.isEnabled).toBe(true);
-
-    await waitFor(() => {
-      // After the hook fetches data
-      expect(result.current.blockData).not.toBeNull();
-    });
-
-    // Check the block data
-    const bd = result.current.blockData;
-    expect(bd?.blockNumber).toBe(10);
-    // Now blockHash corresponds to sequencer_address in the new code
-    expect(bd?.blockHash).toBe(mockBlockLatest.sequencer_address);
-    // Total transactions in the current block
-    expect(bd?.totalTransactions).toBe(mockBlockLatest.transactions.length);
-
-    // Check the average fee calculation (averageFeeUSD)
-    // total actual_fee = 2 Ether = 4000 USD, 2 transactions => average fee = 2000 USD
-    expect(bd?.averageFeeUSD).toBe("2000.0000");
-
-    // TPS Calculation:
-    // time between blocks = 1692200000 (current) - 1692199990 (previous) = 10 sec
-    // transactions in the current block = 2
-    // TPS = 2/10 = 0.2
-    expect(bd?.tps).toBeCloseTo(0.2);
-
-    // Test toggleFetching
-    act(() => {
-      result.current.toggleFetching();
-    });
-    expect(result.current.isEnabled).toBe(false);
+    await waitFor(() =>
+      expect(result.current.blockData).toEqual({
+        blockNumber: 10,
+        blockVersion: block.starknet_version,
+        blockStatus: block.status,
+        blockHash: block.block_hash,
+        parentBlockHash: block.parent_hash,
+        blockTimestamp: 100,
+        blockTransactions: ["0x1", "0x2"],
+        timeDiff: 10,
+        tps: 0.2,
+        transaction: 2,
+        totalTransactions: 2,
+        gasprice: "10",
+        gaspricefri: "20",
+        averageFeeUSD: "1001.0000",
+      }),
+    );
+    expect(mocks.getBlockWithReceipts.mock.calls).toEqual([[10]]);
+    expect(mocks.getBlock.mock.calls).toEqual([[9]]);
   });
 
-  it("should handle errors when data fetching fails", async () => {
-    // Simulate an error in getBlock
-    mockGetBlock.mockRejectedValueOnce(new Error("Network error"));
-    const { result } = renderHook(() => useDataTransaction(10));
-
-    await waitFor(() => {
-      expect(result.current.error).toBe("Network error");
-    });
-    expect(result.current.blockData).toBeNull();
-  });
-
-  it("should handle block number 0 correctly", async () => {
-    const mockBlockZero = {
-      status: "ACCEPTED_ON_L2",
-      sequencer_address: "0xabcdef",
-      starknet_version: "1.0.0",
-      timestamp: 1692200000,
-      transactions: ["0xhash1"],
-      parent_hash: "0xparent_hash_zero",
-      l1_gas_price: {
-        price_in_wei: "10000000000",
-        price_in_fri: "20000000000",
-      },
-    };
-
-    mockGetBlock.mockImplementationOnce(() => Promise.resolve(mockBlockZero));
-    // No previous block available
-    mockGetBlock.mockImplementationOnce(() => Promise.resolve(null));
-
+  it("handles an empty first block without a prior block or price lookup", async () => {
+    mocks.getBlockWithReceipts.mockResolvedValue({ ...block, transactions: [] });
     const { result } = renderHook(() => useDataTransaction(0));
-
-    await waitFor(() => {
-      expect(result.current.blockData).not.toBeNull();
-    });
-
-    const bd = result.current.blockData;
-    expect(bd?.blockNumber).toBe(0);
-    expect(bd?.tps).toBeNull(); // No previous block to calculate TPS
+    await waitFor(() =>
+      expect(result.current.blockData).toMatchObject({ timeDiff: null, tps: null, averageFeeUSD: "0.0000" }),
+    );
+    expect(mocks.getBlock).not.toHaveBeenCalled();
+    expect(mocks.prices).not.toHaveBeenCalled();
   });
 
-  it("should toggle data fetching enablement", async () => {
+  it("keeps valid block data when the interval is zero or a fee currency has no quote", async () => {
+    mocks.prices.mockResolvedValue({ strk: 2 });
+    mocks.getBlock.mockResolvedValue({ timestamp: block.timestamp });
     const { result } = renderHook(() => useDataTransaction(10));
+    await waitFor(() =>
+      expect(result.current.blockData).toMatchObject({
+        blockHash: block.block_hash,
+        timeDiff: 0,
+        tps: null,
+        averageFeeUSD: null,
+      }),
+    );
+  });
 
-    // Initially, fetching is enabled
-    expect(result.current.isEnabled).toBe(true);
+  it("reports provider errors and can retry", async () => {
+    mocks.getBlockWithReceipts.mockRejectedValueOnce(new Error("unavailable"));
+    const { result } = renderHook(() => useDataTransaction(10));
+    await waitFor(() => expect(result.current.error).toBe("unavailable"));
+    expect(result.current.blockData).toBeNull();
+    await act(() => result.current.refetch());
+    expect(result.current.error).toBeNull();
+    expect(result.current.blockData?.blockNumber).toBe(10);
+  });
 
-    // Disable fetching
-    act(() => {
-      result.current.toggleFetching();
+  it("pauses automatic fetches while allowing a manual refresh", async () => {
+    const { result, rerender } = renderHook(({ number }) => useDataTransaction(number), {
+      initialProps: { number: 10 },
     });
+    await waitFor(() => expect(result.current.blockData?.blockNumber).toBe(10));
+    act(() => result.current.toggleFetching());
+    rerender({ number: 12 });
     expect(result.current.isEnabled).toBe(false);
-
-    // Mock getBlock should not be called when fetching is disabled
-    mockGetBlock.mockImplementation(() => Promise.resolve(mockBlockLatest));
-
-    // Force an update
-    act(() => {
-      result.current.refetch();
-    });
-
-    await waitFor(() => {
-      // blockData should still be null since fetching is disabled
-      expect(result.current.blockData).toBeNull();
-    });
-
-    // Re-enable fetching
-    act(() => {
-      result.current.toggleFetching();
-    });
-    expect(result.current.isEnabled).toBe(true);
-
-    await waitFor(() => {
-      expect(result.current.blockData).not.toBeNull();
-    });
+    expect(result.current.blockData).toBeNull();
+    expect(mocks.getBlockWithReceipts).not.toHaveBeenCalledWith(12);
+    await act(() => result.current.refetch());
+    expect(result.current.blockData?.blockNumber).toBe(12);
+    act(() => result.current.toggleFetching());
+    expect(mocks.getBlockWithReceipts.mock.calls).toEqual([[10], [12], [12]]);
+    await waitFor(() => expect(result.current.blockData?.blockNumber).toBe(12));
   });
 
-  it("should set all fields in blockData correctly", async () => {
-    const { result } = renderHook(() => useDataTransaction(10));
-
-    await waitFor(() => {
-      expect(result.current.blockData).not.toBeNull();
+  it("ignores a late result for the previous block", async () => {
+    let release!: (value: typeof block) => void;
+    mocks.getBlockWithReceipts.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+    );
+    const { result, rerender } = renderHook(({ number }) => useDataTransaction(number), {
+      initialProps: { number: 10 },
     });
-
-    const bd = result.current.blockData;
-    expect(bd).toMatchObject({
-      transaction: 2,
-      blockStatus: mockBlockLatest.status,
-      blockNumber: 10,
-      blockHash: mockBlockLatest.sequencer_address,
-      blockVersion: mockBlockLatest.starknet_version,
-      blockTimestamp: mockBlockLatest.timestamp,
-      blockTransactions: mockBlockLatest.transactions,
-      parentBlockHash: mockBlockLatest.parent_hash, // <-- Incluye esto
-      totalTransactions: mockBlockLatest.transactions.length,
-      tps: 0.2,
-      gasprice: mockBlockLatest.l1_gas_price.price_in_wei,
-      gaspricefri: mockBlockLatest.l1_gas_price.price_in_fri,
-      timeDiff: 10,
-      averageFeeUSD: "2000.0000",
+    rerender({ number: 11 });
+    await waitFor(() => expect(result.current.blockData?.blockNumber).toBe(11));
+    await act(async () => {
+      release(block);
     });
-  });
-
-  it("should not update state after the hook is unmounted", async () => {
-    const { result, unmount } = renderHook(() => useDataTransaction(10));
-
-    // Unmount the hook before the promises resolve
-    unmount();
-
-    // Resolve promises after unmounting
-    mockGetBlock.mockResolvedValueOnce(mockBlockLatest);
-    mockGetBlockWithTxHashes.mockResolvedValueOnce({
-      transactions: ["0xhash1", "0xhash2"],
-    });
-    mockGetTransactionReceipt.mockResolvedValueOnce({
-      actual_fee: { amount: "1000000000000000000" },
-    });
-    mockGetTransactionReceipt.mockResolvedValueOnce({
-      actual_fee: { amount: "1000000000000000000" },
-    });
-
-    // Try to wait, but there is nothing to update
-    await waitFor(() => {
-      expect(result.current.blockData).toBeNull();
-      expect(result.current.error).toBeNull();
-    });
-  });
-
-  it("should set tps as null when the time difference is 0", async () => {
-    const mockBlockCurrent = {
-      ...mockBlockLatest,
-      timestamp: 1692200000,
-    };
-
-    const mockBlockPreviousSameTime = {
-      ...mockBlockPrevious,
-      timestamp: 1692200000, // Same timestamp
-    };
-
-    mockGetBlock.mockResolvedValueOnce(mockBlockCurrent);
-    mockGetBlock.mockResolvedValueOnce(mockBlockPreviousSameTime);
-    mockGetBlockWithTxHashes.mockResolvedValueOnce({
-      transactions: ["0xhash1", "0xhash2"],
-    });
-    mockGetTransactionReceipt.mockResolvedValueOnce({
-      actual_fee: { amount: "1000000000000000000" },
-    });
-    mockGetTransactionReceipt.mockResolvedValueOnce({
-      actual_fee: { amount: "1000000000000000000" },
-    });
-
-    const { result } = renderHook(() => useDataTransaction(10));
-
-    await waitFor(() => {
-      expect(result.current.blockData).not.toBeNull();
-    });
-
-    const bd = result.current.blockData;
-    expect(bd?.tps).toBeNull(); // Because timeDiff = 0
+    expect(result.current.blockData?.blockNumber).toBe(11);
   });
 });

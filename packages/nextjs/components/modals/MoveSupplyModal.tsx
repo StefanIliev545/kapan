@@ -1,3 +1,4 @@
+import { ConfirmationUnavailableError } from "~~/utils/waitForSuccessfulReceipt";
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { formatUnits } from "viem";
@@ -29,7 +30,7 @@ interface MoveSupplyModalProps {
   chainId?: number;
 }
 
-type TxState = "idle" | "pending" | "success" | "error";
+type TxState = "idle" | "pending" | "success" | "error" | "unconfirmed";
 
 export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
   isOpen,
@@ -45,16 +46,16 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
   const wasOpenRef = useRef(false);
 
   const { address, chain } = useAccount();
-  const { switchChain } = useSwitchChain();
+  const { switchChainAsync } = useSwitchChain();
 
   // Auto-switch network when modal opens
   useNetworkSwitch(isOpen, chainId);
 
-  const { createMoveBuilder, executeFlowBatchedIfPossible } = useKapanRouterV2();
+  const { createMoveBuilder, executeFlowBatchedIfPossible } = useKapanRouterV2({ chainId });
   const { enabled: preferBatching, setEnabled: setPreferBatching, isLoaded: isPreferenceLoaded } = useBatchingPreference();
   const { data: rates, isLoading: ratesLoading } = useProtocolRates(token.address);
 
-  const decimals = token.decimals || 18;
+  const decimals = token.decimals ?? 18;
 
   // Utility functions
   const normalizeProtocolName = (protocol: string): string =>
@@ -123,7 +124,7 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
     try {
       if (chainId && chain?.id !== chainId) {
         try {
-          await switchChain?.({ chainId });
+          await switchChainAsync({ chainId });
         } catch {
           notification.error("Please switch to the selected network to proceed");
           return;
@@ -155,6 +156,10 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
       setTxState("success");
       notification.success("Position moved successfully!");
     } catch (error) {
+      if (error instanceof ConfirmationUnavailableError) {
+        setTxState("unconfirmed");
+        return;
+      }
       console.error("Error moving position:", error);
       setTxState("error");
       notification.error(`Failed to move position: ${error instanceof Error ? error.message : String(error)}`);
@@ -165,7 +170,7 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
     address,
     chainId,
     chain?.id,
-    switchChain,
+    switchChainAsync,
     createMoveBuilder,
     fromProtocol,
     token.address,
@@ -187,7 +192,7 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
   // Validation
   const canSubmit = useMemo(() => {
     if (!selectedProtocol || !address) return false;
-    if (parsedAmount <= 0) return false;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return false;
     return true;
   }, [selectedProtocol, address, parsedAmount]);
 
@@ -209,8 +214,9 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
   }, [txState, handleMove, isConfirmDisabled]);
 
   // Success/Error content
-  if (txState === "success" || txState === "error") {
+  if (txState === "success" || txState === "error" || txState === "unconfirmed") {
     const isSuccess = txState === "success";
+    const canRetry = txState === "error";
     return (
       <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={handleClose} />
@@ -224,24 +230,24 @@ export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
               )}
             </div>
             <h3 className="text-lg font-semibold">
-              {isSuccess ? "Position Moved Successfully" : "Transaction Failed"}
+              {isSuccess ? "Position moved" : canRetry ? "Transaction failed" : "Confirmation unavailable"}
             </h3>
             <p className="text-base-content/70 mt-2 text-sm">
               {isSuccess
                 ? `Your ${token.name} has been moved from ${formatProtocolName(fromProtocol)} to ${formatProtocolName(selectedProtocol)}.`
-                : "There was an error moving your position. Please try again."}
+                : canRetry ? "There was an error moving your position." : "Check the transaction in your wallet before submitting again."}
             </p>
             <div className="mt-6 flex w-full gap-3">
-              {!isSuccess && (
+              {canRetry && (
                 <button className="btn btn-outline flex-1" onClick={handleClose}>
                   Cancel
                 </button>
               )}
               <button
-                className={`btn flex-1 ${isSuccess ? "btn-primary" : "btn-primary"}`}
-                onClick={isSuccess ? handleClose : handleMove}
+                className="btn btn-primary flex-1"
+                onClick={canRetry ? handleMove : handleClose}
               >
-                {isSuccess ? "Close" : "Try Again"}
+                {canRetry ? "Try again" : "Close"}
               </button>
             </div>
           </div>

@@ -5,7 +5,9 @@ import { getPublicClient } from "@wagmi/core";
 import { Config, UseWriteContractParameters, useAccount, useConfig, useWriteContract } from "wagmi";
 import { WriteContractErrorType, WriteContractReturnType } from "wagmi/actions";
 import { WriteContractVariables } from "wagmi/query";
-import { useDeployedContractInfo, useSelectedNetwork, useTransactor } from "~~/hooks/scaffold-eth";
+import { useDeployedContractInfo } from "./useDeployedContractInfo";
+import { useSelectedNetwork } from "./useSelectedNetwork";
+import { useTransactor } from "./useTransactor";
 import { AllowedChainIds, notification } from "~~/utils/scaffold-eth";
 
 // Chains where MetaMask gas estimation is unreliable and we should estimate ourselves

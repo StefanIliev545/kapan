@@ -7,7 +7,7 @@ import { Address as AddressType } from "@starknet-react/chains";
 import { devnet } from "@starknet-react/chains";
 import { getChecksumAddress } from "starknet";
 import { CheckCircleIcon, DocumentDuplicateIcon } from "@heroicons/react/24/outline";
-import { BalanceSkeleton } from "~~/components/common";
+import { BalanceSkeleton } from "~~/components/common/BalanceSkeleton";
 import { BlockieAvatar } from "~~/components/scaffold-stark/BlockieAvatar";
 import { useCopyToClipboard } from "~~/hooks/common/useCopyToClipboard";
 import { useScaffoldStarkProfile } from "~~/hooks/scaffold-stark/useScaffoldStarkProfile";

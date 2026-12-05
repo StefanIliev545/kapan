@@ -64,7 +64,7 @@ export const useVesuV2Vault = (assetAddress: string, poolAddress: string) => {
       return undefined;
     }
     
-    return `0x${addressBigInt.toString(16).padStart(64, "0")}`;
+    return addressBigInt === 0n ? undefined : `0x${addressBigInt.toString(16).padStart(64, "0")}`;
   }, [rawVtokenAddress]);
   
   return {
@@ -109,7 +109,7 @@ export const useVesuV2VaultBalance = (
  // console.log("rawBalance", userAddress, vtokenAddress, rawBalance, enabled);
   // Deserialize the u256 balance
   const balance = useMemo(() => {
-    if (!rawBalance) return undefined;
+    if (rawBalance == null) return undefined;
     
     // Handle u256 response (low, high)
     if (typeof rawBalance === 'object' && rawBalance !== null && 'low' in rawBalance && 'high' in rawBalance) {

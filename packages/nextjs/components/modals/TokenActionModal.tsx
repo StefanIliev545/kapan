@@ -1,4 +1,5 @@
-import { track } from "@vercel/analytics";
+import { ConfirmationUnavailableError } from "~~/utils/waitForSuccessfulReceipt";
+import { track } from "~~/utils/analytics";
 import { FC, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Fuel } from "lucide-react";
@@ -157,7 +158,7 @@ function useTokenActionState({
   const [amount, setAmount] = useState("");
   const parsed = parseFloat(amount || "0");
   const price = token.usdPrice || 0;
-  const decimals = token.decimals || 18;
+  const decimals = token.decimals ?? 18;
 
   const {
     beforeHf: beforeHfEffective,
@@ -350,12 +351,13 @@ export const PercentInput: FC<{
   }, [resetTrigger]);
   const setPercent = useCallback((p: number) => {
     const base = percentBase ?? balance;
-    const val = (base * BigInt(p)) / 100n;
+    const target = (base * BigInt(p)) / 100n;
+    const val = max !== undefined && target > max ? max : target;
     const formatted = formatUnits(val, decimals);
     setAmount(formatted);
     setActive(p);
-    onChange(formatted, p === 100);
-  }, [percentBase, balance, decimals, onChange]);
+    onChange(formatted, p === 100 && val === base);
+  }, [percentBase, balance, decimals, max, onChange]);
   const handleChange = useCallback((val: string) => {
     const result = parseAmount(val || "0", decimals);
     let parsed = result.value ?? 0n;
@@ -486,7 +488,7 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
   });
 
   const [isMax, setIsMax] = useState(false);
-  const [txState, setTxState] = useState<"idle" | "pending" | "success" | "error">("idle");
+  const [txState, setTxState] = useState<"idle" | "pending" | "success" | "error" | "unconfirmed">("idle");
   const wasOpenRef = useRef(false);
 
   // Use shared validation utility for amount parsing
@@ -505,13 +507,14 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
 
   // Use shared validation utility for form submission check
   const canSubmit = canSubmitForm({
-    isAmountPositive,
+    isAmountPositive: isAmountPositive && (effectiveMax === undefined || (parsedAmount !== null && parsedAmount <= effectiveMax)),
     hasSufficientFunds: !insufficientFunds,
     isWalletConnected,
     isCorrectChain,
   });
-  const isActionComplete = txState === "success";
-  const isConfirmDisabled = txState === "pending" || (!isActionComplete && !canSubmit);
+  const isActionComplete = txState === "success" || txState === "unconfirmed";
+  const missingDecimals = network === "evm" && token.decimals == null;
+  const isConfirmDisabled = txState === "pending" || (!isActionComplete && (!canSubmit || !onConfirm || missingDecimals));
 
   const buildCallsForEstimate = useCallback(() => {
     if (!buildCalls) return null;
@@ -553,7 +556,7 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
   }, [setAmount]);
 
   const handleConfirm = useCallback(async () => {
-    if (txState === "success") {
+    if (isActionComplete) {
       handleClose();
       return;
     }
@@ -568,7 +571,8 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
         amount,
         isMax,
       });
-      await onConfirm?.(amount, isMax);
+      if (!onConfirm) throw new Error("Transaction unavailable.");
+      await onConfirm(amount, isMax);
       setTxState("success");
       track("token_action_tx_complete", {
         action,
@@ -582,7 +586,8 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
       });
     } catch (e) {
       console.error(e);
-      setTxState("error");
+      const status = e instanceof ConfirmationUnavailableError ? "unconfirmed" : "error";
+      setTxState(status);
       track("token_action_tx_complete", {
         action,
         tokenName: token.name,
@@ -591,11 +596,11 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
         protocol: protocolName ?? "unknown",
         amount,
         isMax,
-        status: "error",
+        status,
         error: e instanceof Error ? e.message : String(e),
       });
     }
-  }, [txState, handleClose, action, token.name, token.address, network, protocolName, amount, isMax, onConfirm]);
+  }, [isActionComplete, handleClose, action, token.name, token.address, network, protocolName, amount, isMax, onConfirm]);
 
   // Memoize the actions array for SegmentedActionBar
   const actionBarActions = useMemo(() => {
@@ -603,15 +608,15 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
     const starkIcon = <Fuel className="text-base-content/70 size-4" />;
     return [
       {
-        key: txState === "success" ? "close" : "confirm",
-        label: txState === "pending" ? "Submitting..." : txState === "success" ? "Close" : txState === "error" ? "Retry" : action,
+        key: isActionComplete ? "close" : "confirm",
+        label: txState === "pending" ? "Submitting..." : isActionComplete ? "Close" : missingDecimals ? "Waiting for token details" : txState === "error" ? "Retry" : action,
         icon: txState === "pending" ? pendingIcon : network === "stark" ? starkIcon : undefined,
         onClick: handleConfirm,
         disabled: isConfirmDisabled,
         variant: "ghost" as const,
       },
     ];
-  }, [txState, action, network, handleConfirm, isConfirmDisabled]);
+  }, [txState, isActionComplete, action, network, handleConfirm, isConfirmDisabled, missingDecimals]);
 
   return (
     <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
@@ -652,6 +657,7 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
               resetTrigger={isOpen}
               insufficientFunds={insufficientFunds}
             />
+            {txState === "unconfirmed" && <p role="status" className="text-sm text-warning">Check the transaction in your wallet before submitting again.</p>}
             <AfterMetricsGrid
               action={action}
               afterHf={afterHfEffective}

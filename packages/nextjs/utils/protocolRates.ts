@@ -4,7 +4,7 @@
  */
 
 import { arbitrum, base, optimism, linea, mainnet } from "wagmi/chains";
-import type { MarketData } from "~~/components/markets/MarketsSection";
+import type { SupportedNetwork } from "~~/components/markets/types";
 
 // Time constants
 export const SECONDS_PER_YEAR = 60 * 60 * 24 * 365;
@@ -12,7 +12,7 @@ export const SECONDS_PER_YEAR = 60 * 60 * 24 * 365;
 /**
  * Chain ID to network name mapping for market data
  */
-export const CHAIN_ID_TO_NETWORK: Record<number, MarketData["network"]> = {
+export const CHAIN_ID_TO_NETWORK: Record<number, SupportedNetwork> = {
   [mainnet.id]: "ethereum",
   [arbitrum.id]: "arbitrum",
   [base.id]: "base",

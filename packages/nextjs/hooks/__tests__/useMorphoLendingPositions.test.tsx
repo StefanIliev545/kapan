@@ -123,6 +123,23 @@ describe("Morpho position retrieval errors", () => {
     expect(result.current.positionsError).toBeNull();
     expect(result.current.rows).toEqual([]);
   });
+  it("retains exact raw loan-token supplies without collateral or debt", async () => {
+    const raw = "1234567890123456789";
+    const market = {
+      uniqueKey: `0x${"ab".repeat(32)}`, loanAsset: { address, symbol: "ETH", decimals: 18, priceUsd: 2000 },
+      collateralAsset: null, oracle: null, irmAddress: address, lltv: "0", state: { supplyApy: 0.02, borrowApy: 0.03 },
+    };
+    fetchMock.mockResolvedValue(Response.json({ userByAddress: { marketPositions: [{
+      market, supplyShares: raw, supplyAssets: Number(raw), supplyAssetsRaw: raw, borrowAssets: 0, collateral: 0,
+    }] } }));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useMorphoLendingPositions(8453, address), { wrapper });
+    await waitFor(() => expect(result.current.hasLoadedOnce).toBe(true));
+    expect(result.current.rows[0]).toMatchObject({ supplyBalance: BigInt(raw), hasDebt: false, hasCollateral: false });
+    expect(result.current.suppliedPositions[0].balance).toBeCloseTo(2469.13578);
+    expect(result.current.suppliedPositions[0].currentRate).toBe(2);
+  });
+
   it("retains previous rows when a refresh fails", async () => {
     const { client, wrapper } = setup();
     const marketId = `0x${"ab".repeat(32)}`;

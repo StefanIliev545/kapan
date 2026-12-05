@@ -107,14 +107,8 @@ export function useDepositModalConfig({
   // Normalize token with resolved decimals
   const normalizedToken: TokenInfo = {
     ...token,
-    decimals,
+    decimals: network === "evm" ? token.decimals ?? fetchedDecimals : decimals,
   };
-
-  // Note: The original code mutates token.decimals directly.
-  // For backwards compatibility, we also mutate it here, though this is not ideal.
-  if (token.decimals == null) {
-    token.decimals = decimals;
-  }
 
   return {
     config: getDepositConfig(),

@@ -31,6 +31,7 @@ export const DashboardMetrics: React.FC<DashboardMetricsProps> = ({
     );
   }
 
+  const amountsUnavailable = expectedSources > 0 && loadedSources === 0 && totalSupply === 0 && totalDebt === 0;
   const metrics = [
     { label: "Net", value: netWorth, color: netWorth >= 0 ? "text-success" : "text-error" },
     { label: "Supply", value: totalSupply, color: "text-success" },
@@ -47,14 +48,14 @@ export const DashboardMetrics: React.FC<DashboardMetricsProps> = ({
               {metric.label}
             </span>
             <span className={`font-mono text-sm font-semibold tabular-nums ${metric.color}`}>
-              {formatCurrency(metric.value)}
+              {amountsUnavailable ? "—" : formatCurrency(metric.value)}
             </span>
           </div>
         </React.Fragment>
       ))}
       {expectedSources > 0 && loadedSources < expectedSources && (
         <span className="border-warning/20 bg-warning/10 text-warning px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
-          {loadedSources}/{expectedSources} sources
+          {amountsUnavailable ? "Balances unavailable" : "Partial totals"} · {loadedSources}/{expectedSources} sources complete
         </span>
       )}
     </div>

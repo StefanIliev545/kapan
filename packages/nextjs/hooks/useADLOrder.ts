@@ -1,3 +1,4 @@
+import { waitForSuccessfulReceipt } from "~~/utils/waitForSuccessfulReceipt";
 import { useCallback, useState } from "react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
@@ -212,7 +213,7 @@ async function executeAuthCalls(
       to: authCall.target as Address, data: authCall.data as Hex,
       chain: walletClient.chain, account,
     });
-    await publicClient.waitForTransactionReceipt({ hash });
+    await waitForSuccessfulReceipt(publicClient, { hash });
   }
 }
 
@@ -247,7 +248,7 @@ async function ensureRouterDelegation(
       data: encodeFunctionData({ abi: routerContract.abi, functionName: "setDelegate", args: [orderManagerAddress, true] }),
       chain: walletClient.chain, account: connectedAddress,
     });
-    await publicClient.waitForTransactionReceipt({ hash: delegateHash });
+    await waitForSuccessfulReceipt(publicClient, { hash: delegateHash });
     notification.success("Router delegation enabled");
   }
 }
@@ -451,11 +452,8 @@ export function useADLOrder(input: UseADLOrderInput): UseADLOrderReturn {
         });
 
         // Wait for confirmation
-        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await waitForSuccessfulReceipt(publicClient, { hash });
 
-        if (receipt.status === "reverted") {
-          throw new Error("Transaction reverted");
-        }
 
         // Extract orderHash from logs
         const orderHash = extractOrderHashFromLogs(receipt.logs, validOrderManager, salt);

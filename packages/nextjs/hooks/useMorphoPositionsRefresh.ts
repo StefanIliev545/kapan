@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { zeroAddress } from "viem";
 import { useAccount } from "wagmi";
 import { useScaffoldReadContract } from "~~/hooks/scaffold-eth/useScaffoldReadContract";
 import type { AllowedChainIds } from "~~/utils/scaffold-eth";
@@ -40,6 +41,7 @@ export function useMorphoPositionsRefresh(
   refetch: () => void;
   isLoading: boolean;
   isFetching: boolean;
+  hasSnapshot: boolean;
 } {
   const { address: userAddress } = useAccount();
 
@@ -49,8 +51,8 @@ export function useMorphoPositionsRefresh(
     
     return markets.map((market) => ({
       loanToken: market.loanAsset.address as `0x${string}`,
-      collateralToken: (market.collateralAsset?.address || "0x") as `0x${string}`,
-      oracle: (market.oracle?.address || "0x") as `0x${string}`,
+      collateralToken: (market.collateralAsset?.address || zeroAddress) as `0x${string}`,
+      oracle: (market.oracle?.address || zeroAddress) as `0x${string}`,
       irm: market.irmAddress as `0x${string}`,
       lltv: BigInt(market.lltv),
     }));
@@ -85,7 +87,7 @@ export function useMorphoPositionsRefresh(
         }
 
         const context = createMorphoContext(market);
-        const collateralDecimals = market.collateralAsset?.decimals || 18;
+        const collateralDecimals = market.collateralAsset?.decimals ?? 18;
         const loanDecimals = market.loanAsset.decimals;
 
         const collateralBalance = pos.collateralBalance;
@@ -121,6 +123,8 @@ export function useMorphoPositionsRefresh(
           collateralBalance,
           collateralBalanceUsd,
           collateralDecimals,
+          supplyBalance: pos.supplyBalance,
+          supplyBalanceUsd: (Number(pos.supplyBalance) / 10 ** loanDecimals) * loanPriceUsd,
           borrowBalance,
           borrowBalanceUsd,
           borrowDecimals: loanDecimals,
@@ -139,6 +143,7 @@ export function useMorphoPositionsRefresh(
 
   return {
     rows,
+    hasSnapshot: positions !== undefined && positions.length === markets.length,
     refetch,
     isLoading,
     isFetching,

@@ -5,7 +5,7 @@ import Image from "next/image";
 import { formatUnits } from "viem";
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDownIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import type { SwapAsset } from "../SwapModalShell";
+import type { SwapAsset } from "./swapConfigTypes";
 
 interface TokenPickerProps {
   /** Currently selected asset (the one shown on the trigger). */

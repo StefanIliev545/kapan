@@ -24,6 +24,7 @@ import { type KapanProtocol } from "~~/utils/cow/appData";
 import { getCowExplorerAddressUrl } from "~~/utils/cow/addresses";
 import { useBridgeHistory } from "~~/hooks/useBridgeHistory";
 import { type BridgeHistoryEntry } from "~~/utils/bridgeHistory";
+import { getBlockExplorerTxLink } from "~~/utils/scaffold-eth/networks";
 import { getChainName } from "~~/utils/chainConfig";
 
 // ============ Limit Price Trigger Decoding ============
@@ -215,15 +216,26 @@ export function PendingOrdersDrawer() {
 
   // Listen for new order created events and refetch
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
     const handleOrderCreated = () => {
       setHasPendingNew(true);
-      setTimeout(() => {
-        refetchOrders().then(() => setHasPendingNew(false));
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        try {
+          await refetchOrders();
+        } finally {
+          if (active) setHasPendingNew(false);
+        }
       }, 2000);
     };
 
     window.addEventListener(ORDER_CREATED_EVENT, handleOrderCreated);
-    return () => window.removeEventListener(ORDER_CREATED_EVENT, handleOrderCreated);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      window.removeEventListener(ORDER_CREATED_EVENT, handleOrderCreated);
+    };
   }, [refetchOrders]);
 
   // Toggle drawer open/close
@@ -377,6 +389,8 @@ export function PendingOrdersDrawer() {
       {/* Floating Button - only show if we have orders */}
       {showButton && (
         <button
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? "pending-orders" : undefined}
           onClick={toggleDrawer}
           className="bg-primary text-primary-content hover:bg-primary/90 fixed bottom-4 right-4 z-50 flex h-12 items-center gap-2 rounded-lg px-4 shadow-lg transition-colors"
         >
@@ -392,12 +406,13 @@ export function PendingOrdersDrawer() {
 
       {/* Drawer */}
       {isOpen && (
-        <div className="bg-base-100 border-base-300 fixed bottom-20 right-4 z-50 flex max-h-[75vh] w-[420px] flex-col overflow-hidden rounded-lg border shadow-2xl">
+        <div id="pending-orders" role="region" aria-label="Recent orders and bridges" className="bg-base-100 border-base-300 fixed bottom-20 right-4 z-50 flex max-h-[75vh] w-[calc(100%-2rem)] max-w-[420px] flex-col overflow-hidden rounded-lg border shadow-2xl">
           {/* Header */}
           <div className="border-base-200 flex items-center justify-between border-b px-4 py-3">
             <div className="flex items-center gap-2">
               <span className="font-semibold">Orders</span>
               <button
+                aria-label="Refresh orders"
                 onClick={() => refetchOrders()}
                 disabled={isLoading}
                 className="hover:bg-base-200 rounded p-1 transition-colors"
@@ -407,7 +422,7 @@ export function PendingOrdersDrawer() {
                 </svg>
               </button>
             </div>
-            <button onClick={closeDrawer} className="hover:bg-base-200 rounded p-1 transition-colors">
+            <button onClick={closeDrawer} aria-label="Close orders" className="hover:bg-base-200 rounded p-1 transition-colors">
               <svg xmlns="http://www.w3.org/2000/svg" className="text-base-content/50 size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -593,6 +608,8 @@ export function PendingOrdersDrawer() {
 
   // Helper function to render a bridge item
   function renderBridgeItem(bridge: BridgeHistoryEntry) {
+    const sourceLink = bridge.sendingTxHash && getBlockExplorerTxLink(bridge.fromChainId, bridge.sendingTxHash);
+    const destinationLink = bridge.receivingTxHash && getBlockExplorerTxLink(bridge.toChainId, bridge.receivingTxHash);
     const isPending = bridge.status === "pending";
     const isDone = bridge.status === "done";
     const fromChain = getChainName(bridge.fromChainId);
@@ -664,8 +681,8 @@ export function PendingOrdersDrawer() {
 
         {/* Row 3: Tx links */}
         <div className="flex items-center gap-3 text-xs">
-          {bridge.sendingTxLink ? (
-            <a href={bridge.sendingTxLink} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-primary flex items-center gap-0.5 transition-colors">
+          {sourceLink ? (
+            <a href={sourceLink} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-primary flex items-center gap-0.5 transition-colors">
               <ArrowTopRightOnSquareIcon className="size-3" />
               Source tx
             </a>
@@ -675,8 +692,8 @@ export function PendingOrdersDrawer() {
               Waiting...
             </span>
           ) : null}
-          {bridge.receivingTxLink ? (
-            <a href={bridge.receivingTxLink} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-primary flex items-center gap-0.5 transition-colors">
+          {destinationLink ? (
+            <a href={destinationLink} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-primary flex items-center gap-0.5 transition-colors">
               <ArrowTopRightOnSquareIcon className="size-3" />
               Dest tx
             </a>
