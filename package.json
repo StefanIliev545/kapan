@@ -60,18 +60,20 @@
     "quality:fix": "./scripts/quality-check.sh --fix",
     "quality:report": "./scripts/quality-check.sh --report",
     "quality:duplicates": "jscpd packages/nextjs/components --reporters console",
-    "quality:circular": "echo 'Circular dependency check disabled - dpdm-fast has path issues with yarn workspaces'",
-    "quality:unused": "knip --no-exit-code",
-    "quality:complexity": "yarn next:lint --format stylish 2>&1 | grep -E '(sonarjs|complexity)' || echo 'No complexity issues'",
+    "quality:circular": "cd packages/nextjs && depcruise --config ../../.dependency-cruiser.js --output-type err app components contexts hooks utils",
+    "quality:unused": "knip",
+    "quality:complexity": "yarn next:lint --rule \"sonarjs/cognitive-complexity: [error, 15]\"",
     "agent:preflight": "./scripts/agent-preflight.sh",
     "agent:postflight": "./scripts/agent-postflight.sh",
     "agent:postflight:strict": "./scripts/agent-postflight.sh --strict",
-    "oxlint": "oxlint packages/nextjs --quiet",
-    "oxlint:file": "oxlint --quiet",
-    "storybook": "yarn workspace @se-2/nextjs storybook"
+    "oxlint": "oxlint --config oxlint.json --quiet packages/nextjs",
+    "oxlint:file": "oxlint --config oxlint.json --quiet",
+    "storybook": "yarn workspace @se-2/nextjs storybook",
+    "next:test": "yarn workspace @se-2/nextjs test",
+    "next:size": "yarn workspace @se-2/nextjs size",
+    "oxlint:strict": "oxlint --config oxlint-strict.json --quiet packages/nextjs"
   },
   "devDependencies": {
-    "@types/qs": "^6",
     "dependency-cruiser": "^17.3.6",
     "husky": "~8.0.3",
     "jscpd": "^4.0.5",
@@ -82,7 +84,7 @@
   },
   "packageManager": "yarn@3.2.3",
   "engines": {
-    "node": ">=18.18.0"
+    "node": "^22.13.0 || >=24.0.0"
   },
   "overrides": {
     "chalk": "5.3.0",
@@ -94,7 +96,6 @@
     "has-ansi": "5.0.1"
   },
   "resolutions": {
-    "eslint-config-prettier": "0.0.0",
     "react": "~18.3.1",
     "react-dom": "~18.3.1",
     "elliptic": ">=6.6.1",
@@ -105,8 +106,5 @@
     "axios": ">=1.8.2",
     "@ethersproject/providers/ws": ">=7.5.10",
     "viem/ws": ">=8.17.1"
-  },
-  "dependencies": {
-    "qs": "^6.14.1"
   }
 }

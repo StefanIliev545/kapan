@@ -1,5 +1,5 @@
 {
-  "installCommand": "yarn install",
+  "installCommand": "yarn install --immutable",
   "headers": [
     {
       "source": "/logos/(.*)",
@@ -46,5 +46,10 @@
         }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "codex/kapan-production-review": false
+    }
+  }
 }
