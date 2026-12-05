@@ -18,36 +18,20 @@ export type Action = "Borrow" | "Deposit" | "Withdraw" | "Repay";
 // Helper Functions
 // ============================================================================
 
-/**
- * Parse the preview_redeem response from ERC4626 contract.
- * Handles various response formats from starknet.js
- */
-function parsePreviewRedeemResponse(previewRes: unknown, fallbackValue: bigint): bigint {
-  if (!previewRes) return fallbackValue;
-
-  // Handle { assets: { low, high } } format
-  if (typeof previewRes === "object" && "assets" in (previewRes as Record<string, unknown>)) {
-    const assets = (previewRes as { assets: unknown }).assets;
-    if (typeof assets === "object" && assets !== null && "low" in assets && "high" in assets) {
-      const { low, high } = assets as { low: unknown; high: unknown };
-      return BigInt(low as string | number | bigint) + (BigInt(high as string | number | bigint) << 128n);
-    }
-    if (typeof assets === "bigint" || typeof assets === "number" || typeof assets === "string") {
-      return BigInt(assets);
-    }
+/** A raw Cairo u256 contains exactly two unsigned 128-bit limbs, low first. */
+function decodeVaultAssets(result: string[]): bigint | undefined {
+  if (
+    !Array.isArray(result) ||
+    result.length !== 2 ||
+    !result.every(limb => typeof limb === "string" && /^(?:[0-9]+|0x[0-9a-f]+)$/i.test(limb))
+  ) {
+    return undefined;
   }
 
-  // Handle array response format
-  if (Array.isArray(previewRes) && previewRes[0]) {
-    const v = previewRes[0] as unknown;
-    if (typeof v === "object" && v !== null && "low" in v && "high" in v) {
-      const { low, high } = v as { low: unknown; high: unknown };
-      return BigInt(low as string | number | bigint) + (BigInt(high as string | number | bigint) << 128n);
-    }
-    return BigInt(v as string | number | bigint);
-  }
-
-  return fallbackValue;
+  const [low, high] = result.map(limb => BigInt(limb));
+  const limbLimit = 1n << 128n;
+  if (low >= limbLimit || high >= limbLimit) return undefined;
+  return low + (high << 128n);
 }
 
 /**
@@ -162,18 +146,8 @@ interface VTokenMigrationParams {
   poolAddress: string;
   vTokenBalance: bigint;
   routerGatewayAddress: string;
-  getAuthorizations: (instructions: BaseProtocolInstruction[]) => Promise<Call[]>;
+  getAuthorizations: (instructions: BaseProtocolInstruction[]) => Promise<LendingAuthorization[]>;
 }
-
-const ERC4626_PREVIEW_ABI = [
-  {
-    name: "preview_redeem",
-    type: "function",
-    inputs: [{ name: "shares", type: "core::integer::u256" }],
-    outputs: [{ name: "assets", type: "core::integer::u256" }],
-    state_mutability: "view",
-  },
-] as const;
 
 async function buildVTokenMigrationCalls(params: VTokenMigrationParams): Promise<Call[] | null> {
   const {
@@ -193,20 +167,18 @@ async function buildVTokenMigrationCalls(params: VTokenMigrationParams): Promise
 
   try {
     const borrowAmount = parseUnits(amount, decimals);
+    if (vTokenBalance <= 0n || borrowAmount <= 0n) return null;
     const borrowAmountU256 = uint256.bnToUint256(borrowAmount);
     const debtTokenAddress = tokenAddress;
 
-    const shareBalance = vTokenBalance || 0n;
-    const shareBalanceU256 = uint256.bnToUint256(shareBalance);
-
-    // Compute assets from shares via ERC4626.preview_redeem
-    const erc4626 = new Contract({
-      abi: ERC4626_PREVIEW_ABI as unknown as Contract["abi"],
-      address: collateralVTokenAddress,
-      providerOrAccount: starkAccount,
+    const shareBalanceU256 = uint256.bnToUint256(vTokenBalance);
+    const preview = await starkAccount.callContract({
+      contractAddress: collateralVTokenAddress,
+      entrypoint: "preview_redeem",
+      calldata: [shareBalanceU256.low.toString(), shareBalanceU256.high.toString()],
     });
-    const previewRes = await erc4626.call("preview_redeem", [shareBalanceU256]);
-    const assetsAmount = parsePreviewRedeemResponse(previewRes, shareBalance);
+    const assetsAmount = decodeVaultAssets(preview);
+    if (!assetsAmount) return null;
     const assetsU256 = uint256.bnToUint256(assetsAmount);
 
     // Build contexts for deposit and borrow instructions
@@ -255,16 +227,6 @@ async function buildVTokenMigrationCalls(params: VTokenMigrationParams): Promise
     const fullInstruction = CallData.compile({ instructions: [baseInstruction] });
     const auths = await getAuthorizations([baseInstruction]);
 
-    const authCalls: Call[] = [
-      ...auths,
-      {
-        contractAddress: routerGatewayAddress,
-        entrypoint: "process_protocol_instructions",
-        calldata: fullInstruction,
-      },
-    ];
-
-    // Final sequence: redeem -> authorizations -> process
     return [
       {
         contractAddress: collateralVTokenAddress,
@@ -276,7 +238,13 @@ async function buildVTokenMigrationCalls(params: VTokenMigrationParams): Promise
           starkAddress,
         ],
       },
-      ...authCalls,
+      ...auths,
+      {
+        contractAddress: routerGatewayAddress,
+        entrypoint: "process_protocol_instructions",
+        calldata: fullInstruction,
+      },
+      ...buildModifyDelegationRevokeCalls(auths),
     ];
   } catch (error) {
     console.error("Error building vToken migration calls:", error);
@@ -314,17 +282,10 @@ function buildDirectVaultCalls(params: DirectVaultParams): Call[] | null {
   logger.debug("Using direct ERC4626 vault interaction for", action);
 
   try {
-    let parsedAmount = parseUnits(amount, decimals);
-
-    if (action === "Withdraw") {
-      const userShares = directVTokenBalance || 0n;
-      if (isMax || parsedAmount > userShares) {
-        parsedAmount = userShares;
-      }
-    }
-
     if (action === "Deposit") {
-      const amountU256 = uint256.bnToUint256(parsedAmount);
+      const assets = parseUnits(amount, decimals);
+      if (assets <= 0n) return null;
+      const amountU256 = uint256.bnToUint256(assets);
       return [
         {
           contractAddress: tokenAddress,
@@ -340,12 +301,15 @@ function buildDirectVaultCalls(params: DirectVaultParams): Call[] | null {
     }
 
     if (action === "Withdraw") {
-      const sharesU256 = uint256.bnToUint256(parsedAmount);
+      // ERC-4626 withdraw takes underlying assets. Only a full redemption uses the wallet's shares.
+      const quantity = isMax ? directVTokenBalance : parseUnits(amount, decimals);
+      if (quantity === undefined || quantity <= 0n) return null;
+      const { low, high } = uint256.bnToUint256(quantity);
       return [
         {
           contractAddress: vtokenAddress,
-          entrypoint: "redeem",
-          calldata: [sharesU256.low.toString(), sharesU256.high.toString(), starkAddress, starkAddress],
+          entrypoint: isMax ? "redeem" : "withdraw",
+          calldata: [low.toString(), high.toString(), starkAddress, starkAddress],
         },
       ];
     }
@@ -491,9 +455,8 @@ export const useLendingAction = (
   const buildStarkCalls = async (amount: string, isMax = false): Promise<Call[] | null> => {
     if (!starkAddress || !starkAccount || decimals == null) return null;
 
-    const shouldUseDirectVault =
-      isVesuV2 && vtokenAddress && isVTokenPositionCheck && (action === "Deposit" || action === "Withdraw");
-    const shouldMigrateVTokenToBorrow = isVesuV2 && vtokenAddress && isVTokenPositionCheck && action === "Borrow";
+    const shouldUseDirectVault = isVTokenPositionCheck && (action === "Deposit" || action === "Withdraw");
+    const shouldMigrateVTokenToBorrow = isVTokenPositionCheck && action === "Borrow";
 
     // Handle vToken to lending position migration for borrow
     if (shouldMigrateVTokenToBorrow) {
