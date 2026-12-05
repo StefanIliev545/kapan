@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useAccount, useChainId } from "wagmi";
@@ -19,7 +19,7 @@ import {
 } from "~~/hooks/useConditionalOrders";
 import { useConditionalOrderEvents } from "~~/hooks/useConditionalOrderEvents";
 import { useDeployedContractInfo } from "~~/hooks/scaffold-eth";
-import { ShieldCheckIcon, ArrowTrendingUpIcon, ArrowsRightLeftIcon, ArrowsUpDownIcon, QuestionMarkCircleIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
+import { ClockIcon, ShieldCheckIcon, ArrowTrendingUpIcon, ArrowsRightLeftIcon, ArrowsUpDownIcon, QuestionMarkCircleIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { type KapanProtocol } from "~~/utils/cow/appData";
 import { getCowExplorerAddressUrl } from "~~/utils/cow/addresses";
 import { useBridgeHistory } from "~~/hooks/useBridgeHistory";
@@ -209,6 +209,9 @@ export function PendingOrdersDrawer() {
   const cowExplorerUrl = orderManagerInfo?.address ? getCowExplorerAddressUrl(chainId, orderManagerInfo.address) : undefined;
 
   const [isOpen, setIsOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   // Track if we have a pending order that hasn't been fetched yet
   const [hasPendingNew, setHasPendingNew] = useState(false);
   // Protocol filter - null means "All"
@@ -243,10 +246,29 @@ export function PendingOrdersDrawer() {
     setIsOpen(prev => !prev);
   }, []);
 
-  // Close drawer
   const closeDrawer = useCallback(() => {
     setIsOpen(false);
+    triggerRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    closeRef.current?.focus();
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Node && !drawerRef.current?.contains(event.target)) setIsOpen(false);
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDrawer();
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [isOpen, closeDrawer]);
 
   // Filter orders: show ALL active orders (regardless of age) + recent completed/cancelled (past 7 days)
   const recentOrders = useMemo(() => {
@@ -367,7 +389,7 @@ export function PendingOrdersDrawer() {
   }, [tokenInfoMap]);
 
   // Bridge history (localStorage-backed, polls LI.FI status API)
-  const { bridges, pendingCount: bridgePendingCount } = useBridgeHistory();
+  const { bridges, pendingCount: bridgePendingCount, refreshBridges } = useBridgeHistory();
 
   // Don't render anything if not connected
   if (!userAddress) {
@@ -384,36 +406,41 @@ export function PendingOrdersDrawer() {
   const showButton = conditionalOrders.length > 0 || hasPendingNew || bridges.length > 0;
   const totalActiveCount = activeCount + bridgePendingCount;
 
-  return (
-    <>
-      {/* Floating Button - only show if we have orders */}
-      {showButton && (
-        <button
-          aria-expanded={isOpen}
-          aria-controls={isOpen ? "pending-orders" : undefined}
-          onClick={toggleDrawer}
-          className="bg-primary text-primary-content hover:bg-primary/90 fixed bottom-4 right-4 z-50 flex h-12 items-center gap-2 rounded-lg px-4 shadow-lg transition-colors"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-          </svg>
-          <span className="font-medium">Orders</span>
-          {totalActiveCount > 0 && (
-            <span className="bg-primary-content text-primary rounded px-1.5 py-0.5 text-xs font-bold">{totalActiveCount}</span>
-          )}
-        </button>
-      )}
+  if (!showButton && !isOpen) return null;
 
-      {/* Drawer */}
+  return (
+    <div ref={drawerRef} className="flex shrink-0 items-center">
+      <button
+        type="button"
+        ref={triggerRef}
+        aria-label={`Recent orders and bridges${totalActiveCount > 0 ? `, ${totalActiveCount} active` : ""}`}
+        title="Recent orders and bridges"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? "pending-orders" : undefined}
+        onClick={toggleDrawer}
+        className="relative inline-flex size-9 items-center justify-center gap-1.5 rounded text-base-content/75 hover:bg-base-200 hover:text-base-content lg:w-auto lg:px-2"
+      >
+        <ClockIcon aria-hidden="true" className="size-5" />
+        <span className="hidden text-sm font-medium lg:inline">Activity</span>
+        {totalActiveCount > 0 && (
+          <span aria-hidden="true" className="absolute right-0.5 top-1 size-2 rounded-full bg-primary lg:static lg:size-auto lg:px-1.5 lg:text-[10px] lg:leading-4 lg:text-primary-content">
+            <span className="hidden lg:inline">{totalActiveCount}</span>
+          </span>
+        )}
+      </button>
       {isOpen && (
-        <div id="pending-orders" role="region" aria-label="Recent orders and bridges" className="bg-base-100 border-base-300 fixed bottom-20 right-4 z-50 flex max-h-[75vh] w-[calc(100%-2rem)] max-w-[420px] flex-col overflow-hidden rounded-lg border shadow-2xl">
+        <div id="pending-orders" role="dialog" aria-label="Recent orders and bridges" className="absolute inset-x-2 top-full z-50 mt-1 flex max-h-[calc(100dvh-4rem)] flex-col overflow-hidden rounded-lg border border-base-300 bg-base-100 shadow-2xl sm:left-auto sm:right-6 sm:w-[25rem]">
           {/* Header */}
           <div className="border-base-200 flex items-center justify-between border-b px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="font-semibold">Orders</span>
+              <h2 className="font-semibold">Recent activity</h2>
               <button
-                aria-label="Refresh orders"
-                onClick={() => refetchOrders()}
+                aria-label="Refresh recent activity"
+                onClick={() => {
+                  if (isAvailable) void refetchOrders();
+                  refreshBridges();
+                }}
                 disabled={isLoading}
                 className="hover:bg-base-200 rounded p-1 transition-colors"
               >
@@ -422,7 +449,7 @@ export function PendingOrdersDrawer() {
                 </svg>
               </button>
             </div>
-            <button onClick={closeDrawer} aria-label="Close orders" className="hover:bg-base-200 rounded p-1 transition-colors">
+            <button type="button" ref={closeRef} onClick={closeDrawer} aria-label="Close recent activity" className="hover:bg-base-200 rounded p-1 transition-colors">
               <svg xmlns="http://www.w3.org/2000/svg" className="text-base-content/50 size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -467,13 +494,13 @@ export function PendingOrdersDrawer() {
               </div>
             ) : conditionalOrders.length === 0 && bridges.length === 0 ? (
               <div className="text-base-content/50 py-16 text-center">
-                <p className="text-sm">No orders yet</p>
+                <p className="text-sm">No recent orders or bridges</p>
               </div>
             ) : filteredOrders.length === 0 && bridges.length === 0 ? (
               <div className="text-base-content/50 py-16 text-center">
                 <p className="text-sm">No orders for this protocol</p>
                 {hasOlderOrders && (
-                  <Link href="/orders" className="text-primary mt-2 inline-block text-sm hover:underline">
+                  <Link href="/orders" onClick={closeDrawer} className="text-primary mt-2 inline-block text-sm hover:underline">
                     View all orders
                   </Link>
                 )}
@@ -544,7 +571,7 @@ export function PendingOrdersDrawer() {
                     })}
                     {filteredCompletedOrders.length > 3 && (
                       <div className="px-4 py-2 text-center">
-                        <Link href="/orders" className="text-primary text-xs hover:underline">
+                        <Link href="/orders" onClick={closeDrawer} className="text-primary text-xs hover:underline">
                           View all completed orders
                         </Link>
                       </div>
@@ -586,7 +613,7 @@ export function PendingOrdersDrawer() {
                     CoW Explorer
                   </a>
                 )}
-                <Link href="/orders" className="text-primary hover:underline">
+                <Link href="/orders" onClick={closeDrawer} className="text-primary hover:underline">
                   View all
                 </Link>
               </div>
@@ -594,7 +621,7 @@ export function PendingOrdersDrawer() {
           )}
         </div>
       )}
-    </>
+    </div>
   );
 
   // Helper to determine order type from trigger address

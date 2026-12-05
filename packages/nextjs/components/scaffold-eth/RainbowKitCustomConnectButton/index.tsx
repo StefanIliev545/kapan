@@ -37,14 +37,14 @@ export const RainbowKitCustomConnectButton = () => {
                 }
 
                 return (
-                  <div className="flex items-center gap-3 whitespace-nowrap">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap sm:gap-3">
                     <button
                       type="button"
-                      className="text-primary w-full text-sm font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
+                      className="text-primary min-h-9 w-full text-sm font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
                       onClick={openConnectModal}
                       disabled={!mounted}
                     >
-                      Connect wallet
+                      Connect<span className="sr-only sm:not-sr-only"> wallet</span>
                     </button>
                     {session.loginWithEmail && (
                       <>
@@ -53,11 +53,11 @@ export const RainbowKitCustomConnectButton = () => {
                           type="button"
                           onClick={session.loginWithEmail}
                           disabled={!session.ready}
-                          className="text-base-content/75 hover:text-base-content flex items-center gap-1.5 text-sm disabled:opacity-50"
+                          className="text-base-content/75 hover:text-base-content flex min-h-9 min-w-7 items-center justify-center gap-1.5 text-sm disabled:opacity-50"
                           title="Sign in with email to create or recover an email wallet"
                         >
                           <EnvelopeIcon className="size-4" aria-hidden="true" />
-                          Email
+                          <span className="sr-only sm:not-sr-only">Email</span>
                         </button>
                       </>
                     )}
@@ -70,9 +70,9 @@ export const RainbowKitCustomConnectButton = () => {
               }
 
               return (
-                <div className="flex w-full items-center gap-1">
+                <div className="flex w-full items-center sm:gap-1">
                   <NetworkSwitcher />
-                  <div className="bg-base-300 h-8 w-[1px]"></div>
+                  <div className="h-5 w-px bg-base-300 sm:h-7"></div>
                   <AddressInfoDropdown
                     address={account.address as Address}
                     displayName={account.displayName}

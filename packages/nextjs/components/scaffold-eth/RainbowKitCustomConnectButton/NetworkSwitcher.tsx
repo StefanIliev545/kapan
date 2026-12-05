@@ -59,7 +59,7 @@ export const NetworkSwitcher = () => {
     <div ref={dropdownRef} className="relative flex-1">
       <button
         type="button"
-        className="flex items-center gap-1.5 rounded py-1 transition-opacity duration-200 hover:opacity-80"
+        className="flex min-h-9 min-w-8 items-center justify-center rounded hover:bg-base-200 sm:gap-1.5"
         onClick={toggleDropdown}
         aria-label={`Switch network, currently ${chain.name}`}
         aria-expanded={isOpen}
@@ -72,9 +72,9 @@ export const NetworkSwitcher = () => {
             className="object-contain"
           />
         </div>
-        <span className="hidden text-sm font-medium min-[360px]:inline">{chain.name}</span>
+        <span className="hidden text-sm font-medium md:inline">{chain.name}</span>
         {allowedNetworks.length > 1 && (
-          <ChevronDownIcon className="text-base-content/70 size-4" />
+          <ChevronDownIcon className="hidden size-4 text-base-content/70 sm:block" />
         )}
       </button>
       

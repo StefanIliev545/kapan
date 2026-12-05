@@ -2,10 +2,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+import type { BaseProtocolHeaderProps } from "~~/components/specific/common/BaseProtocolHeader";
 import { MorphoProtocolView } from "../MorphoProtocolView";
 
 const mocks = vi.hoisted(() => ({
   lendingPositions: vi.fn(),
+  headerMetrics: vi.fn(),
   hasSnapshot: false,
   refetchApiPositions: vi.fn(),
   refetchMarkets: vi.fn(),
@@ -48,11 +50,10 @@ vi.mock("~~/contexts/DashboardTotalsContext", () => ({
   useSetProtocolTotals: () => mocks.setProtocolTotals,
 }));
 vi.mock("~~/components/specific/common", () => ({
-  BaseProtocolHeader: ({ onToggleCollapsed }: { onToggleCollapsed: () => void }) => (
-    <button type="button" onClick={onToggleCollapsed}>
-      Toggle Morpho
-    </button>
-  ),
+  BaseProtocolHeader: ({ onToggleCollapsed, metrics }: BaseProtocolHeaderProps) => {
+    mocks.headerMetrics(metrics);
+    return <button type="button" onClick={onToggleCollapsed}>Toggle Morpho</button>;
+  },
 }));
 vi.mock("~~/components/common/CollapsibleSection", () => ({
   CollapsibleSection: ({ isOpen, children }: { isOpen: boolean; children: ReactNode }) =>
@@ -101,6 +102,22 @@ beforeEach(() => {
 
 afterEach(cleanup);
 describe("Morpho variable-position loading failures", () => {
+  it("keeps priced legs in dashboard totals while withholding a partial protocol valuation", () => {
+    const row = {
+      key: "wstETH/USDC", collateralSymbol: "wstETH", collateralBalance: 1n, collateralBalanceUsd: 0,
+      hasCollateral: true, hasDebt: true, supplyBalance: 0n, borrowBalance: 10n, borrowBalanceUsd: 10, borrowApy: 4,
+      market: { collateralAsset: { priceUsd: null }, loanAsset: { priceUsd: 1 } },
+    };
+    mocks.lendingPositions.mockReturnValue(lendingResult({ hasLoadedOnce: true, positionsError: null, rows: [row] }));
+    render(<MorphoProtocolView chainId={8453} />);
+    expect(mocks.setProtocolTotals).toHaveBeenLastCalledWith("Morpho", 0, 10, false);
+    expect(mocks.headerMetrics).toHaveBeenLastCalledWith([
+      expect.objectContaining({ label: "Net value", value: null }),
+      expect.objectContaining({ label: "Est. net yield (30d)", value: null }),
+      expect.objectContaining({ label: "Net annual rate", value: null }),
+      expect.objectContaining({ label: "Positions", value: 1 }),
+    ]);
+  });
   it("counts supplied loan tokens and clears a closed market when the gateway confirms zero", () => {
     mocks.lendingPositions.mockReturnValue(lendingResult({ hasLoadedOnce: true, positionsError: null, rows: [{
       key: "USDC loan", market: { loanAsset: { priceUsd: 1 } }, collateralSymbol: "?",

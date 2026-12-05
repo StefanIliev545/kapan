@@ -1,0 +1,48 @@
+.frame {
+  container-type: inline-size;
+}
+
+.frame:focus-within {
+  position: relative;
+  z-index: 1;
+}
+
+.row {
+  display: grid;
+  grid-template-areas: "asset controls" "stats stats";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.asset {
+  grid-area: asset;
+  overflow-wrap: anywhere;
+}
+
+.controls {
+  grid-area: controls;
+}
+
+.info {
+  /* The info control sits at the right edge on small screens. */
+  --position-info-right: 0;
+  --position-info-left: auto;
+  --position-info-transform: none;
+}
+
+.stats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr));
+  gap: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 35rem) {
+  .row {
+    grid-template-areas: "asset stats controls";
+    grid-template-columns: minmax(7.5rem, 10rem) minmax(0, 32rem) minmax(max-content, 1fr);
+    gap: 1.25rem;
+  }
+}

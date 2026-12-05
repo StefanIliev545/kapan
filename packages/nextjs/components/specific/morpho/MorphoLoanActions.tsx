@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ChevronDownIcon } from "@heroicons/react/20/solid";
 import type { SegmentedAction } from "~~/components/common/SegmentedActionBar";
+import styles from "./MorphoLoanCard.module.css";
 
 const collateralLabels: Record<string, string> = {
   deposit: "Add collateral",
@@ -45,9 +46,9 @@ export function MorphoLoanActions({ pair, collateralActions, debtActions }: Prop
           ref={trigger}
           type="button"
           aria-label={`Manage ${pair} loan`}
-          className="border-base-content/20 bg-base-100 hover:border-primary/60 focus-visible:outline-primary ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 sm:ml-1"
+          className="text-base-content hover:bg-[#40444a] focus-visible:outline-primary inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#303338] px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2"
         >
-          Manage <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+          <span>Manage<span className={styles.fullActionLabel}> loan</span></span> <ChevronDownIcon aria-hidden="true" className="size-3.5" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -61,14 +62,14 @@ export function MorphoLoanActions({ pair, collateralActions, debtActions }: Prop
             if (openingAction.current) event.preventDefault();
           }}
         >
-          <h3 id={titleId} className="mb-2 truncate text-sm font-semibold">Manage {pair}</h3>
+          <h3 id={titleId} className="mb-2 text-base font-semibold [overflow-wrap:anywhere]">Manage {pair}</h3>
           <div className="divide-base-300 grid grid-cols-2 divide-x">
             {[
               { heading: "Collateral", actions: collateralActions, labels: collateralLabels },
               { heading: "Debt", actions: debtActions, labels: debtLabels },
             ].map(({ heading, actions, labels }) => (
               <div key={heading} role="group" aria-label={heading} className="min-w-0 first:pr-2 last:pl-2">
-                <p aria-hidden="true" className="text-base-content/60 mb-1 px-1 text-[11px] font-medium">{heading}</p>
+                <p aria-hidden="true" className="text-base-content/60 mb-1 px-1 text-xs font-medium">{heading}</p>
                 {actions.map(action => (
                   <Popover.Close key={action.key} asChild>
                     <button
@@ -76,7 +77,7 @@ export function MorphoLoanActions({ pair, collateralActions, debtActions }: Prop
                       disabled={action.disabled}
                       title={action.title}
                       onClick={() => choose(action)}
-                      className="hover:bg-base-200 focus-visible:bg-base-200 focus-visible:outline-primary flex min-h-9 w-full items-center gap-1.5 rounded px-1 text-left text-xs focus-visible:outline focus-visible:outline-2 disabled:opacity-50"
+                      className="hover:bg-base-200 focus-visible:bg-base-200 focus-visible:outline-primary flex min-h-10 w-full items-center gap-1.5 rounded px-1 text-left text-sm focus-visible:outline focus-visible:outline-2 disabled:opacity-50"
                     >
                       <span aria-hidden="true" className="text-base-content/60 shrink-0">{action.icon}</span>
                       {labels[action.key] ?? action.label}

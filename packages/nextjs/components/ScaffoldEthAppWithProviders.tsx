@@ -68,11 +68,10 @@ const ScaffoldEthApp = ({
   return (
     <SelectedGasTokenProvider>
       <div className="flex min-h-screen flex-col">
-        <AppHeader />
+        <AppHeader activity={address && <PendingOrdersDrawer key={address} />} />
         <main id="main-content" className="relative flex flex-1 flex-col">{children}</main>
         <Footer />
       </div>
-      {address && <PendingOrdersDrawer key={address} />}
       <Toaster position="bottom-right" />
     </SelectedGasTokenProvider>
   );

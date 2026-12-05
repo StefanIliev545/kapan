@@ -3,9 +3,9 @@ import { InformationCircleIcon } from "@heroicons/react/24/outline";
 
 // Static style for dropdown content - extracted to avoid creating new object on each render
 const dropdownContentStyle = {
-  right: "auto",
-  transform: "translateX(-50%)",
-  left: "50%",
+  right: "var(--position-info-right, auto)",
+  transform: "var(--position-info-transform, translateX(-50%))",
+  left: "var(--position-info-left, 50%)",
   borderRadius: "4px",
 };
 
@@ -55,16 +55,17 @@ export const PositionInfoDropdown: FC<PositionInfoDropdownProps> = ({
       <div
         tabIndex={0}
         role="button"
+        aria-label={`View ${name} details`}
         className="flex h-[1.125em] cursor-pointer items-center justify-center"
       >
         <InformationCircleIcon
-          className="text-base-content/50 hover:text-base-content/80 size-4 transition-colors"
+          className="size-4 text-base-content/50 transition-colors hover:text-base-content/80"
           aria-hidden="true"
         />
       </div>
       <div
         tabIndex={0}
-        className="dropdown-content card card-compact bg-base-100 z-[1] w-64 max-w-[90vw] p-2 shadow"
+        className="card dropdown-content card-compact z-[1] w-64 max-w-[90vw] bg-base-100 p-2 shadow"
         style={dropdownContentStyle}
       >
         <div className="card-body p-3">

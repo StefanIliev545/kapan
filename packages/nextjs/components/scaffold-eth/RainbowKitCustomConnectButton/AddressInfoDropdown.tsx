@@ -77,13 +77,14 @@ export const AddressInfoDropdown = ({
     <details ref={dropdownRef} className="dropdown dropdown-end flex-none leading-3">
       <summary
         tabIndex={0}
-        className="hover:bg-base-200 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-colors"
+        aria-label={`Account menu, ${isENS(displayName) ? displayName : truncateAddress(checkSumAddress)}`}
+        className="flex min-h-9 min-w-8 cursor-pointer items-center justify-center rounded px-1 hover:bg-base-200 min-[390px]:gap-1.5 sm:gap-2 sm:px-2"
       >
         <BlockieAvatar address={checkSumAddress} size={24} ensImage={ensAvatar} />
-        <span className="max-w-28 truncate text-sm font-medium sm:max-w-44">
+        <span className="hidden max-w-20 truncate text-xs font-medium min-[390px]:block sm:max-w-36 sm:text-sm lg:max-w-44">
           {isENS(displayName) ? displayName : truncateAddress(checkSumAddress)}
         </span>
-        <ChevronDownIcon className="text-base-content/50 size-4" />
+        <ChevronDownIcon className="hidden size-4 text-base-content/50 sm:block" />
       </summary>
 
       <div className="dropdown-content bg-base-100 border-base-200 z-[2] mt-2 w-64 overflow-hidden rounded-xl border shadow-lg">

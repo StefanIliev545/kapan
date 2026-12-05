@@ -107,7 +107,7 @@ export const GasTokenSelector = () => {
       <button
         type="button" ref={buttonRef} aria-expanded={isOpen} aria-controls={panelId}
         aria-label={`Choose gas token, currently ${selectedToken.symbol}`}
-        className="hover:bg-base-300/50 flex items-center gap-2 rounded p-1 transition-colors duration-200"
+        className="flex min-h-9 min-w-8 items-center justify-center rounded p-1 hover:bg-base-300/50 sm:gap-2"
         onClick={handleToggle}
       >
         {/* Gas Icon */}
@@ -118,7 +118,7 @@ export const GasTokenSelector = () => {
         </div>
 
         {/* Selected Token Icon (no text) */}
-        <div className="relative size-4">
+        <div className="relative hidden size-4 sm:block">
           <Image
             src={selectedToken.icon}
             alt={selectedToken.name}
@@ -130,7 +130,7 @@ export const GasTokenSelector = () => {
 
         {/* Dropdown Arrow */}
         <ChevronDownIcon
-          className={`text-base-content/50 size-4 transition-transform duration-200 ${
+          className={`hidden size-4 text-base-content/50 transition-transform duration-200 sm:block ${
             isOpen ? 'rotate-180' : ''
           }`}
         />

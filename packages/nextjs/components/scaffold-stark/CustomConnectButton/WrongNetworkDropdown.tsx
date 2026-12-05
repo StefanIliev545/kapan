@@ -17,8 +17,8 @@ export const WrongNetworkDropdown = () => {
     <div className="dropdown dropdown-end flex-1">
       <label tabIndex={0} className="text-error flex cursor-pointer items-center gap-2 py-1 transition-opacity duration-200 hover:opacity-80">
         <ExclamationTriangleIcon className="size-4" />
-        <span className="text-sm font-medium">Wrong Network</span>
-        <ChevronDownIcon className="text-base-content/70 size-4" />
+        <span className="sr-only text-sm font-medium sm:not-sr-only">Wrong Network</span>
+        <ChevronDownIcon className="hidden size-4 text-base-content/70 sm:block" />
       </label>
 
       <ul

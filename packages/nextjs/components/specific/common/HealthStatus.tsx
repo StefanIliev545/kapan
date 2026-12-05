@@ -36,7 +36,7 @@ export const HealthStatus: FC<HealthStatusProps> = ({ utilizationPercentage }) =
     <>
       {/* Desktop: bar + percentage */}
       <div className="hidden items-center gap-2.5 sm:flex">
-        <div className="bg-base-300/60 h-1.5 w-24 overflow-hidden rounded-full">
+        <div className="h-1.5 w-12 overflow-hidden rounded-full bg-base-300/60">
           <div
             className={`h-full ${colors.bar} rounded-full shadow-sm transition-all duration-500 ${colors.glow}`}
             style={barWidthStyle}

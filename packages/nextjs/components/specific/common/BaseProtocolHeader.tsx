@@ -1,14 +1,15 @@
 "use client";
 
-import { FC, ReactNode } from "react";
+import { type FC, type ReactNode, useCallback, useId, useState } from "react";
 import Image from "next/image";
-import { ChevronDownIcon, ChevronUpIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
+import styles from "./BaseProtocolHeader.module.css";
+import { ArrowTopRightOnSquareIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import {
-  getValueColorClass,
-  getApyColorClass,
-  formatMetricValue,
-  formatApyValue,
   MetricColors,
+  formatApyValue,
+  formatMetricValue,
+  getApyColorClass,
+  getValueColorClass,
 } from "~~/utils/protocolMetrics";
 
 // Static image error handler
@@ -72,103 +73,52 @@ export interface BaseProtocolHeaderProps {
 
 /** Resolve metric color + formatted value */
 function resolveMetric(metric: HeaderMetric, hasPositions: boolean) {
-  if (metric.value == null && metric.type !== "custom") return { colorClass: MetricColors.MUTED, formattedValue: "—" };
-  const colorClass = metric.type === "apy"
-    ? getApyColorClass(hasPositions, metric.value)
-    : metric.type === "currency"
-      ? getValueColorClass(hasPositions, metric.value ?? 0)
-      : hasPositions ? "text-base-content" : MetricColors.MUTED;
+  if (!Number.isFinite(metric.value) && metric.type !== "custom")
+    return { colorClass: MetricColors.MUTED, formattedValue: "—" };
+  const colorClass =
+    metric.type === "apy"
+      ? getApyColorClass(hasPositions, metric.value)
+      : metric.type === "currency"
+        ? getValueColorClass(hasPositions, metric.value ?? 0)
+        : hasPositions
+          ? "text-base-content"
+          : MetricColors.MUTED;
 
-  const formattedValue = metric.type === "apy"
-    ? formatApyValue(hasPositions, metric.value)
-    : metric.type === "currency"
-      ? formatMetricValue(hasPositions, metric.value ?? 0)
-      : hasPositions ? String(metric.value ?? "\u2014") : "\u2014";
+  const formattedValue =
+    metric.type === "apy"
+      ? formatApyValue(hasPositions, metric.value)
+      : metric.type === "currency"
+        ? formatMetricValue(hasPositions, metric.value ?? 0)
+        : hasPositions
+          ? String(metric.value ?? "\u2014")
+          : "\u2014";
 
   return { colorClass, formattedValue };
 }
 
-/**
- * Single metric display — mobile
- */
-const MobileMetric: FC<{ metric: HeaderMetric; hasPositions: boolean }> = ({ metric, hasPositions }) => {
-  const label = metric.mobileLabel || metric.label;
-
-  if (metric.customRender) {
-    return (
-      <div className="flex flex-col items-center gap-1 py-1">
-        <span className="header-label">{label}</span>
-        {metric.customRender(hasPositions)}
-      </div>
-    );
-  }
-
+function HeaderStat({ metric, hasPositions }: { metric: HeaderMetric; hasPositions: boolean }) {
   const { colorClass, formattedValue } = resolveMetric(metric, hasPositions);
-
   return (
-    <div className="flex flex-col items-center gap-1 py-1">
-      <span className="header-label">{label}</span>
-      <span className={`text-xs font-semibold tabular-nums ${colorClass}`}>
-        {formattedValue}
-      </span>
+    <div className="min-w-0">
+      <dt className="text-xs leading-tight text-base-content/75">
+        {metric.mobileLabel ? (
+          <>
+            <span className="sm:hidden">{metric.mobileLabel}</span>
+            <span className="hidden sm:inline">{metric.label}</span>
+          </>
+        ) : (
+          metric.label
+        )}
+      </dt>
+      <dd className="mt-1 text-sm font-semibold tabular-nums leading-tight">
+        {metric.customRender ? metric.customRender(hasPositions) : <span className={colorClass}>{formattedValue}</span>}
+      </dd>
     </div>
   );
-};
+}
 
-/**
- * Single metric display — desktop
- */
-const DesktopMetric: FC<{ metric: HeaderMetric; hasPositions: boolean }> = ({ metric, hasPositions }) => {
-  if (metric.customRender) {
-    return (
-      <div className="hover:bg-base-content/[0.03] flex min-w-[96px] flex-col items-center gap-1.5 rounded-lg px-4 py-2 transition-colors duration-200">
-        <span className="header-label">{metric.label}</span>
-        {metric.customRender(hasPositions)}
-      </div>
-    );
-  }
+const stopPropagation = (event: React.MouseEvent) => event.stopPropagation();
 
-  const { colorClass, formattedValue } = resolveMetric(metric, hasPositions);
-
-  return (
-    <div className="hover:bg-base-content/[0.03] flex min-w-[96px] flex-col items-center gap-1.5 rounded-lg px-4 py-2 transition-colors duration-200">
-      <span className="header-label">{metric.label}</span>
-      <span className={`header-value ${colorClass}`}>
-        {formattedValue}
-      </span>
-    </div>
-  );
-};
-
-/**
- * Protocol name + optional link — shared between mobile/desktop
- */
-const ProtocolName: FC<{
-  name: string;
-  url?: string;
-  className?: string;
-}> = ({ name, url, className = "text-lg font-semibold tracking-tight" }) => {
-  if (url) {
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`group/link flex items-center gap-1 whitespace-nowrap transition-colors hover:text-primary ${className}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {name}
-        <ArrowTopRightOnSquareIcon className="size-3 opacity-0 transition-opacity group-hover/link:opacity-50" />
-      </a>
-    );
-  }
-  return <span className={`whitespace-nowrap ${className}`}>{name}</span>;
-};
-
-/**
- * Shared protocol header component for Morpho, Euler, and similar protocol views.
- * Provides consistent layout with collapsible state and markets toggle.
- */
 export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
   protocolName,
   protocolIcon,
@@ -184,115 +134,106 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
   headerExtra,
   className = "",
 }) => {
-  const altText = iconAlt || `${protocolName} icon`;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
+  // Lending protocols lead with net value. LPs lead with the value of their liquidity.
+  const [primary, ...secondary] = metrics;
+  const hasPrimary = hasPositions && primary?.type === "currency" && Number.isFinite(primary.value);
+  const hasDetails = hasPositions && secondary.length > 0;
+  const toggleDetails = useCallback((event: React.MouseEvent) => {
+    event.stopPropagation();
+    setDetailsOpen(open => !open);
+  }, []);
+  const showMarketsPanel = isMarketsOpen && !isCollapsed;
+  const toggleMarkets = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation();
+      if (isCollapsed && isMarketsOpen) onToggleCollapsed();
+      else onToggleMarkets(event);
+    },
+    [isCollapsed, isMarketsOpen, onToggleCollapsed, onToggleMarkets],
+  );
 
   return (
     <div
-      className={`header-surface shadow-[inset_3px_0_0_0_rgba(255,255,255,0.12)] ${className}`}
+      className={`${styles.frame} cursor-pointer border-y border-base-content/10 bg-base-200/50 text-base-content ${className}`}
       onClick={onToggleCollapsed}
     >
-      {/* Mobile Layout (< sm) */}
-      <div className="space-y-2 px-4 py-3 sm:hidden">
-        {/* Row 1: Protocol identity (left), controls (right) */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="token-icon-wrapper-md">
-              <Image
-                src={protocolIcon}
-                alt={altText}
-                width={20}
-                height={20}
-                className="object-contain drop-shadow-sm"
-                onError={handleImageError}
-              />
-            </div>
-            <ProtocolName name={protocolName} url={protocolUrl} className="text-sm font-semibold tracking-tight" />
-          </div>
-          <div className="flex items-center gap-1.5">
-            {headerExtra}
-            {showMarkets && (
-              <button
-                className="btn btn-xs btn-ghost gap-0.5 opacity-60 hover:opacity-100"
-                type="button"
-                onClick={onToggleMarkets}
-              >
-                <span className="text-[9px] font-medium tracking-wider">Markets</span>
-                {isMarketsOpen ? <ChevronUpIcon className="size-3" /> : <ChevronDownIcon className="size-3" />}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
-              aria-expanded={!isCollapsed}
-              className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+      <div className={styles.layout}>
+        <h3 className={`${styles.identity} flex min-w-0 items-center gap-2.5 text-base font-semibold leading-tight`}>
+          <Image
+            src={protocolIcon}
+            alt={iconAlt ?? ""}
+            width={28}
+            height={28}
+            className="size-7 shrink-0 object-contain"
+            onError={handleImageError}
+          />
+          {protocolUrl ? (
+            <a
+              href={protocolUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={stopPropagation}
+              className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary focus-visible:outline"
             >
-              <ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
-            </button>
-          </div>
-        </div>
-        {/* Row 2: Stats — generous spacing */}
-        <div className="flex items-center justify-evenly">
-          {metrics.slice(0, 4).map((metric, idx) => (
-            <MobileMetric key={idx} metric={metric} hasPositions={hasPositions} />
-          ))}
-        </div>
-      </div>
-
-      {/* Desktop Layout (>= sm) */}
-      <div
-        className="hidden items-center sm:grid"
-        style={{ gridTemplateColumns: "200px 1px repeat(4, 1fr) auto" }}
-      >
-        {/* Protocol identity — fixed-width column */}
-        <div className="flex items-center gap-3.5 py-3 pl-5">
-          <div className="token-icon-wrapper-lg">
-            <Image
-              src={protocolIcon}
-              alt={altText}
-              width={26}
-              height={26}
-              className="object-contain drop-shadow-sm"
-              onError={handleImageError}
-            />
-          </div>
-          <ProtocolName name={protocolName} url={protocolUrl} />
-        </div>
-
-        {/* Divider */}
-        <div className="via-base-300/60 mx-1 h-12 w-px bg-gradient-to-b from-transparent to-transparent" />
-
-        {/* Stats — always 4 grid cells */}
-        {Array.from({ length: 4 }, (_, idx) => {
-          const metric = metrics[idx];
-          if (!metric) return <div key={idx} />;
-          return (
-            <div key={idx} className="flex justify-center">
-              <DesktopMetric metric={metric} hasPositions={hasPositions} />
-            </div>
-          );
-        })}
-
-        {/* Actions: Markets + collapse chevron */}
-        <div className="flex items-center gap-2 pr-5 pl-3">
-          {headerExtra}
+              {protocolName}
+              <ArrowTopRightOnSquareIcon className="size-3 shrink-0 text-base-content/60" aria-hidden="true" />
+            </a>
+          ) : (
+            protocolName
+          )}
+        </h3>
+        <div className={`${styles.controls} flex items-center justify-end gap-1`}>
+          {headerExtra && <div onClick={stopPropagation}>{headerExtra}</div>}
           {showMarkets && (
             <button
-              className="btn btn-sm btn-ghost gap-1 opacity-50 hover:opacity-100"
               type="button"
-              onClick={onToggleMarkets}
+              onClick={toggleMarkets}
+              aria-expanded={showMarketsPanel}
+              className="inline-flex min-h-9 items-center gap-1 rounded px-2 text-sm font-medium text-base-content/80 hover:bg-base-300 focus-visible:outline"
             >
-              <span className="text-[10px] font-medium tracking-wider">Markets</span>
-              {isMarketsOpen ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
+              Markets
+              <ChevronDownIcon aria-hidden="true" className={`size-3.5 ${showMarketsPanel ? "rotate-180" : ""}`} />
             </button>
           )}
           <button
             type="button"
             aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
             aria-expanded={!isCollapsed}
-            className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+            className="grid size-9 shrink-0 place-items-center rounded text-base-content/80 hover:bg-base-300 focus-visible:outline"
           >
-            <ChevronDownIcon aria-hidden="true" className={`size-5 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={`size-4 transition-transform ${isCollapsed ? "-rotate-90" : ""}`}
+            />
           </button>
+        </div>
+        <div className={styles.overview} data-reported={hasPrimary || hasDetails}>
+          {primary && (
+            <dl className={styles.primary} data-reported={hasPrimary}>
+              <HeaderStat metric={primary} hasPositions={hasPositions} />
+            </dl>
+          )}
+          {hasDetails && (
+            <button
+              type="button"
+              className={styles.detailsToggle}
+              onClick={toggleDetails}
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+            >
+              Protocol details
+              <ChevronDownIcon className={`size-3 ${detailsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+            </button>
+          )}
+          {secondary.length > 0 && (
+            <dl id={detailsId} className={styles.secondary} data-open={hasDetails && detailsOpen}>
+              {secondary.map(metric => (
+                <HeaderStat key={metric.label} metric={metric} hasPositions={hasPositions} />
+              ))}
+            </dl>
+          )}
         </div>
       </div>
     </div>

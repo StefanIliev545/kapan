@@ -227,9 +227,9 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
 
   // Build metrics array for the header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Net value", value: metrics.netBalance, type: "currency" },
-    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
-    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: pricesComplete ? metrics.netBalance : null, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: pricesComplete ? metrics.netYield30d : null, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: pricesComplete ? metrics.netApyPercent : null, type: "apy" },
     {
       label: "Positions",
       value: metrics.positionCount,
@@ -240,7 +240,7 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
         </span>
       ),
     },
-  ], [metrics]);
+  ], [metrics, pricesComplete]);
 
   return (
     <div className={`hide-scrollbar flex w-full flex-col ${isCollapsed ? 'p-1' : 'space-y-2 py-2 sm:p-3'}`}>

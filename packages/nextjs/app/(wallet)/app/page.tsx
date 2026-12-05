@@ -155,32 +155,61 @@ const starknetSections = [
   { source: "Nostra", view: <NostraProtocolView /> },
 ];
 
+const sectionOrder = { positions: 0, wallet: 1, unconfirmed: 2, empty: 3 } as const;
+
 function ProtocolSections({ sections, connected }: {
   sections: { source: string; view: ReactNode }[];
   connected: boolean;
 }) {
   const { protocols: totals } = useDashboardTotals();
+  const [showUnconfirmed, setShowUnconfirmed] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(false);
   const ordered = sections.map(section => {
     const report = totals[section.source];
     const funded = report && (report.supply > 0 || report.borrow > 0);
-    // Wallet stays above the market directory until a protocol reports a position.
-    const group = section.source === "Wallet" ? 1 : funded ? 0 : report?.complete ? 3 : 2;
-    return { ...section, group };
-  }).sort((left, right) => left.group - right.group);
-  const headings = ["Protocols with positions", null, connected ? "Unconfirmed balances" : "Protocols", "No reported balance"];
+    const group = section.source === "Wallet" ? "wallet" : funded ? "positions" : report?.complete ? "empty" : "unconfirmed";
+    return { ...section, group, hasDebt: (report?.borrow ?? 0) > 0 } as const;
+  }).sort((left, right) => sectionOrder[left.group] - sectionOrder[right.group] || Number(right.hasDebt) - Number(left.hasDebt));
 
+  // Keep the source components mounted. Their reads determine which section each one belongs to.
   return (
-    <div className="space-y-2 sm:space-y-3">
-      {ordered.map(({ source, view, group }, index) => (
-        <div key={source} data-protocol={source}>
-          {headings[group] && ordered[index - 1]?.group !== group && (
-            <h2 className="text-base-content/75 mb-2 px-4 pt-3 text-xs font-semibold tracking-wide sm:px-0">
-              {headings[group]}
-            </h2>
-          )}
-          <ProtocolSlot>{view}</ProtocolSlot>
-        </div>
-      ))}
+    <div>
+      {ordered.map(({ source, view, group }, index) => {
+        const first = ordered[index - 1]?.group !== group;
+        const isDirectory = group === "unconfirmed" || group === "empty";
+        const expanded = group === "empty" ? showEmpty : showUnconfirmed;
+        const groupSections = first && isDirectory ? ordered.filter(section => section.group === group) : [];
+        const groupLabel = group === "empty" ? "No reported balance" : connected ? "Unconfirmed balances" : "Explore protocols";
+        return (
+          <div key={source} data-protocol={source}>
+            {first && group === "positions" && (
+              <h2 className="sr-only">Open positions</h2>
+            )}
+            {first && isDirectory && (
+              <h2 className="m-0 border-t border-base-content/15">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={groupSections.map(section => `portfolio-source-${section.source}`).join(" ")}
+                  className="flex min-h-14 w-full items-center gap-3 text-left text-sm font-medium hover:text-base-content"
+                  onClick={() => group === "empty" ? setShowEmpty(!showEmpty) : setShowUnconfirmed(!showUnconfirmed)}
+                >
+                  <span>{groupLabel}</span>
+                  <span className="text-xs tabular-nums text-base-content/65">{groupSections.length}</span>
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                    className={`ml-auto size-4 text-base-content/70 transition-transform ${expanded ? "rotate-180" : ""}`}>
+                    <path d="m3.5 6 4.5 4.5L12.5 6" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                  </svg>
+                </button>
+              </h2>
+            )}
+            <div id={`portfolio-source-${source}`} hidden={(isDirectory && !expanded) || (group === "wallet" && !connected)}
+              className="mb-5">
+              <ProtocolSlot>{view}</ProtocolSlot>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -257,10 +286,10 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
 
   return (
     <DashboardLayout>
-      <div className="flex flex-col gap-4">
-        <header className="flex flex-col gap-3 px-4 sm:px-0">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <h1 className="text-base-content text-xl font-bold tracking-tight">Portfolio</h1>
+      <div className="flex flex-col gap-5 sm:gap-6">
+        <header className="flex flex-col gap-3 sm:gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="m-0 text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-[2rem]">Portfolio</h1>
             <NetworkFilter
               networks={networkOptions}
               value={selectedNetwork}
@@ -273,13 +302,15 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
             networkName={networkOptions.find(option => option.id === selectedNetwork)?.name}
             expectedSources={connected ? expectedProtocolCount : 0}
           />
+          {selectedEvmNetwork?.warning && (
+            <p className="m-0 flex items-center gap-2 text-xs leading-normal text-base-content/70">
+              <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 20 20">
+                <circle cx="10" cy="10" r="7.5" /><path d="M10 9v5m0-8v1" strokeWidth="1.4" />
+              </svg>
+              {selectedEvmNetwork.warning}
+            </p>
+          )}
         </header>
-
-        {selectedEvmNetwork?.warning && (
-          <p className="text-base-content/65 border-base-content/20 mx-4 border-l-2 pl-3 text-xs sm:mx-0">
-            {selectedEvmNetwork.warning}
-          </p>
-        )}
 
         {selectedNetwork === "hardhat" && (
           <div className="alert alert-warning text-sm">
@@ -292,9 +323,7 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
         ) : selectedEvmNetwork ? (
           <EvmNetworkPane key={scope} network={selectedEvmNetwork} connected={connected} />
         ) : null}
-        <div className="mt-12">
-          <SupportBanner />
-        </div>
+        <SupportBanner />
       </div>
     </DashboardLayout>
   );

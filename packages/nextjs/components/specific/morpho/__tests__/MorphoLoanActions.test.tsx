@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MorphoLoanActions } from "../MorphoLoanActions";
 import { MorphoLoanBalance } from "../MorphoLoanBalance";
+import { MorphoLoanCard } from "../MorphoLoanCard";
 import { MorphoPairName } from "../MorphoPairName";
 
 afterEach(cleanup);
@@ -15,6 +16,59 @@ describe("funded Morpho loans", () => {
     rerender(<MorphoPairName collateral="WETH" debt="USDC" />);
     expect(screen.getByRole("heading", { name: "WETH/USDC" })).toHaveTextContent("WETH/USDC");
     expect(screen.queryByText("Nov 20, 2025")).not.toBeInTheDocument();
+  });
+
+  it("keeps loan amounts and liquidation risk visible and opens rates and net figures for one loan at a time", () => {
+    const collateral = {
+      name: "WETH", icon: "/logos/eth.svg", tokenBalance: 10n ** 18n,
+      tokenDecimals: 18, tokenPrice: 2000_00000000n, balance: 2000, currentRate: 0,
+    };
+    const debt = {
+      name: "USDC", icon: "/logos/usdc.svg", tokenBalance: 1000_000000n,
+      tokenDecimals: 6, tokenPrice: 100000000n, balance: 1000, currentRate: 4,
+    };
+    const props = {
+      collateral, debt, collateralRateKnown: true, currentLtv: 50, liquidationLtv: 86.67,
+      metrics: { netBalance: 1000, totalSupplied: 2000, totalBorrowed: 1000, netAnnualYield: -40, netYield30d: -3.29, netApyPercent: -4 },
+      manage: <button>Manage loan</button>, marketUrl: "https://app.morpho.org/base/market/example",
+    };
+    render(<>
+      <MorphoLoanCard {...props} />
+      <MorphoLoanCard {...props} collateral={{ ...collateral, name: "wstETH", tokenPrice: 0n }}
+        collateralRateKnown={false} currentLtv={null} />
+    </>);
+    const priced = within(screen.getByRole("group", { name: "WETH/USDC loan position" }));
+    const partial = within(screen.getByRole("group", { name: "wstETH/USDC loan position" }));
+    expect(priced.getByTitle("1 WETH")).toBeVisible();
+    expect(priced.getByTitle("1000 USDC")).toBeVisible();
+    expect(priced.getByText("50.0%")).toBeVisible();
+    expect(priced.getByText("Liquidation threshold")).toBeVisible();
+    expect(priced.getByText("86.67%")).toBeVisible();
+    expect(priced.getByText("Collateral APY")).not.toBeVisible();
+    expect(priced.getByText("Net value")).not.toBeVisible();
+    expect(priced.getByText("Est. net (30d)")).not.toBeVisible();
+    const toggle = priced.getByRole("button", { name: "Loan details" });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const [label, value] of [
+      ["Collateral APY", "0.00%"], ["Borrow APY", "4.00%"], ["Net value", "$1.00K"], ["Net APY", "-4.00%"],
+      ["Est. net (30d)", "-$3.29"], ["Annualized at current rates", "-$40.00"],
+    ]) {
+      expect(priced.getByText(label).nextElementSibling).toHaveTextContent(value);
+      expect(priced.getByText(label)).toBeVisible();
+    }
+    expect(priced.getByRole("link", { name: "View WETH/USDC on Morpho" })).toHaveAttribute("href", props.marketUrl);
+    const partialToggle = partial.getByRole("button", { name: "Loan details" });
+    expect(partialToggle).toHaveAttribute("aria-expanded", "false");
+    expect(partial.getByText("Loan-to-value").nextElementSibling).toHaveTextContent("Unavailable");
+    expect(partial.getByText("86.67%")).toBeVisible();
+    fireEvent.click(partialToggle);
+    for (const label of ["Collateral APY", "Net APY", "Net value", "Est. net (30d)"]) {
+      expect(partial.getByText(label).nextElementSibling).toHaveTextContent("Unavailable");
+    }
+    expect(partial.getByText("Borrow APY").nextElementSibling).toHaveTextContent("4.00%");
+    fireEvent.click(toggle);
+    expect(priced.getByText("-$3.29")).not.toBeVisible();
   });
 
   it("uses the current handlers and restrictions for the two different move and swap operations", async () => {
@@ -68,7 +122,7 @@ describe("funded Morpho loans", () => {
       name: "USDC", tokenBalance: 123456789n, tokenDecimals: 6, tokenPrice: 0n, balance: 0, currentRate: 3.8,
     }} />);
     expect(screen.getByText("123.456789 USDC")).toBeInTheDocument();
-    expect(screen.getByText("3.80% APY")).toBeInTheDocument();
+    expect(screen.queryByText(/APY/)).not.toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
   });

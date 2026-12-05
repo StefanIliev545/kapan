@@ -23,6 +23,21 @@ const position = {
   supplyAssets: 0, supplyAssetsRaw: "0", supplyShares: "0", healthFactor: 1.6,
 };
 
+const bitcoinMarket = {
+  ...market,
+  id: "smoke-test-bitcoin",
+  uniqueKey: `0x${"cd".repeat(32)}`,
+  collateralAsset: { address: address(106), symbol: "cbBTC", decimals: 8, priceUsd: 80000 },
+  oracle: { address: address(107) },
+};
+
+const bitcoinPosition = {
+  market: bitcoinMarket,
+  collateral: 12_500_000, collateralRaw: "12500000", collateralValueInLoanUnits: "10000000000",
+  borrowAssets: 3_750_000_000, borrowAssetsRaw: "3750000000", borrowShares: "3750000000",
+  supplyAssets: 0, supplyAssetsRaw: "0", supplyShares: "0", healthFactor: null,
+};
+
 function balanceResult(to, data) {
   const expectedBalanceOf = `0x70a08231${wallet.slice(2).padStart(64, "0")}`;
   if (to?.toLowerCase() === loanToken && data?.toLowerCase() === expectedBalanceOf) {
@@ -80,9 +95,9 @@ export async function installFundedMorphoWallet(context, baseURL) {
     const url = new URL(request.url());
     if (url.origin === baseURL) {
       if (url.pathname === "/api/morpho/8453/positions-onchain" && url.searchParams.get("user")?.toLowerCase() === wallet) {
-        return route.fulfill({ json: { userByAddress: { address: wallet, marketPositions: [position] } } });
+        return route.fulfill({ json: { userByAddress: { address: wallet, marketPositions: [position, bitcoinPosition] } } });
       }
-      if (url.pathname === "/api/morpho/8453/markets") return route.fulfill({ json: { markets: { items: [market] } } });
+      if (url.pathname === "/api/morpho/8453/markets") return route.fulfill({ json: { markets: { items: [market, bitcoinMarket] } } });
       if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, json: { error: "Outside the test fixture" } });
       return route.continue();
     }

@@ -8,6 +8,7 @@ description: Load when adding dashboard protocols or changing position loading, 
 Dashboard totals belong to the selected network and viewing wallet, not the application-wide Zustand store.
 
 - `app/(wallet)/app/page.tsx` computes that scope. `DashboardTotalsProvider` supplies an independent store for it. Only the protocol panes remount when the scope changes; keep `NetworkFilter` mounted so pending wallet switches retain their state.
+- Keep protocol views mounted across disclosure changes and reordering. They publish their own totals, so an unmounted source cannot report a newly discovered position. Use a stable protocol key and hide the presentation until expanded.
 - Publish through `useSetProtocolTotals` from `contexts/DashboardTotalsContext.tsx`, or the helpers in `hooks/common/useProtocolTotals.ts`. These are inert outside a dashboard and while disconnected. Publish zero for a successfully empty protocol, but do not publish incomplete or failed reads as a complete balance.
 - Retain React Query's account/chain/pool-keyed results for rendering. Do not copy positions into a ref cache: ref writes do not trigger rendering, and rejecting empty arrays leaves closed positions visible.
 - Morpho Blue prices loan risk in the loan token. The gateway's `collateralValueUsd` field uses loan-token decimals despite its name. Preserve the oracle value through refreshes and apply the market's LLTV when displaying health. Missing oracle reads must remain distinguishable from repaid debt.
