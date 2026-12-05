@@ -80,8 +80,8 @@ describe("funded lending rows", () => {
 
   it("renders a single balance and yield estimate, and opens an individual asset’s actions", () => {
     const deposit = vi.fn();
-    const actions = [{ key: "deposit", label: "Deposit", onClick: deposit }];
-    render(<BasePosition {...supply} actions={actions} />);
+    const asset = { ...supply, actions: [{ key: "deposit", label: "Deposit", onClick: deposit }] };
+    render(<BasePosition {...asset} />);
     expect(screen.getByText("Balance")).toBeVisible();
     expect(screen.getByText("$100.00")).toBeVisible();
     expect(screen.getByText("Est. 30d yield")).toBeVisible();
@@ -134,7 +134,7 @@ describe("protocol heading", () => {
     fireEvent.click(details);
     expect(details).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("$0.00")).toBeVisible();
-    expect(screen.getByText("—")).toBeVisible();
+    expect(extraMetrics).toHaveTextContent("—");
     rerender(<BaseProtocolHeader {...props} isCollapsed isMarketsOpen />);
     expect(markets).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(markets);

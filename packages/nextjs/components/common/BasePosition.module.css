@@ -31,6 +31,10 @@
   --position-info-transform: none;
 }
 
+.info :global(.dropdown-content) {
+  max-inline-size: min(16rem, calc(100cqi - 3rem));
+}
+
 .stats {
   grid-area: stats;
   display: grid;

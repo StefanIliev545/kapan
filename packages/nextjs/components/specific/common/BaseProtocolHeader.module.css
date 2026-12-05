@@ -87,6 +87,10 @@
     display: none;
   }
 
+  .overview[data-has-primary="false"] .secondary {
+    grid-column: 1 / -1;
+  }
+
   .secondary,
   .secondary[data-open="true"] {
     grid-column: 2;

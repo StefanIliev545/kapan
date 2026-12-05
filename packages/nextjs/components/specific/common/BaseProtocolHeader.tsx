@@ -137,8 +137,9 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsId = useId();
   // Lending protocols lead with net value. LPs lead with the value of their liquidity.
-  const [primary, ...secondary] = metrics;
-  const hasPrimary = hasPositions && primary?.type === "currency" && Number.isFinite(primary.value);
+  const primary = metrics[0]?.type === "currency" ? metrics[0] : undefined;
+  const secondary = primary ? metrics.slice(1) : metrics;
+  const hasPrimary = hasPositions && Number.isFinite(primary?.value);
   const hasDetails = hasPositions && secondary.length > 0;
   const toggleDetails = useCallback((event: React.MouseEvent) => {
     event.stopPropagation();
@@ -209,7 +210,7 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
             />
           </button>
         </div>
-        <div className={styles.overview} data-reported={hasPrimary || hasDetails}>
+        <div className={styles.overview} data-reported={hasPrimary || hasDetails} data-has-primary={Boolean(primary)}>
           {primary && (
             <dl className={styles.primary} data-reported={hasPrimary}>
               <HeaderStat metric={primary} hasPositions={hasPositions} />
