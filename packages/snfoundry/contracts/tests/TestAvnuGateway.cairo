@@ -304,15 +304,8 @@ fn test_avnu_swap_exact_out() {
     // For exact out, we should get exactly the amount we requested
     let usdc_gained = usdc_balance_after - usdc_balance_before;
     assert(usdc_gained == swap.exact_out, 'usdc-balance-exact-out');
-    
-    // Human-readable summary
-    let scale_eth = 10000000000000000000;
-    let scale_usdc = 1000000;
-    let eth_int = eth_spent / scale_eth;
-    let eth_frac = eth_spent % scale_eth;
-    let usdc_int = usdc_gained / scale_usdc;
-    let usdc_frac = usdc_gained % scale_usdc;
-    println!("Swap: ETH {:?}.{:?} -> USDC {:?}.{:?}", eth_int, eth_frac, usdc_int, usdc_frac);
+
+    println!("Swap debited {:?} wei and credited {:?} micro-USDC", eth_spent, usdc_gained);
 }
 
 // The recorded AVNU route and its price limits were quoted at this block.
@@ -421,15 +414,8 @@ fn test_avnu_swap_exact_in() {
     assert(eth_spent == swap.exact_in, 'ETH spent differs from exact_in');
     let usdc_gained = usdc_balance_after - usdc_balance_before;
     assert(usdc_gained >= swap.min_out, 'USDC output below min');
-    
-    // Human-readable summary
-    let scale_eth = 10000000000000000000;
-    let scale_usdc = 1000000;
-    let eth_int = eth_spent / scale_eth;
-    let eth_frac = eth_spent % scale_eth;
-    let usdc_int = usdc_gained / scale_usdc;
-    let usdc_frac = usdc_gained % scale_usdc;
-    println!("Swap: ETH {:?}.{:?} -> USDC {:?}.{:?}", eth_int, eth_frac, usdc_int, usdc_frac);
+
+    println!("Swap debited {:?} wei and credited {:?} micro-USDC", eth_spent, usdc_gained);
 }
 
 #[test]

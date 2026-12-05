@@ -6,6 +6,19 @@ The dependency lock now resolves Next.js and its bundle analyzer to 16.5.0. GitH
 
 The changes cover the web app, its APIs and its build pipeline. Deployed interfaces, Solidity, Cairo and deployment addresses remain under their existing release process. The comparison used revision `f556ecb6`.
 
+## Verified preview
+
+The Linux production build for the completed frontend ran Next.js 16.5.0. All 659 frontend tests and five Chromium checks passed. Four opt-in live Pendle tests were skipped. ESLint reported 391 warnings and zero errors. Webpack compilation took 18.3 seconds on that runner. The browser checks include a no-JavaScript discovery journey, phone overflow checks at 320 and 390 pixels, a comparison with live kapan.finance and a 20-second illustrative refinance recording. [Frontend CI](https://github.com/StefanIliev545/kapan/actions/runs/47535786077) · [Browser capture archive](https://github.com/StefanIliev545/kapan/actions/runs/47535786077/artifacts/15939049704)
+
+| Initial route assets, KiB gzip | Original JS | Preview JS | Original CSS | Preview CSS |
+| --- | ---: | ---: | ---: | ---: |
+| Home | 860.9 | 187.1 | 111.6 | 31.1 |
+| Markets | 869.7 | 767.2 | 111.6 | 108.8 |
+| Positions | 854.3 | 755.4 | 111.6 | 108.8 |
+| Rates | 840.3 | 185.0 | 111.6 | 25.9 |
+
+These figures count the external assets referenced by the generated HTML. Production field timing and conversion data remain separate measurements.
+
 ## Deeper production review
 
 Integrated the subsequent changes on `main` through `ed5c8bee`, including external and optional Privy email wallets. The wallet flow uses the active provider configuration for transaction receipts and keeps the selected network and account attached to each quote. The workspace header exposes Positions, Markets and Orders on mobile and desktop.
@@ -32,6 +45,8 @@ The EVM unit job now exercises the current conditional-order manager and handler
 The Starknet job uses Scarb 2.12.0, matching the project development image and the Cairo compiler version in the Sierra headers of three deployed gateway classes checked by hash (Avnu, Nostra and Ekubo). The manifest, lock, six test imports and production Cairo sources retain their original contents. A trial with Scarb 2.9.4 and its compatible Forge test library resolved dependencies but could not compile the gateway code. [Compiler investigation](https://github.com/StefanIliev545/kapan/actions/runs/47534017903/job/145717307435) · [Development image](../../.devcontainer/Dockerfile) · [Historical compiler change](https://github.com/StefanIliev545/kapan/commit/1c83c37918e1808c5403ec09917b09a97c546f91)
 
 The first full archive run exposed four failing test fixtures. Two AVNU swap tests contained quotes recorded at block 2,205,419 and had drifted to a different block. Those two cases now select their recorded block and retain the original limit amounts. The two debt-move tests now register their ETH collateral with the newly deployed Vesu fixture before reading its positions. The exact-input test now requires the precise wallet debit. The exact-output test checks the wallet debit against the recorded quote cap as well as the instruction cap, and requires the precise USDC credit. The private RPC failed its version check, so CI can use a public v0.9 archive for these read-only fork tests. [First full archive run](https://github.com/StefanIliev545/kapan/actions/runs/47535150712/job/145720798245) · [Original AVNU quote fixtures](https://github.com/StefanIliev545/kapan/commit/181671b762f3b0eb04d68b28ede2aad2aeef40b1)
+
+The repaired run passed all 35 EVM unit tests and all 30 enabled Starknet fork tests. Six Starknet cases were already marked ignored. The exact-input swap debited 0.01 ETH for 45.278677 USDC at its historical block. The exact-output swap credited 100 USDC within its recorded input cap. [Contract CI](https://github.com/StefanIliev545/kapan/actions/runs/47535786015)
 
 ## What to validate before promotion
 
