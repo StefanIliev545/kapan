@@ -80,8 +80,9 @@ jobs:
         uses: software-mansion/setup-scarb@v1
         with:
           scarb-version: "2.9.4"
+          scarb-lock: packages/snfoundry/contracts/Scarb.lock
       - if: env.FORK_URL != ''
-        uses: foundry-rs/setup-snfoundry@v4
+        uses: foundry-rs/setup-snfoundry@v5
         with:
           starknet-foundry-version: "0.49.0"
       - name: Run snforge tests against mainnet fork
