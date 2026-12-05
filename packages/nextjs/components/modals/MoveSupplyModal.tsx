@@ -1,18 +1,16 @@
-import { ConfirmationUnavailableError } from "~~/utils/waitForSuccessfulReceipt";
-import { FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
-import { formatUnits } from "viem";
-import { useAccount, useSwitchChain } from "wagmi";
-import { ArrowRightIcon, CheckCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { SegmentedActionBar } from "../common/SegmentedActionBar";
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getAccount } from "@wagmi/core";
+import { type Address, type Hex, formatUnits, isAddress, parseAbi } from "viem";
+import { useAccount, useConfig, useReadContracts, useSwitchChain } from "wagmi";
 import { ProtocolLogo, formatProtocolName } from "~~/components/common";
-import { PercentInput } from "./TokenActionModal";
-import { useKapanRouterV2 } from "~~/hooks/useKapanRouterV2";
 import { useBatchingPreference } from "~~/hooks/useBatchingPreference";
-import { useNetworkSwitch } from "~~/hooks/common";
-import { useProtocolRates } from "~~/hooks/kapan/useProtocolRates";
-import formatPercentage from "~~/utils/formatPercentage";
-import { notification } from "~~/utils/scaffold-eth";
+import { useKapanRouterV2 } from "~~/hooks/useKapanRouterV2";
+import { getContractAddress } from "~~/utils/constants/contracts";
+import { moveDestinations, moveGateway, snapshotChains, validMoveAmount, validMoveSource } from "~~/utils/moveSupply";
+import type { ChainRateSnapshot } from "~~/utils/server/protocolRates.server";
+import { normalizeProtocolName } from "~~/utils/v2/instructionHelpers";
+import { ConfirmationUnavailableError } from "~~/utils/waitForSuccessfulReceipt";
 
 interface MoveSupplyModalProps {
   isOpen: boolean;
@@ -20,371 +18,266 @@ interface MoveSupplyModalProps {
   token: {
     name: string;
     icon: string;
+    address: string;
     rawBalance: bigint;
     currentRate: number;
-    address: string;
     decimals?: number;
     price?: bigint;
   };
   fromProtocol: string;
+  fromContext?: Hex;
   chainId?: number;
 }
 
-type TxState = "idle" | "pending" | "success" | "error" | "unconfirmed";
+const gatewayAbi = parseAbi(["function gateways(string) view returns (address)"]);
 
-export const MoveSupplyModal: FC<MoveSupplyModalProps> = ({
-  isOpen,
-  onClose,
-  token,
-  fromProtocol,
-  chainId,
-}) => {
-  const [txState, setTxState] = useState<TxState>("idle");
-  const [selectedProtocol, setSelectedProtocol] = useState<string>("");
-  const [amount, setAmount] = useState("");
-  const [isMax, setIsMax] = useState(false);
-  const wasOpenRef = useRef(false);
+export function MoveSupplyModal(props: MoveSupplyModalProps) {
+  return props.isOpen ? <OpenMoveSupply {...props} /> : null;
+}
 
-  const { address, chain } = useAccount();
-  const { switchChainAsync } = useSwitchChain();
-
-  // Auto-switch network when modal opens
-  useNetworkSwitch(isOpen, chainId);
-
-  const { createMoveBuilder, executeFlowBatchedIfPossible } = useKapanRouterV2({ chainId });
-  const { enabled: preferBatching, setEnabled: setPreferBatching, isLoaded: isPreferenceLoaded } = useBatchingPreference();
-  const { data: rates, isLoading: ratesLoading } = useProtocolRates(token.address);
-
-  const decimals = token.decimals ?? 18;
-
-  // Utility functions
-  const normalizeProtocolName = (protocol: string): string =>
-    protocol.toLowerCase().replace(/\s+/g, "").replace(/v\d+/i, "");
-
-  // Filter and sort protocols (exclude current)
-  const protocols = useMemo(() =>
-    rates
-      ?.filter(rate => normalizeProtocolName(rate.protocol) !== normalizeProtocolName(fromProtocol))
-      .filter(rate => normalizeProtocolName(rate.protocol) !== "zerolend")
-      .sort((a, b) => b.supplyRate - a.supplyRate) || [],
-    [rates, fromProtocol]
+function useMoveDestinations(chainId: number | undefined, source: string, token: string, fromContext: Hex | undefined, sameOwner: boolean) {
+  const validSource = validMoveSource(chainId, source, token, fromContext);
+  const supported = !!chainId && snapshotChains.has(chainId);
+  const rates = useQuery({
+    queryKey: ["market-gateway-rates", chainId],
+    queryFn: async ({ signal }): Promise<ChainRateSnapshot> => {
+      const response = await fetch(`/api/markets/${chainId}/rates`, { signal });
+      if (!response.ok) throw new Error("Market rates unavailable");
+      const data = await response.json();
+      if (!Array.isArray(data?.rows)) throw new Error("Invalid market response");
+      return data;
+    },
+    enabled: validSource && supported && sameOwner,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const candidates = useMemo(
+    () =>
+      chainId && rates.data && isAddress(token, { strict: false })
+        ? moveDestinations(rates.data.rows, chainId, source, token)
+        : [],
+    [chainId, rates.data, source, token],
   );
+  const router = getContractAddress(chainId, "KapanRouter");
+  const names = useMemo(() => [source, ...candidates.map(row => row.protocol)], [source, candidates]);
+  const registrations = useReadContracts({
+    contracts:
+      router && chainId
+        ? names.map(name => ({
+            address: router,
+            abi: gatewayAbi,
+            functionName: "gateways" as const,
+            args: [name] as const,
+            chainId,
+          }))
+        : [],
+    query: { enabled: !!router && !!chainId && validSource && !!candidates.length && sameOwner, staleTime: 30_000 },
+  });
+  function registered(name: string, index: number) {
+    const result = registrations.data?.[index];
+    return result?.status === "success" && result.result?.toLowerCase() === moveGateway(chainId, name)?.toLowerCase();
+  }
+  const destinations =
+    !rates.isError && !registrations.isError && registered(source, 0)
+      ? candidates.filter((row, i) => registered(row.protocol, i + 1))
+      : [];
+  const busyLoading = rates.isLoading || (!!candidates.length && registrations.isLoading);
+  function message() {
+    if (!sameOwner) return "Reopen this position with its connected wallet.";
+    if (!validSource) return "This position has no supported withdrawal route.";
+    if (!supported) return "Supply move destinations are unavailable on this network.";
+    if (busyLoading) return "Checking available destinations…";
+    if (rates.isError || registrations.isError) return "Unable to verify destinations right now.";
+    if (!destinations.length) return "No verified destination was found for this token on this network.";
+    return "";
+  }
+  return { validSource, destinations, unavailable: message(), partial: rates.data?.complete === false };
+}
 
-  // Auto-select best protocol
-  useEffect(() => {
-    if (protocols.length === 0) return;
-    const hasSelection = protocols.some(p => p.protocol === selectedProtocol);
-    if (!selectedProtocol || !hasSelection) {
-      setSelectedProtocol(protocols[0].protocol);
-    }
-  }, [protocols, selectedProtocol]);
+function OpenMoveSupply({ onClose, token, fromProtocol, fromContext, chainId }: MoveSupplyModalProps) {
+  const account = useAccount();
+  const config = useConfig();
+  const [owner] = useState(account.address);
+  const sameOwner = !!owner && owner === account.address;
+  const { switchChainAsync } = useSwitchChain();
+  const [selection, select] = useState("");
+  const [amount, setAmount] = useState({ value: "", max: false });
+  const [state, setState] = useState<"idle" | "pending" | "success" | "unconfirmed">("idle");
+  const [message, setMessage] = useState("");
+  const sending = useRef(false);
+  const { createMoveBuilder, executeFlowBatchedIfPossible } = useKapanRouterV2({ chainId });
+  const batching = useBatchingPreference();
+  const source = normalizeProtocolName(fromProtocol);
+  const { validSource, destinations, unavailable, partial } = useMoveDestinations(chainId, source, token.address, fromContext, sameOwner);
+  const selected = destinations.find(row => row.protocol === selection);
+  const validAmount = validMoveAmount(amount.value, token.decimals, token.rawBalance, amount.max);
+  const needsSwitch = !!chainId && account.chainId !== chainId;
+  const working = state === "pending";
+  const finished = state === "success" || state === "unconfirmed";
 
-  // Reset state when modal opens
-  useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      setTxState("idle");
-      setAmount("");
-      setIsMax(false);
-    }
-    wasOpenRef.current = isOpen;
-  }, [isOpen]);
-
-  const selectedRate = protocols.find(p => p.protocol === selectedProtocol)?.supplyRate || 0;
-  const rateDifference = selectedRate - token.currentRate;
-  const isRateImprovement = rateDifference > 0;
-
-  // Calculate USD value
-  const parsedAmount = parseFloat(amount || "0");
-  const usdValue = useMemo(() => {
-    if (!token.price || parsedAmount <= 0) return 0;
-    return parsedAmount * Number(formatUnits(token.price, 8));
-  }, [token.price, parsedAmount]);
-
-  // Calculate annual yield difference
-  const annualYieldDiff = useMemo(() => {
-    if (parsedAmount <= 0) return 0;
-    const currentYield = usdValue * (token.currentRate / 100);
-    const newYield = usdValue * (selectedRate / 100);
-    return newYield - currentYield;
-  }, [usdValue, token.currentRate, selectedRate, parsedAmount]);
-
-  const handlePercentChange = useCallback((val: string, maxed: boolean) => {
-    setAmount(val);
-    setIsMax(maxed);
-  }, []);
-
-  const handleMove = useCallback(async () => {
-    if (txState === "success") {
-      onClose();
-      return;
-    }
-
-    if (!selectedProtocol || !address) return;
-
+  async function submit() {
+    if (sending.current || finished || !sameOwner || !chainId || !validAmount || !selected || !validSource) return;
+    sending.current = true;
+    setMessage("");
+    setState("pending");
     try {
-      if (chainId && chain?.id !== chainId) {
-        try {
-          await switchChainAsync({ chainId });
-        } catch {
-          notification.error("Please switch to the selected network to proceed");
-          return;
-        }
-      }
-
-      setTxState("pending");
-
-      const builder = createMoveBuilder();
-      const normalizedFromProtocol = normalizeProtocolName(fromProtocol);
-      const normalizedToProtocol = normalizeProtocolName(selectedProtocol);
-
-      // For Compound, set the market
-      if (normalizedFromProtocol === "compound" || normalizedToProtocol === "compound") {
-        builder.setCompoundMarket(token.address as `0x${string}`);
-      }
-
-      // Build move instruction
-      builder.buildMoveCollateral({
-        fromProtocol: fromProtocol,
-        toProtocol: selectedProtocol,
-        collateralToken: token.address as `0x${string}`,
-        withdraw: isMax ? { max: true } : { amount },
-        collateralDecimals: decimals,
-      });
-
-      await executeFlowBatchedIfPossible(builder.build(), preferBatching);
-
-      setTxState("success");
-      notification.success("Position moved successfully!");
-    } catch (error) {
-      if (error instanceof ConfirmationUnavailableError) {
-        setTxState("unconfirmed");
+      const active = getAccount(config);
+      if (active.address !== owner) throw new Error("The connected wallet changed. Reopen this position.");
+      if (active.chainId !== chainId) {
+        await switchChainAsync({ chainId });
+        setState("idle");
         return;
       }
-      console.error("Error moving position:", error);
-      setTxState("error");
-      notification.error(`Failed to move position: ${error instanceof Error ? error.message : String(error)}`);
+      const builder = createMoveBuilder();
+      builder.buildMoveCollateral({
+        collateralToken: token.address as Address,
+        collateralDecimals: token.decimals,
+        fromProtocol: source,
+        fromContext,
+        toProtocol: selected.protocol,
+        toContext: selected.toContext,
+        withdraw: amount.max ? { max: true } : { amount: amount.value },
+      });
+      const instructions = builder.build();
+      if (!instructions.length) throw new Error("Unable to prepare this supply move.");
+      const result = await executeFlowBatchedIfPossible(instructions, batching.enabled);
+      if (!result) throw new ConfirmationUnavailableError("No confirmation returned");
+      setState("success");
+    } catch (error) {
+      if (error instanceof ConfirmationUnavailableError) {
+        setState("unconfirmed");
+      } else {
+        setState("idle");
+        setMessage(error instanceof Error ? error.message : "The move could not be completed.");
+      }
+    } finally {
+      sending.current = false;
     }
-  }, [
-    txState,
-    selectedProtocol,
-    address,
-    chainId,
-    chain?.id,
-    switchChainAsync,
-    createMoveBuilder,
-    fromProtocol,
-    token.address,
-    isMax,
-    amount,
-    decimals,
-    executeFlowBatchedIfPossible,
-    preferBatching,
-    onClose,
-  ]);
-
-  const handleClose = useCallback(() => {
-    setAmount("");
-    setIsMax(false);
-    setTxState("idle");
-    onClose();
-  }, [onClose]);
-
-  // Validation
-  const canSubmit = useMemo(() => {
-    if (!selectedProtocol || !address) return false;
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return false;
-    return true;
-  }, [selectedProtocol, address, parsedAmount]);
-
-  const isConfirmDisabled = txState === "pending" || (txState !== "success" && !canSubmit);
-
-  // Action bar
-  const actionBarActions = useMemo(() => {
-    const pendingIcon = <span className="loading loading-spinner loading-xs" />;
-    return [
-      {
-        key: txState === "success" ? "close" : "move",
-        label: txState === "pending" ? "Moving..." : txState === "success" ? "Close" : txState === "error" ? "Retry" : "Move Supply",
-        icon: txState === "pending" ? pendingIcon : undefined,
-        onClick: handleMove,
-        disabled: isConfirmDisabled,
-        variant: "ghost" as const,
-      },
-    ];
-  }, [txState, handleMove, isConfirmDisabled]);
-
-  // Success/Error content
-  if (txState === "success" || txState === "error" || txState === "unconfirmed") {
-    const isSuccess = txState === "success";
-    const canRetry = txState === "error";
-    return (
-      <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={handleClose} />
-        <div className="modal-box bg-base-100 border-base-300/50 relative max-w-md rounded-xl border p-6">
-          <div className="flex flex-col items-center text-center">
-            <div className={`mb-4 rounded-full p-3 ${isSuccess ? "bg-success/15" : "bg-error/15"}`}>
-              {isSuccess ? (
-                <CheckCircleIcon className="text-success size-12" />
-              ) : (
-                <XCircleIcon className="text-error size-12" />
-              )}
-            </div>
-            <h3 className="text-lg font-semibold">
-              {isSuccess ? "Position moved" : canRetry ? "Transaction failed" : "Confirmation unavailable"}
-            </h3>
-            <p className="text-base-content/70 mt-2 text-sm">
-              {isSuccess
-                ? `Your ${token.name} has been moved from ${formatProtocolName(fromProtocol)} to ${formatProtocolName(selectedProtocol)}.`
-                : canRetry ? "There was an error moving your position." : "Check the transaction in your wallet before submitting again."}
-            </p>
-            <div className="mt-6 flex w-full gap-3">
-              {canRetry && (
-                <button className="btn btn-outline flex-1" onClick={handleClose}>
-                  Cancel
-                </button>
-              )}
-              <button
-                className="btn btn-primary flex-1"
-                onClick={canRetry ? handleMove : handleClose}
-              >
-                {canRetry ? "Try again" : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </dialog>
-    );
   }
 
+  const enterAmount = useCallback((event: ChangeEvent<HTMLInputElement>) => setAmount({ value: event.target.value, max: false }), []);
+  const selectPercent = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    if (token.decimals === undefined) return;
+    const percent = BigInt(event.currentTarget.value);
+    setAmount({ value: formatUnits((token.rawBalance * percent) / 100n, token.decimals), max: percent === 100n });
+  }, [token.decimals, token.rawBalance]);
+  const chooseMarket = useCallback((event: ChangeEvent<HTMLInputElement>) => select(event.target.value), []);
+  const { setEnabled } = batching;
+  const toggleBatch = useCallback((event: ChangeEvent<HTMLInputElement>) => setEnabled(event.target.checked), [setEnabled]);
   return (
-    <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
-      <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={handleClose} />
-      <div className="modal-box bg-base-100 border-base-300/50 relative max-w-lg rounded-xl border p-5">
-        {/* Header */}
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Image src={token.icon} alt={token.name} width={28} height={28} className="rounded-full" />
-            <div>
-              <h3 className="text-base-content text-lg font-semibold">Move {token.name}</h3>
-              <div className="text-base-content/50 text-xs">
-                From {formatProtocolName(fromProtocol)} · {formatPercentage(token.currentRate)}% APY
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="text-base-content/40 hover:text-base-content rounded p-1 transition-colors"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {/* Amount Input */}
-          <div>
-            <div className="text-base-content/70 mb-2 flex items-center justify-between text-xs">
-              <span>Amount to move</span>
-              <span>
-                Balance: {Number(formatUnits(token.rawBalance, decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}
-              </span>
-            </div>
-            <PercentInput
-              balance={token.rawBalance}
-              decimals={decimals}
-              price={token.price ? Number(formatUnits(token.price, 8)) : 0}
-              onChange={handlePercentChange}
-              resetTrigger={isOpen}
-            />
-          </div>
-
-          {/* Destination Protocol */}
-          <div>
-            <div className="text-base-content/70 mb-2 flex items-center justify-between text-xs">
-              <span>Move to</span>
-              {selectedProtocol && (
-                <span className={`badge badge-sm ${isRateImprovement ? "badge-success" : rateDifference < 0 ? "badge-error" : "badge-ghost"}`}>
-                  {isRateImprovement ? `+${formatPercentage(rateDifference)}%` : rateDifference < 0 ? `${formatPercentage(rateDifference)}%` : "Same rate"}
-                </span>
-              )}
-            </div>
-            {ratesLoading ? (
-              <div className="bg-base-200/50 flex h-14 items-center justify-center rounded-lg">
-                <span className="loading loading-spinner loading-sm" />
+    <dialog open aria-modal="true" aria-labelledby="move-supply-title" className="modal modal-open">
+      <div className="modal-box space-y-4">
+        <h3 id="move-supply-title" className="text-xl font-semibold">
+          Move {token.name} supply
+        </h3>
+        <p>From {formatProtocolName(source)}</p>
+        {finished ? (
+          <p role="status">
+            {state === "success"
+              ? "Supply move confirmed."
+              : "Confirmation is unavailable. Check your wallet before starting another move."}
+          </p>
+        ) : (
+          <fieldset className="space-y-4" disabled={working}>
+            {token.decimals !== undefined &&
+            Number.isInteger(token.decimals) &&
+            token.decimals >= 0 &&
+            token.decimals <= 255 ? (
+              <div>
+                <p className="mb-2 text-sm">
+                  Balance {formatUnits(token.rawBalance, token.decimals)} {token.name}
+                </p>
+                <label htmlFor="move-supply-amount" className="block text-sm font-medium">
+                  Amount to move
+                </label>
+                <input
+                  id="move-supply-amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="input input-bordered mt-1 w-full"
+                  value={amount.value}
+                  onChange={enterAmount}
+                />
+                <div className="mt-2 flex gap-2">
+                  {[25, 50, 100].map(percent => (
+                    <button
+                      key={percent}
+                      type="button"
+                      className="btn btn-ghost btn-xs"
+                      value={percent}
+                      onClick={selectPercent}
+                    >
+                      {percent === 100 ? "Max" : `${percent}%`}
+                    </button>
+                  ))}
+                </div>
+                {amount.value && !validAmount && (
+                  <p className="mt-1 text-sm text-error">
+                    Enter a positive amount within the balance and token precision.
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="bg-base-200/50 border-base-300/50 grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-3">
-                {protocols.map(({ protocol, supplyRate, isOptimal }) => {
-                  const isSelected = protocol === selectedProtocol;
-                  const isBetter = supplyRate > token.currentRate;
-                  return (
-                    <button
-                      key={protocol}
-                      type="button"
-                      onClick={() => setSelectedProtocol(protocol)}
-                      className={`flex items-center gap-2 rounded-lg p-2 transition-colors ${
-                        isSelected
-                          ? "bg-primary/15 border-primary border"
-                          : "hover:bg-base-300/50 border border-transparent"
-                      }`}
-                    >
-                      <ProtocolLogo protocolName={protocol} size="sm" rounded="full" />
-                      <div className="min-w-0 flex-1 text-left">
-                        <div className="truncate text-xs font-medium">{formatProtocolName(protocol)}</div>
-                        <div className={`text-xs ${isBetter ? "text-success" : "text-base-content/60"}`}>
-                          {formatPercentage(supplyRate)}%
-                          {isOptimal && <span className="ml-1">★</span>}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <p>Token precision is unavailable.</p>
             )}
-          </div>
-
-          {/* Rate Comparison */}
-          {selectedProtocol && parsedAmount > 0 && (
-            <div className="bg-base-200/30 border-base-300/50 rounded-lg border p-3">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="text-base-content/70">{formatPercentage(token.currentRate)}%</span>
-                  <ArrowRightIcon className="text-base-content/40 size-4" />
-                  <span className={isRateImprovement ? "text-success font-medium" : "text-base-content"}>
-                    {formatPercentage(selectedRate)}%
-                  </span>
-                </div>
-                <div className={`text-xs ${annualYieldDiff >= 0 ? "text-success" : "text-error"}`}>
-                  {annualYieldDiff >= 0 ? "+" : ""}${annualYieldDiff.toFixed(2)}/year
-                </div>
-              </div>
-            </div>
+            {unavailable ? (
+              <p role="status">{unavailable}</p>
+            ) : (
+              <fieldset>
+                <legend className="mb-2 font-semibold">Destination and supply APR</legend>
+                {destinations.map(row => (
+                  <label key={row.protocol} className="flex items-center gap-3 py-2">
+                    <input
+                      type="radio"
+                      name="move-destination"
+                      checked={row.protocol === selection}
+                      value={row.protocol}
+                      onChange={chooseMarket}
+                      className="radio-primary radio radio-sm"
+                    />
+                    <ProtocolLogo protocolName={row.protocol} size="sm" />
+                    <span>
+                      {formatProtocolName(row.protocol)} · {row.supplyApr.toFixed(2)}%
+                    </span>
+                  </label>
+                ))}
+                {partial && <p className="text-sm">Some market rates are unavailable.</p>}
+              </fieldset>
+            )}
+            {batching.isLoaded && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-sm"
+                  checked={batching.enabled}
+                  onChange={toggleBatch}
+                />{" "}
+                Batch with a smart account when supported
+              </label>
+            )}
+          </fieldset>
+        )}
+        {message && (
+          <p role="alert" className="break-words text-error">
+            {message}
+          </p>
+        )}
+        <div className="modal-action">
+          <button type="button" className="btn btn-ghost" disabled={working} onClick={onClose}>
+            Close
+          </button>
+          {!finished && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={submit}
+              disabled={working || !sameOwner || !validAmount || !selected}
+            >
+              {working ? "Waiting for wallet…" : needsSwitch ? "Switch network" : "Move supply"}
+            </button>
           )}
-
-          {/* Batching Option */}
-          {isPreferenceLoaded && (
-            <label className="flex cursor-pointer items-center gap-3">
-              <input
-                type="checkbox"
-                checked={preferBatching}
-                onChange={e => setPreferBatching(e.target.checked)}
-                className="checkbox checkbox-sm checkbox-primary"
-              />
-              <div className="flex flex-col">
-                <span className="text-sm">Batch with Smart Account</span>
-                <span className="text-base-content/50 text-xs">Reduce signing steps when supported</span>
-              </div>
-            </label>
-          )}
-
-          {/* Action Button */}
-          <SegmentedActionBar
-            className="w-full"
-            autoCompact
-            actions={actionBarActions}
-          />
         </div>
       </div>
     </dialog>
   );
-};
+}

@@ -119,7 +119,9 @@ test("captures the deployed and proposed homepages in the same browser", async (
   await writeFile(join(out, "captures.json"), JSON.stringify({ records, failures }, null, 2));
   await contactSheet(records);
   expect(failures).toEqual([]);
-  expect(records.filter(record => record.source === "pr" && record.portfolio)).toHaveLength(2);
+  for (const source of ["deployed", "pr"]) {
+    expect(records.filter(record => record.source === source && record.portfolio), source).toHaveLength(2);
+  }
 });
 
 test("records an illustrative refinance walkthrough for the launch", async ({ browser, baseURL }) => {

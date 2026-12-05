@@ -1,6 +1,6 @@
 # Kapan Finance project context
 
-Kapan lets people compare lending markets and manage wallet positions on a selected network. A borrower moving debt is one user of the product. A supplier comparing rates, or a wallet holder reviewing existing collateral, can start with the same market directory. Use the [product coverage and positioning guide](docs/marketing-strategy.md) when writing public copy.
+Kapan lets people compare lending markets and manage wallet positions on a selected network. A borrower moving debt is one user of the product. A supplier comparing rates, or a wallet holder reviewing existing collateral, can start with the same market directory. Use the [screen and contract inventory](docs/reviews/product-capabilities.md) to check product claims and the [founder launch plan](docs/marketing-strategy.md) for campaign copy.
 
 ## Product surfaces
 
@@ -11,7 +11,8 @@ Kapan lets people compare lending markets and manage wallet positions on a selec
 | `/contracts` | `(public)/contracts` | Public directory of deployed EVM addresses. |
 | `/markets` | `(wallet)/markets` | Read-only browsing without connecting. The wallet-capable layout provides the network integrations used by this route. Filters are shareable through the URL. |
 | `/app` | `(wallet)/app` | Selected-network dashboard. Its protocol definitions control which positions and actions appear. |
-| `/orders`, `/orders/[orderHash]` | `(wallet)/orders` | EVM conditional orders for wallets and networks with a deployed manager. |
+| `/orders` | `(wallet)/orders` | Current EVM conditional orders for the connected wallet and network. |
+| `/orders/[orderHash]` | `(wallet)/orders/[orderHash]` | Historical chunk details from the legacy order manager. |
 
 The groups are Next.js filesystem conventions. Public URLs omit the group names. The app subdomain rewrites its root to the dashboard. Read the dashboard’s actual network definitions, the gateway deployments and each position’s actions before promising network or feature coverage. A network in the dashboard may have different coverage in the two market directories.
 

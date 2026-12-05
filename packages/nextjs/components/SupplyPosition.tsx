@@ -1,4 +1,5 @@
 import { FC, ReactNode, useCallback, useMemo } from "react";
+import { isHex } from "viem";
 import { PlusIcon, MinusIcon, ArrowPathIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
 import type { ProtocolPosition } from "./protocol-view/protocolView.types";
 import { DepositModal } from "./modals/DepositModal";
@@ -165,7 +166,9 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
 
   const showDepositButton = actionConfig.deposit;
   const showWithdrawButton = actionConfig.withdraw;
-  const showMoveButton = actionConfig.move && !disableMove;
+  const moveContext = isHex(protocolContext) ? protocolContext : undefined;
+  const canOpenGenericMove = networkType === "evm" && (protocolContext == null || moveContext !== undefined);
+  const showMoveButton = actionConfig.move && !disableMove && (Boolean(onMove) || canOpenGenericMove);
   const showSwapButton = Boolean(onSwap) && actionConfig.swap;
 
   const handleDepositClick = onDeposit ?? depositModal.open;
@@ -393,12 +396,14 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
         </>
       )}
 
-      {!disableMove && (
+      {showMoveButton && canOpenGenericMove && moveModal.isOpen && (
         <MoveSupplyModal
+          key={`${chainId}:${protocolName}:${tokenAddress}:${moveContext ?? ""}`}
           isOpen={moveModal.isOpen}
           onClose={moveModal.close}
           token={moveSupplyToken}
           fromProtocol={protocolName}
+          fromContext={moveContext}
           chainId={chainId}
         />
       )}

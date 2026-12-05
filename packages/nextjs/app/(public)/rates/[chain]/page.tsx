@@ -73,7 +73,7 @@ export default async function ChainRatesPage({ params }: ChainParams) {
         })}
       </ul>
       <p className="mt-8">
-        <Link className="text-primary underline underline-offset-4" href={`/markets?network=${chain}`}>
+        <Link className="text-primary underline underline-offset-4" href={`/markets?network=${chain}`} prefetch={false}>
           Explore {label} markets
         </Link>
       </p>

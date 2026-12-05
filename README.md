@@ -36,7 +36,7 @@ yarn build
 
 To inspect a successful production build locally, run `yarn next:serve`. Run `yarn next:size` for the compressed assets referenced by each initial page. The production browser smoke suite runs with `yarn workspace @se-2/nextjs test:browser` after installing Playwright Chromium. CI installs the browser before running the suite.
 
-See the [frontend release review](docs/reviews/frontend-release.md) for measured results, release blockers and staging checks.
+The [product capability review](docs/reviews/product-capabilities.md) traces what a user can do from each screen to the corresponding contracts. The [release review](docs/reviews/frontend-release.md) records measured performance, release checks and open integration work. The [founder launch plan](docs/marketing-strategy.md) includes the first audiences, post copy and a way to measure responses.
 
 ## Repository map
 

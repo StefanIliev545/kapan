@@ -127,7 +127,7 @@ export default async function RatesPage({ params }: RateParams) {
           </p>
         </div>
       )}
-      <Link href={`/markets?network=${chain}&q=${encodeURIComponent(symbol)}`} className="btn btn-primary mt-8">
+      <Link href={`/markets?network=${chain}&q=${encodeURIComponent(symbol)}`} prefetch={false} className="btn btn-primary mt-8">
         Explore {symbol} markets
       </Link>
     </article>

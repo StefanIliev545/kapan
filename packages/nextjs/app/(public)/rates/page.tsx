@@ -31,7 +31,7 @@ export default function RatesIndexPage() {
         ))}
       </ul>
       <p className="mt-8">
-        <Link href="/markets" className="text-primary underline underline-offset-4">
+        <Link href="/markets" prefetch={false} className="text-primary underline underline-offset-4">
           Explore the full markets dashboard
         </Link>
       </p>
