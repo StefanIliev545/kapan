@@ -93,6 +93,7 @@ export type CollateralState = {
   setTempIsMax: (value: boolean) => void;
   onTileClick: (address: string) => void;
   onAddCollateral: (address: string, balance: number) => void;
+  onRemoveCollateral?: (address: string) => void;
   disableSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
   getUsdValue: (address: string, amount: string) => number | null;
@@ -312,6 +313,7 @@ export type RefinanceContextBuilderProps = {
   setTempIsMax: (value: boolean) => void;
   onCollateralTileClick: (address: string) => void;
   onAddCollateral: (address: string, balance: number) => void;
+  onRemoveCollateral?: (address: string) => void;
   disableCollateralSelection?: boolean;
   preSelectedCollaterals?: PreSelectedCollateralItem[];
   getUsdValue: (address: string, amount: string) => number | null;
@@ -413,6 +415,7 @@ export function buildRefinanceContextValue(props: RefinanceContextBuilderProps):
       setTempIsMax: props.setTempIsMax,
       onTileClick: props.onCollateralTileClick,
       onAddCollateral: props.onAddCollateral,
+      onRemoveCollateral: props.onRemoveCollateral,
       disableSelection: props.disableCollateralSelection,
       preSelectedCollaterals: props.preSelectedCollaterals,
       getUsdValue: props.getUsdValue,

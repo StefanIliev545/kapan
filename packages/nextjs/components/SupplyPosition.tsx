@@ -23,6 +23,9 @@ type ExtraStat = {
 const EMPTY_EXTRA_STATS: ExtraStat[] = [];
 
 export type SupplyPositionProps = ProtocolPosition & {
+  /** Render these same wallet actions in a shared market control while keeping the position modals mounted. */
+  yieldMaturity?: Date;
+  renderPosition?: (actions: SegmentedAction[]) => React.ReactNode;
   protocolName: string;
   afterInfoContent?: ReactNode;
   renderName?: (name: string) => ReactNode;
@@ -64,6 +67,7 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   tokenBalance,
   currentRate,
   rateUnavailable = false,
+  yieldMaturity,
   rateLabel,
   protocolName,
   tokenAddress,
@@ -84,6 +88,7 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
   hideRateColumns = false,
   subtitle,
   infoButton,
+  renderPosition,
   availableActions,
   onDeposit,
   onWithdraw,
@@ -303,51 +308,54 @@ export const SupplyPosition: FC<SupplyPositionProps> = ({
 
   return (
     <>
-      <BasePosition
-        // Token info
-        icon={icon}
-        name={name}
-        tokenAddress={tokenAddress}
-        tokenPrice={effectiveTokenPrice}
-        tokenDecimals={tokenDecimals}
-        tokenBalance={normalizedBalance}
-        // Protocol info
-        protocolName={protocolName}
-        networkType={networkType}
-        currentRate={currentRate}
-        rateUnavailable={rateUnavailable}
-        // Position type
-        positionType="supply"
-        rateLabel={rateLabel ?? "APY"}
-        // UI customization
-        containerClassName={containerClassName}
-        hideBalanceColumn={hideBalanceColumn}
-        hideRateColumns={hideRateColumns}
-        subtitle={subtitle}
-        infoButton={infoButton}
-        afterInfoContent={afterInfoContent}
-        renderName={renderName}
-        showInfoDropdown={showInfoDropdown}
-        showExpandIndicator={showExpandIndicator}
-        defaultExpanded={defaultExpanded}
-        suppressDisabledMessage={suppressDisabledMessage}
-        // Actions
-        actionsDisabled={actionsDisabled}
-        actionsDisabledReason={actionsDisabledReason}
-        extraActions={extraActions}
-        // Controlled expansion
-        controlledExpanded={controlledExpanded}
-        onToggleExpanded={onToggleExpanded}
-        // Action bar
-        actions={actions}
-        // Extra stats
-        extraStats={extraStats}
-        // Balance display
-        balanceClassName="text-success"
-        isNegativeBalance={false}
-        // ADL status
-        adlActive={adlActive}
-      />
+      {renderPosition ? renderPosition(actions) : (
+        <BasePosition
+          // Token info
+          icon={icon}
+          name={name}
+          tokenAddress={tokenAddress}
+          tokenPrice={effectiveTokenPrice}
+          tokenDecimals={tokenDecimals}
+          tokenBalance={normalizedBalance}
+          // Protocol info
+          protocolName={protocolName}
+          networkType={networkType}
+          currentRate={currentRate}
+          rateUnavailable={rateUnavailable}
+          yieldMaturity={yieldMaturity}
+          // Position type
+          positionType="supply"
+          rateLabel={rateLabel ?? "APY"}
+          // UI customization
+          containerClassName={containerClassName}
+          hideBalanceColumn={hideBalanceColumn}
+          hideRateColumns={hideRateColumns}
+          subtitle={subtitle}
+          infoButton={infoButton}
+          afterInfoContent={afterInfoContent}
+          renderName={renderName}
+          showInfoDropdown={showInfoDropdown}
+          showExpandIndicator={showExpandIndicator}
+          defaultExpanded={defaultExpanded}
+          suppressDisabledMessage={suppressDisabledMessage}
+          // Actions
+          actionsDisabled={actionsDisabled}
+          actionsDisabledReason={actionsDisabledReason}
+          extraActions={extraActions}
+          // Controlled expansion
+          controlledExpanded={controlledExpanded}
+          onToggleExpanded={onToggleExpanded}
+          // Action bar
+          actions={actions}
+          // Extra stats
+          extraStats={extraStats}
+          // Balance display
+          balanceClassName="text-success"
+          isNegativeBalance={false}
+          // ADL status
+          adlActive={adlActive}
+        />
+      )}
 
       {quickDepositButton}
 

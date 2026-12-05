@@ -10,6 +10,7 @@ import { useEvmTransactionFlow } from "~~/hooks/useEvmTransactionFlow";
 import { useFlashLoanSelection } from "~~/hooks/useFlashLoanSelection";
 import { useMovePositionData } from "~~/hooks/useMovePositionData";
 import { use1inchQuote } from "~~/hooks/use1inchQuote";
+import { isPTToken, usePTYield } from "~~/hooks/usePendlePTYields";
 import { usePendleConvert } from "~~/hooks/usePendleConvert";
 import { useWalletTokenBalances } from "~~/hooks/useWalletTokenBalances";
 import { useMultiplyReserveLimits, EModeCategory } from "~~/hooks/usePredictiveLtv";
@@ -522,9 +523,13 @@ export const MultiplyEvmModal: FC<MultiplyEvmModalProps> = ({
     [collateral, debt, marginAmountRaw, minCollateralOut.formatted, flashLoanAmountRaw, effectiveLltvBps, zapMode]
   );
 
+  const isPtCollateral = !!collateral && isPTToken(collateral.symbol);
+  const { yield: pt } = usePTYield(chainId, collateral?.address, undefined, isOpen && isPtCollateral);
+  const yieldMaturity = isPtCollateral && pt && pt.address.toLowerCase() === collateral?.address.toLowerCase()
+    && Number.isFinite(pt.expiry.getTime()) ? pt.expiry : undefined;
   const { netApy, netYield30d } = useMemo(() =>
-    calculateNetApyAndYield(collateral, debt, metrics, supplyApyMap, borrowApyMap),
-    [collateral, debt, metrics, supplyApyMap, borrowApyMap]
+    calculateNetApyAndYield(collateral, debt, metrics, supplyApyMap, borrowApyMap, yieldMaturity),
+    [collateral, debt, metrics, supplyApyMap, borrowApyMap, yieldMaturity]
   );
 
   // ==================== Router and Transaction Flow ====================
@@ -1685,14 +1690,14 @@ const MetricsDisplay: FC<MetricsDisplayProps> = ({
       </div>
       <div className="bg-base-300/50 h-6 w-px" />
       <div className="flex-1 text-center">
-        <div className="text-base-content/50 mb-0.5">Net APY</div>
+        <div className="text-base-content/50 mb-0.5">Net annual rate</div>
         <div className={`font-medium ${getApyColorClass(netApy)}`}>
           {formatApyDisplay(netApy)}
         </div>
       </div>
       <div className="bg-base-300/50 h-6 w-px" />
       <div className="flex-1 text-center">
-        <div className="text-base-content/50 mb-0.5">30D Yield</div>
+        <div className="text-base-content/50 mb-0.5">Est. net yield (30d)</div>
         <div className={`font-medium ${getApyColorClass(netYield30d)}`}>
           {formatYield30dDisplay(netYield30d)}
         </div>
@@ -1742,12 +1747,12 @@ const DetailsSection: FC<DetailsSectionProps> = ({
         </span>
       </div>
       <div className="flex justify-between">
-        <span className="text-base-content/50">Supply APY</span>
-        <span className="text-success">+{(supplyApyMap[collateral?.address.toLowerCase() ?? ""] ?? 0).toFixed(2)}%</span>
+        <span className="text-base-content/50">Annual supply rate</span>
+        <span className="text-success">{formatApyDisplay(supplyApyMap[collateral?.address.toLowerCase() ?? ""] ?? null)}</span>
       </div>
       <div className="flex justify-between">
-        <span className="text-base-content/50">Borrow APY</span>
-        <span className="text-error">-{(borrowApyMap[debt?.address.toLowerCase() ?? ""] ?? 0).toFixed(2)}%</span>
+        <span className="text-base-content/50">Annual borrow rate</span>
+        <span className="text-error">{formatApyDisplay(borrowApyMap[debt?.address.toLowerCase() ?? ""] ?? null)}</span>
       </div>
     </div>
 

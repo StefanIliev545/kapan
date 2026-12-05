@@ -73,7 +73,12 @@ const DebtSectionUI: FC<{
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-base-content/80 text-sm">Amount to Refinance</span>
+        <span className="text-base-content/80 text-sm">Amount to refinance</span>
+        {!confirmed && maxLabel && (
+          <button type="button" onClick={onMaxClick} className="rounded px-1 text-xs text-primary hover:underline">
+            Max {maxLabel}
+          </button>
+        )}
         {confirmed && (
           <div className="flex flex-col items-end gap-1">
             <span className="text-base-content/60 text-[11px] leading-none">Source Protocol</span>
@@ -87,43 +92,37 @@ const DebtSectionUI: FC<{
             <Image src={icon} alt={symbol} fill className="rounded-full" />
           </div>
           <span className="font-medium">{symbol}</span>
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <input
               ref={inputRef}
+              aria-label={`Amount of ${symbol} to refinance`}
               type="number"
               value={amount}
               onChange={handleInputChange}
               onKeyDown={onKeyDown}
               placeholder="0.00"
-              className="border-base-300 w-full border-0 border-b-2 bg-transparent px-2 py-1 pr-20 outline-none"
+              className="border-base-300 w-full border-0 border-b-2 bg-transparent px-2 py-1 outline-none focus:border-primary"
             />
-            {maxLabel && (
-              <button
-                onClick={onMaxClick}
-                className="text-primary absolute right-2 top-1/2 -translate-y-1/2"
-              >
-                {maxLabel}
-              </button>
-            )}
           </div>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={!amount || parseFloat(amount) <= 0}
-            className="text-base-content/40 hover:text-success p-1 disabled:opacity-40"
-            title="Confirm amount"
+            className="rounded border border-base-content/20 px-2 py-1 text-xs font-medium hover:bg-base-200 disabled:opacity-40"
           >
-            &#x2713;
+            Set amount
           </button>
         </div>
       ) : (
         <div className="flex items-center justify-between">
-          <div className="flex cursor-pointer items-center gap-3" onClick={onUnconfirm}>
+          <button type="button" className="flex items-center gap-2 rounded text-left hover:bg-base-200" aria-label={`Edit refinance amount, ${amount} ${symbol}`} onClick={onUnconfirm}>
             <div className="relative size-6">
               <Image src={icon} alt={symbol} fill className="rounded-full" />
             </div>
             <span className="font-medium">{symbol}</span>
             <span>{amount}</span>
-          </div>
+            <span className="text-xs text-base-content/60">Edit</span>
+          </button>
           <div className="flex items-center gap-2">
             <Image src={sourceProtocol.logo} alt={sourceProtocol.name} width={20} height={20} className="rounded-full" />
             <span>{sourceProtocol.name}</span>

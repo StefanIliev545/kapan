@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RefinanceModalStark } from "../../RefinanceModalStark";
+import { CollateralGrid, type CollateralGridProps } from "../sections/CollateralGrid";
 import { RefinanceStats } from "../sections/StatsDisplay";
 
 const fixture = vi.hoisted(() => ({
@@ -48,6 +49,7 @@ describe("refinance preview", () => {
     expect(fixture.sourceRead).toHaveBeenCalledWith(expect.objectContaining({ userAddress: "0xabc", vesuV1PoolId: 55n }));
     expect(screen.getByText("1.25 ETH")).toBeTruthy();
     expect(screen.getByText("Support unavailable")).toBeTruthy();
+    expect(screen.queryByText("Selected")).toBeNull();
     expect(screen.getByText(/Destination LTV and health factor are unavailable/)).toBeTruthy();
     expect(view.container.textContent).not.toMatch(/∞|\$0\.00|0\.0%/);
     const submit = screen.getByRole("button", { name: "Refinance", hidden: true });
@@ -57,10 +59,34 @@ describe("refinance preview", () => {
     fixture.supported = ["0x0001"];
     view.rerender(<RefinanceModalStark {...modal.props} />);
     expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByText("Selected")).toBeTruthy();
     fixture.supported = ["0x2"];
     view.rerender(<RefinanceModalStark {...modal.props} />);
     expect(submit.hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Not supported")).toBeTruthy();
+  });
+
+  it("keeps a fixed source collateral editable only when the destination accepts it", () => {
+    const grid: CollateralGridProps = {
+      collaterals: [{ address: "0xaa", symbol: "ETH", icon: "/logos/eth.svg", decimals: 18, balance: 2, rawBalance: 2n * 10n ** 18n }],
+      isLoadingCollaterals: false, expandedCollateral: "0xaa", addedCollaterals: { "0xaa": "1" },
+      effectiveSupportedMap: {}, tempAmount: "1", setTempAmount: vi.fn(), setTempIsMax: vi.fn(), getUsdValue: () => null,
+      disableCollateralSelection: true, preSelectedCollaterals: [{ token: "0xaa", symbol: "ETH", decimals: 18 }],
+      isMorphoSelected: true, morphoSupportedCollaterals: { "0xaa": false },
+      onCollateralTileClick: vi.fn(), onAddCollateral: vi.fn(), onRemoveCollateral: vi.fn(),
+    };
+    const view = render(<CollateralGrid {...grid} />);
+    expect(screen.getByRole("button", { name: /No market/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText(/Vesu|Selected/)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    view.rerender(<CollateralGrid {...grid} morphoSupportedCollaterals={{ "0xaa": true }} />);
+    expect(screen.getByRole("spinbutton", { name: "Collateral amount" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Set collateral amount" }));
+    expect(grid.onAddCollateral).toHaveBeenCalledWith("0xaa", 2);
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+    view.rerender(<CollateralGrid {...grid} disableCollateralSelection={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove ETH collateral" }));
+    expect(grid.onRemoveCollateral).toHaveBeenCalledWith("0xaa");
   });
 
   it("labels the EVM selected-amount ratio separately from destination health and omits partial estimates", () => {

@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   complete: true,
   supply: 100,
   borrow: 25,
-  publish: undefined as ((protocol: string, supply: number, borrow: number) => void) | undefined,
+  publish: undefined as ((protocol: string, supply: number, borrow: number, complete?: boolean) => void) | undefined,
   renderedSupply: [] as number[],
 }));
 
@@ -242,4 +242,55 @@ it("scopes Starknet totals to its viewing wallet and chain, not the EVM wallet",
   state.starknetAddress = undefined;
   rerender(dashboard());
   expectTotals(0, 0);
+});
+
+it("places funded protocols above Wallet, preserving each section across price changes", () => {
+  state.ready = false;
+  const { container } = render(dashboard());
+  const sections = () => [...container.querySelectorAll<HTMLElement>("[data-protocol]")];
+  const order = () => sections().map(node => node.dataset.protocol);
+  const aaveSection = sections().find(node => node.dataset.protocol === "Aave");
+  const walletSection = sections()[0];
+  expect(order()[0]).toBe("Wallet");
+  act(() => {
+    state.publish!("Wallet", 150, 0);
+    state.publish!("Euler", 0, 0, false);
+    state.publish!("Morpho", 0, 0, true);
+    state.publish!("Aave", 0, 75, false);
+  });
+  expect(order().slice(0, 3)).toEqual(["Aave", "Wallet", "Euler"]);
+  expect(order().at(-1)).toBe("Morpho");
+  expect(screen.getByRole("heading", { name: "Unconfirmed balances" }).parentElement?.dataset.protocol).toBe("Euler");
+  expect(screen.getByRole("heading", { name: "No reported balance" }).parentElement?.dataset.protocol).toBe("Morpho");
+  act(() => {
+    state.publish!("Euler", 5_000, 0, true);
+    state.publish!("Aave", 0, 1, true);
+  });
+  expect(order().slice(0, 3)).toEqual(["Aave", "Euler", "Wallet"]);
+  expect(sections()[0]).toBe(aaveSection);
+  expect(sections()[2]).toBe(walletSection);
+  act(() => {
+    state.publish!("Euler", 0, 0);
+    state.publish!("Aave", 0, 0);
+  });
+  expect(sections()[0]).toBe(walletSection);
+});
+
+it("distinguishes known zero, partial and disconnected dashboard totals", async () => {
+  const { DashboardMetrics } = await vi.importActual<typeof import("~~/components/dashboard/DashboardMetrics")>(
+    "~~/components/dashboard/DashboardMetrics",
+  );
+  const props = { networkName: "Base", netWorth: 0, totalSupply: 0, totalDebt: 0, expectedSources: 2 };
+  const { rerender } = render(<DashboardMetrics {...props} connected={false} />);
+  expect(screen.getAllByText("—")).toHaveLength(3);
+  expect(screen.getByText(/Connect a wallet/)).toBeTruthy();
+  rerender(<DashboardMetrics {...props} />);
+  expect(screen.getAllByText("—")).toHaveLength(3);
+  expect(screen.getByRole("status").textContent).toContain("Balances unavailable");
+  rerender(<DashboardMetrics {...props} totalSupply={100} totalDebt={20} netWorth={80} />);
+  expect(screen.getByText("Assets").nextElementSibling?.textContent).toBe("$100.00");
+  expect(screen.getByText("Net value").nextElementSibling?.textContent).toBe("$80.00");
+  expect(screen.getByRole("status").textContent).toContain("Partial totals");
+  rerender(<DashboardMetrics {...props} loadedSources={2} />);
+  expect(screen.getAllByText("$0.00")).toHaveLength(3);
 });

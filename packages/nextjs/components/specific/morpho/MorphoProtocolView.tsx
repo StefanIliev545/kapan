@@ -10,7 +10,7 @@ import {
 import { useMorphoPositionsRefresh } from "~~/hooks/useMorphoPositionsRefresh";
 import { MorphoPositionsSection } from "./MorphoPositionsSection";
 import { MorphoMarketsSection } from "./MorphoMarketsSection";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { getEffectiveChainId } from "~~/utils/forkChain";
 import { useSetProtocolTotals } from "~~/contexts/DashboardTotalsContext";
 import { useExternalYields, hasExternalYield, type ExternalYield } from "~~/hooks/useExternalYields";
@@ -46,33 +46,20 @@ const EMPTY_METRICS: PositionMetrics = {
 };
 
 /**
- * Get the external yield for a given collateral asset (PT tokens, syrupUSDC, etc.).
- * Returns 0 if the collateral has no external yield data.
- */
-function getExternalTokenYield(
-  collateralSymbol: string,
-  collateralAddress: string,
-  findYield: (address?: string, symbol?: string) => ExternalYield | undefined
-): number {
-  if (!hasExternalYield(collateralSymbol)) {
-    return 0;
-  }
-  const externalYield = findYield(collateralAddress, collateralSymbol);
-  return externalYield?.fixedApy ?? 0;
-}
-
-/**
  * Build supplied positions array from rows.
  * Collateral in Morpho doesn't earn yield (0% APY) UNLESS it has external yield (PT token, syrupUSDC, etc.).
  */
 function buildSuppliedPositions(
   rows: MorphoPositionRow[],
   findYield: (address?: string, symbol?: string) => ExternalYield | undefined
-): Array<{ balance: number; currentRate: number }> {
+) {
   return rows.flatMap((row) => {
     const collateralAddr = row.market.collateralAsset?.address?.toLowerCase() || "";
-    const currentRate = getExternalTokenYield(row.collateralSymbol, collateralAddr, findYield);
-    return [{ balance: row.collateralBalanceUsd, currentRate }, { balance: row.supplyBalanceUsd, currentRate: row.supplyApy }];
+    const external = hasExternalYield(row.collateralSymbol) ? findYield(collateralAddr, row.collateralSymbol) : undefined;
+    return [
+      { balance: row.collateralBalanceUsd, currentRate: external?.apy ?? 0, yieldMaturity: fixedYieldMaturity(collateralAddr, external) },
+      { balance: row.supplyBalanceUsd, currentRate: row.supplyApy },
+    ];
   });
 }
 
@@ -240,9 +227,9 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
 
   // Build metrics array for the header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: metrics.netBalance, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
     {
       label: "Positions",
       value: metrics.positionCount,

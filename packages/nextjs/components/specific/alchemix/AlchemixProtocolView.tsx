@@ -212,9 +212,9 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
 
   const headerMetrics: HeaderMetric[] = useMemo(
     () => [
-      { label: "Balance", value: metrics.netBalance, type: "currency" },
-      { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-      { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+      { label: "Net value", value: metrics.netBalance, type: "currency" },
+      { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+      { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
       {
         label: "Positions",
         value: metrics.positionCount,
@@ -424,7 +424,7 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
             </span>
           )}
           <span className="text-base-content/60">
-            APY:{" "}
+            Net annual rate{" "}
             <span
               className={`font-semibold ${
                 vaultApyPct == null || rowMetrics.netApyPercent == null
@@ -441,7 +441,7 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
             className="text-base-content/60 group relative cursor-help"
             title={vaultApyPct == null ? "Historical vault yield is unavailable" : `Estimated 30-day yield at the current MYT APY. Annual estimate: ${formatCurrencyCompact(rowMetrics.netAnnualYield)}.`}
           >
-            30D:{" "}
+            Est. net (30d){" "}
             <span className={`font-semibold ${rowMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
               {vaultApyPct == null ? "—" : formatCurrencyCompact(rowMetrics.netYield30d)}
             </span>

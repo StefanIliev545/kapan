@@ -4,6 +4,7 @@ import { type ChangeEvent, type MouseEvent, type SyntheticEvent, useCallback, us
 import Image from "next/image";
 import { PharosGradeBadge } from "../common/PharosGradeBadge";
 import { TokenSymbolDisplay } from "../common/TokenSymbolDisplay";
+import styles from "./MarketTable.module.css";
 import {
   type Market,
   type MarketFilters,
@@ -26,6 +27,7 @@ const dollars = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 const PAGE_SIZE = 25;
+const reload = () => window.location.reload();
 const formatRate = (rate: number | null | undefined) =>
   typeof rate === "number" && Number.isFinite(rate) ? `${percent.format(rate)}%` : "—";
 
@@ -36,7 +38,31 @@ const METRICS = {
   suppliedUsd: "Supplied (USD)",
 } as const;
 type Metric = keyof typeof METRICS;
-const reload = () => window.location.reload();
+const metrics = Object.keys(METRICS) as Metric[];
+const sortChoices = metrics.flatMap(by =>
+  [true, false].map(descending => ({
+    by,
+    descending,
+    value: `${by}-${descending ? "desc" : "asc"}`,
+    label: `${METRICS[by]} · ${descending ? "highest" : "lowest"} first`,
+  })),
+);
+
+function MetricCell({ metric, value }: { metric: Metric; value: number | null | undefined }) {
+  const reported = typeof value === "number" && Number.isFinite(value);
+  const optional = metric === "utilization" || metric === "suppliedUsd";
+  const formatted = metric === "suppliedUsd" && reported ? dollars.format(value) : formatRate(value);
+  return (
+    <td
+      role="cell"
+      aria-label={`${METRICS[metric]} ${reported ? formatted : "Unavailable"}`}
+      className={`p-3 text-right ${optional && !reported ? styles.missingDetail : ""}`}
+    >
+      <span className={`${styles.metricLabel} text-base-content/75`}>{METRICS[metric]}</span>
+      <span className="font-mono tabular-nums">{formatted}</span>
+    </td>
+  );
+}
 
 function MarketTable({ markets, initialSort }: { markets: Market[]; initialSort: "supply" | "borrow" }) {
   const [sort, setSort] = useState<{ by: Metric; descending: boolean }>({
@@ -49,6 +75,10 @@ function MarketTable({ markets, initialSort }: { markets: Market[]; initialSort:
     const by = event.currentTarget.value as Metric;
     setSort(prev => ({ by, descending: prev.by === by ? !prev.descending : by !== "borrow" }));
   }, []);
+  const chooseOrder = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    const next = sortChoices.find(choice => choice.value === event.currentTarget.value);
+    if (next) setSort({ by: next.by, descending: next.descending });
+  }, []);
   const rows = useMemo(
     () =>
       [...markets].sort((a, b) => compareValues(a[sort.by], b[sort.by], sort.descending) || a.id.localeCompare(b.id)),
@@ -56,82 +86,92 @@ function MarketTable({ markets, initialSort }: { markets: Market[]; initialSort:
   );
 
   return (
-    <div className="border-x border-b border-base-content/10 bg-base-100">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[42rem] text-left text-sm">
-          <caption className="sr-only">
-            Markets for {markets[0].symbol}. Select a column heading to change the order.
-          </caption>
-          <thead className="bg-base-200 text-xs">
-            <tr>
-              <th scope="col" className="px-4 py-3">
-                Market
-              </th>
-              <th scope="col" className="p-3">
-                Network
-              </th>
-              {(Object.keys(METRICS) as Metric[]).map(by => (
-                <th
-                  scope="col"
-                  className="px-3 text-right"
-                  key={by}
-                  aria-sort={sort.by === by ? (sort.descending ? "descending" : "ascending") : undefined}
+    <div className={`${styles.container} border-x border-b border-base-content/10 bg-base-100`}>
+      {markets.length > 1 && (
+        <label className={styles.mobileOrder}>
+          Sort markets
+          <select
+            className="select select-bordered select-sm min-w-0 max-w-full"
+            onChange={chooseOrder}
+            value={`${sort.by}-${sort.descending ? "desc" : "asc"}`}
+          >
+            {sortChoices.map(choice => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <table role="table" className={`${styles.table} text-left text-sm`}>
+        <caption className="sr-only">Markets for {markets[0].symbol}</caption>
+        <thead role="rowgroup" className={`${styles.header} bg-base-200 text-xs`}>
+          <tr>
+            <th scope="col" className="px-4 py-3">
+              Market
+            </th>
+            <th scope="col" className="p-3">
+              Network
+            </th>
+            {metrics.map(by => (
+              <th
+                scope="col"
+                className="px-3 text-right"
+                key={by}
+                aria-sort={sort.by === by ? (sort.descending ? "descending" : "ascending") : undefined}
+              >
+                <button
+                  type="button"
+                  className="whitespace-nowrap py-3 hover:underline"
+                  value={by}
+                  onClick={sortByMetric}
                 >
-                  <button
-                    type="button"
-                    className="whitespace-nowrap py-3 hover:underline"
-                    value={by}
-                    onClick={sortByMetric}
-                  >
-                    {METRICS[by]} {sort.by === by && <span aria-hidden="true">{sort.descending ? "↓" : "↑"}</span>}
-                  </button>
+                  {METRICS[by]} {sort.by === by && <span aria-hidden="true">{sort.descending ? "↓" : "↑"}</span>}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className={styles.body}>
+          {rows.slice(0, limit).map(row => {
+            const name = `${PROTOCOLS[row.protocol]}${row.pool ? ` · ${row.pool}` : ""}`;
+            return (
+              <tr key={row.id} role="row" className={`${styles.row} border-t border-base-content/10`}>
+                <th scope="row" role="rowheader" className={`${styles.venue} max-w-64 px-4 py-3 text-left font-medium`}>
+                  {row.url ? (
+                    <a
+                      href={row.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      {name}
+                      <ExternalLink aria-hidden="true" className="ml-1 inline size-3" />
+                    </a>
+                  ) : (
+                    name
+                  )}
+                  <span className={`${styles.mobileNetwork} text-base-content/75`}> {NETWORKS[row.network]}</span>
+                  {row.collateral && (
+                    <span className="block text-xs font-normal text-base-content/75">{row.collateral} collateral</span>
+                  )}
+                  {row.assetYield && (
+                    <span className="block text-xs font-normal text-base-content/75">
+                      {row.assetYield.symbol} {row.assetYield.source} · {formatRate(row.assetYield.apy)}
+                    </span>
+                  )}
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, limit).map(row => {
-              const name = `${PROTOCOLS[row.protocol]}${row.pool ? ` · ${row.pool}` : ""}`;
-              return (
-                <tr key={row.id} className="border-t border-base-content/10">
-                  <th scope="row" className="max-w-64 px-4 py-3 text-left font-medium">
-                    {row.url ? (
-                      <a
-                        href={row.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary underline-offset-2 hover:underline"
-                      >
-                        {name}
-                        <ExternalLink aria-hidden="true" className="ml-1 inline size-3" />
-                      </a>
-                    ) : (
-                      name
-                    )}
-                    {row.collateral && (
-                      <span className="block text-xs font-normal text-base-content/75">
-                        {row.collateral} collateral
-                      </span>
-                    )}
-                    {row.assetYield && (
-                      <span className="block text-xs font-normal text-base-content/75">
-                        {row.assetYield.symbol} {row.assetYield.source} · {formatRate(row.assetYield.apy)}
-                      </span>
-                    )}
-                  </th>
-                  <td className="p-3">{NETWORKS[row.network]}</td>
-                  <td className="p-3 text-right font-mono tabular-nums">{formatRate(row.supply)}</td>
-                  <td className="p-3 text-right font-mono tabular-nums">{formatRate(row.borrow)}</td>
-                  <td className="p-3 text-right font-mono tabular-nums">{formatRate(row.utilization)}</td>
-                  <td className="p-3 text-right font-mono tabular-nums">
-                    {row.suppliedUsd == null ? "—" : dollars.format(row.suppliedUsd)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                <td role="cell" className={`${styles.network} p-3`}>
+                  {NETWORKS[row.network]}
+                </td>
+                {metrics.map(metric => (
+                  <MetricCell key={metric} metric={metric} value={row[metric]} />
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
       {rows.length > limit && (
         <button type="button" className="btn btn-ghost btn-sm m-2" onClick={showMore}>
           Show more markets ({limit} of {rows.length})

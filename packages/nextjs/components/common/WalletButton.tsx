@@ -52,11 +52,11 @@ export function WalletButton({ variant = "auto", showGasSelector = true, classNa
 
   const starknet = variant === "starknet" || (variant === "auto" && selectedNetwork === "starknet");
   return (
-    <div className={`flex min-w-0 items-center rounded-lg border border-base-content/10 bg-base-200/80 ${className}`}>
+    <div className={`flex min-w-0 max-w-full items-center justify-self-end rounded-lg border border-base-content/10 bg-base-200/80 ${className}`}>
       {variant === "auto" && (
         <Suspense fallback={null}><QueryParamEffect name="network" onChange={syncNetwork} /></Suspense>
       )}
-      <div className="min-w-0 px-3 py-1.5">{starknet ? <StarknetWallet /> : <RainbowKitCustomConnectButton />}</div>
+      <div className="min-w-0 px-1.5 py-1 sm:px-3 sm:py-1.5">{starknet ? <StarknetWallet /> : <RainbowKitCustomConnectButton />}</div>
       {starknet && showGasSelector && (
         <div className="border-l border-base-content/10 px-2"><GasTokenSelector /></div>
       )}

@@ -3,6 +3,8 @@ import { track } from "~~/utils/analytics";
 import { FC, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Fuel } from "lucide-react";
+import { XMarkIcon } from "@heroicons/react/24/outline";
+import { PositionDialog } from "./common/PositionDialog";
 import { SegmentedActionBar } from "../common/SegmentedActionBar";
 import { TokenPill } from "../common/TokenDisplay";
 import type { Call } from "starknet";
@@ -12,7 +14,7 @@ import { useGasEstimate } from "~~/hooks/useGasEstimate";
 import type { Network } from "~~/hooks/useTokenBalance";
 import { useAccount as useStarkAccount } from "~~/hooks/useAccount";
 import formatPercentage from "~~/utils/formatPercentage";
-import { PositionManager } from "~~/utils/position";
+import { formatHealthFactor, type PositionManager } from "~~/utils/position";
 import {
   parseAmount,
   shouldShowInsufficientFunds,
@@ -22,61 +24,8 @@ import {
 // --- Shared types for position calculations ---
 type TokenAction = "Borrow" | "Deposit" | "Withdraw" | "Repay";
 
-interface PositionCalculationsInput {
-  action: TokenAction;
-  amount: string;
-  price: number;
-  position?: PositionManager;
-  hf?: number;
-  utilization?: number;
-  ltv?: number;
-}
-
-interface PositionCalculationsResult {
-  beforeHf: number;
-  beforeUtil: number;
-  beforeLtv: number;
-  afterHf: number;
-  afterLtv: number;
-}
-
-/**
- * Hook to calculate position metrics (health factor, utilization, LTV) before and after an action.
- * Extracts common logic used by both TokenActionModal and TokenActionCard.
- */
-function usePositionCalculations({
-  action,
-  amount,
-  price,
-  position,
-  hf = 1.9,
-  utilization = 65,
-  ltv = 75,
-}: PositionCalculationsInput): PositionCalculationsResult {
-  const parsed = parseFloat(amount || "0");
-
-  const beforePosition = useMemo(() => position ?? new PositionManager(0, 0), [position]);
-  const afterPosition = useMemo(
-    () => beforePosition.apply(action, parsed * price),
-    [beforePosition, action, parsed, price],
-  );
-
-  const beforeHf = position ? beforePosition.healthFactor() : hf;
-  const beforeUtil = position ? beforePosition.utilization() : utilization;
-  const beforeLtv = position ? beforePosition.loanToValue() : ltv;
-  const afterHf = position ? afterPosition.healthFactor() : hf;
-  const afterLtv = position ? afterPosition.loanToValue() : ltv;
-
-  // Override defaults for Deposit with no debt: HF = Infinity, LTV = 0%
-  const isDepositNoDebtFallback = action === "Deposit" && !position;
-
-  return {
-    beforeHf: isDepositNoDebtFallback ? Infinity : beforeHf,
-    beforeUtil,
-    beforeLtv: isDepositNoDebtFallback ? 0 : beforeLtv,
-    afterHf: isDepositNoDebtFallback ? Infinity : afterHf,
-    afterLtv: isDepositNoDebtFallback ? 0 : afterLtv,
-  };
+function formatLtv(value: number | null): string {
+  return value !== null && Number.isFinite(value) ? `${formatPercentage(value)}%` : "Unavailable";
 }
 
 /**
@@ -107,11 +56,11 @@ function calculateEffectiveMax(
   decimals: number,
   fallbackMax: bigint | undefined,
 ): bigint | undefined {
-  if (action !== "Borrow" || !position || !tokenUsdPrice) return fallbackMax;
-  const freeUsd = position.freeBorrowUsd();
-  if (freeUsd <= 0 || tokenUsdPrice === 0) return 0n;
-  const amount = Math.floor((freeUsd / tokenUsdPrice) * 10 ** decimals);
-  return BigInt(amount);
+  if (action !== "Borrow" || !position) return fallbackMax;
+  const capacity = position.freeBorrowTokens(tokenUsdPrice);
+  if (capacity === null || !Number.isFinite(capacity)) return fallbackMax;
+  const amount = BigInt(Math.floor(capacity * 10 ** decimals));
+  return fallbackMax !== undefined && fallbackMax < amount ? fallbackMax : amount;
 }
 
 // --- Shared hook for TokenActionModal and TokenActionCard state ---
@@ -121,7 +70,6 @@ interface UseTokenActionStateInput {
   before: number;
   position?: PositionManager;
   hf?: number;
-  utilization?: number;
   ltv?: number;
   max?: bigint;
 }
@@ -134,11 +82,10 @@ interface UseTokenActionStateResult {
   decimals: number;
   effectiveMax: bigint | undefined;
   afterValue: number;
-  beforeHfEffective: number;
-  beforeUtil: number;
-  beforeLtvEffective: number;
-  afterHfEffective: number;
-  afterLtvEffective: number;
+  beforeHfEffective: number | null;
+  beforeLtvEffective: number | null;
+  afterHfEffective: number | null;
+  afterLtvEffective: number | null;
 }
 
 /**
@@ -150,9 +97,8 @@ function useTokenActionState({
   token,
   before,
   position,
-  hf = 1.9,
-  utilization = 65,
-  ltv = 75,
+  hf,
+  ltv,
   max,
 }: UseTokenActionStateInput): UseTokenActionStateResult {
   const [amount, setAmount] = useState("");
@@ -160,21 +106,14 @@ function useTokenActionState({
   const price = token.usdPrice || 0;
   const decimals = token.decimals ?? 18;
 
-  const {
-    beforeHf: beforeHfEffective,
-    beforeUtil,
-    beforeLtv: beforeLtvEffective,
-    afterHf: afterHfEffective,
-    afterLtv: afterLtvEffective,
-  } = usePositionCalculations({
-    action,
-    amount,
-    price,
-    position,
-    hf,
-    utilization,
-    ltv,
-  });
+  const current = position?.previewRisk();
+  const beforeHfEffective = current?.healthFactor ?? hf ?? null;
+  const beforeLtvEffective = current?.ltv ?? ltv ?? null;
+  const projected = amount === "" || parsed === 0
+    ? { healthFactor: beforeHfEffective, ltv: beforeLtvEffective }
+    : position?.previewRisk(action, parsed, price);
+  const afterHfEffective = projected?.healthFactor ?? null;
+  const afterLtvEffective = projected?.ltv ?? null;
 
   const effectiveMax = useMemo(
     () => calculateEffectiveMax(action, position, token.usdPrice, decimals, max),
@@ -195,7 +134,6 @@ function useTokenActionState({
     effectiveMax,
     afterValue,
     beforeHfEffective,
-    beforeUtil,
     beforeLtvEffective,
     afterHfEffective,
     afterLtvEffective,
@@ -205,8 +143,8 @@ function useTokenActionState({
 // --- Shared component for After metrics grid ---
 export interface AfterMetricsGridProps {
   action: TokenAction;
-  afterHf: number;
-  afterLtv: number;
+  afterHf: number | null;
+  afterLtv: number | null;
   afterValue: number;
   tokenIcon: string;
   tokenName: string;
@@ -224,8 +162,8 @@ export const AfterMetricsGrid: FC<AfterMetricsGridProps> = ({
   tokenIcon,
   tokenName,
 }) => {
-  const hfTextColor = !Number.isFinite(afterHf)
-    ? "text-success"
+  const hfTextColor = afterHf === null
+    ? "text-base-content/60"
     : afterHf >= 4
       ? "text-success"
       : afterHf > 2
@@ -242,9 +180,9 @@ export const AfterMetricsGrid: FC<AfterMetricsGridProps> = ({
       </div>
       <div className="mt-1 grid grid-cols-3 items-center">
         <div className={`text-center ${hfTextColor}`}>
-          {Number.isFinite(afterHf) ? afterHf.toFixed(2) : "\u221e"}
+          {formatHealthFactor(afterHf)}
         </div>
-        <div className="border-base-300 border-l text-center">{formatPercentage(afterLtv)}%</div>
+        <div className="border-base-300 border-l text-center">{formatLtv(afterLtv)}</div>
         <div className="border-base-300 flex items-center justify-center gap-2 border-l">
           <TokenPill value={afterValue} icon={tokenIcon} name={tokenName} />
         </div>
@@ -294,9 +232,8 @@ const format = (num: number) => new Intl.NumberFormat("en-US", { maximumFraction
 
 // Display APY/APR consistently as percentages
 
-const HealthFactor = ({ value }: { value: number }) => {
-  const isFiniteValue = Number.isFinite(value);
-  const percent = isFiniteValue ? Math.min(100, Math.max(0, ((value - 1) / 3) * 100)) : 100;
+const HealthFactor = ({ value }: { value: number | null }) => {
+  const percent = value === null ? 0 : Math.min(100, Math.max(0, ((value - 1) / 3) * 100));
   const barStyle = useMemo(() => ({ width: `${percent}%` }), [percent]);
   return (
     <div className="flex flex-col text-xs">
@@ -305,15 +242,15 @@ const HealthFactor = ({ value }: { value: number }) => {
         <div className="bg-base-300 h-1.5 w-20 overflow-hidden rounded-full">
           <div className="bg-base-content/60 h-full rounded-full" style={barStyle} />
         </div>
-        <span className="text-base-content font-medium">{isFiniteValue ? value.toFixed(2) : "∞"}</span>
+        <span className="text-base-content font-medium">{formatHealthFactor(value)}</span>
       </div>
     </div>
   );
 };
 
 // Render a labeled bar with percentage for Loan To Value
-const LoanToValueBar = ({ value }: { value: number }) => {
-  const barStyle = useMemo(() => ({ width: `${value}%` }), [value]);
+const LoanToValueBar = ({ value }: { value: number | null }) => {
+  const barStyle = useMemo(() => ({ width: `${Math.min(100, value ?? 0)}%` }), [value]);
   return (
     <div className="flex flex-col text-xs">
       <span className="text-base-content/50 mb-1">Loan To Value</span>
@@ -321,7 +258,7 @@ const LoanToValueBar = ({ value }: { value: number }) => {
         <div className="bg-base-300 h-1.5 w-20 overflow-hidden rounded-full">
           <div className="bg-base-content/60 h-full rounded-full" style={barStyle} />
         </div>
-        <span className="text-base-content font-medium">{formatPercentage(value)}%</span>
+        <span className="text-base-content font-medium">{formatLtv(value)}</span>
       </div>
     </div>
   );
@@ -383,7 +320,7 @@ export const PercentInput: FC<{
     50: handleSetPercent50,
     100: handleSetPercent100,
   }), [handleSetPercent25, handleSetPercent50, handleSetPercent100]);
-  const usd = (parseFloat(amount || "0") * price).toFixed(2);
+  const usd = price > 0 ? (parseFloat(amount || "0") * price).toFixed(2) : null;
   return (
     <>
       <div className="relative">
@@ -412,15 +349,15 @@ export const PercentInput: FC<{
           ))}
         </div>
       </div>
-      <div className="mt-1 text-center text-xs opacity-70">≈ ${usd}</div>
+      <div className="mt-1 text-center text-xs opacity-70">{usd === null ? "USD price unavailable" : `≈ $${usd}`}</div>
     </>
   );
 };
 
 export const LeftMetrics: FC<{
-  hf: number;
-  utilization: number;
-  ltv: number;
+  hf: number | null;
+  utilization?: number | null;
+  ltv: number | null;
   metricLabel: string;
   metricValue: number;
   token: TokenInfo;
@@ -453,9 +390,8 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
   max,
   network,
   chainId,
-  hf = 1.9,
-  utilization = 65,
-  ltv = 75,
+  hf,
+  ltv,
   position,
   buildCalls,
   onConfirm,
@@ -472,7 +408,6 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
     effectiveMax,
     afterValue,
     beforeHfEffective,
-    beforeUtil,
     beforeLtvEffective,
     afterHfEffective,
     afterLtvEffective,
@@ -482,7 +417,6 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
     before,
     position,
     hf,
-    utilization,
     ltv,
     max,
   });
@@ -618,21 +552,24 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
     ];
   }, [txState, isActionComplete, action, network, handleConfirm, isConfirmDisabled, missingDecimals]);
 
+  if (!isOpen) return null;
+
   return (
-    <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
-      <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={handleClose} />
-      <div className="modal-box bg-base-100 border-base-300/50 relative max-w-2xl overflow-hidden rounded-xl border p-0">
+    <PositionDialog label={`${action} ${token.name}`} awaitingWallet={txState === "pending"} onClose={handleClose}>
+      <div className="modal-box bg-base-100 border-base-300/50 relative max-h-[90dvh] max-w-2xl overflow-y-auto rounded-xl border p-0">
+        <button type="button" aria-label="Close preview" onClick={handleClose} className="absolute right-2 top-2 z-10 rounded-lg p-2 text-base-content/70 hover:bg-base-200 focus-visible:outline">
+          <XMarkIcon aria-hidden="true" className="size-5" />
+        </button>
         <div className="flex flex-col md:flex-row">
           <LeftMetrics
             hf={beforeHfEffective}
-            utilization={beforeUtil}
             ltv={beforeLtvEffective}
             metricLabel={metricLabel}
             metricValue={before}
             token={token}
           />
           <div className="flex-1 space-y-4 p-5">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 md:pr-8">
               <div className="flex items-center gap-3">
                 <Image src={token.icon} alt={token.name} width={28} height={28} className="rounded-full" />
                 <h3 className="text-base-content text-lg font-semibold">
@@ -677,7 +614,7 @@ export const TokenActionModal: FC<TokenActionModalProps> = ({
           </div>
         </div>
       </div>
-    </dialog>
+    </PositionDialog>
   );
 };
 
@@ -693,9 +630,8 @@ export const TokenActionCard: FC<Omit<TokenActionModalProps, "isOpen" | "onClose
   balance,
   percentBase,
   max,
-  hf = 1.9,
-  utilization = 65,
-  ltv = 75,
+  hf,
+  ltv,
   position,
 }) => {
   // Use shared hook for common state and calculations
@@ -705,7 +641,6 @@ export const TokenActionCard: FC<Omit<TokenActionModalProps, "isOpen" | "onClose
     effectiveMax,
     afterValue,
     beforeHfEffective,
-    beforeUtil,
     beforeLtvEffective,
     afterHfEffective,
     afterLtvEffective,
@@ -715,7 +650,6 @@ export const TokenActionCard: FC<Omit<TokenActionModalProps, "isOpen" | "onClose
     before,
     position,
     hf,
-    utilization,
     ltv,
     max,
   });
@@ -737,7 +671,6 @@ export const TokenActionCard: FC<Omit<TokenActionModalProps, "isOpen" | "onClose
       <div className="flex flex-col md:flex-row">
         <LeftMetrics
           hf={beforeHfEffective}
-          utilization={beforeUtil}
           ltv={beforeLtvEffective}
           metricLabel={metricLabel}
           metricValue={before}

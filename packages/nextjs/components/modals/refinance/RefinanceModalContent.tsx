@@ -1,4 +1,5 @@
-import React, { FC, ReactNode, useCallback, useMemo } from "react";
+import React, { FC, ReactNode, useMemo } from "react";
+import { PositionDialog } from "../common/PositionDialog";
 import { ErrorDisplay } from "../../common/ErrorDisplay";
 import {
   DebtSection,
@@ -80,6 +81,7 @@ export type RefinanceModalContentProps = {
   setTempIsMax: (value: boolean) => void;
   onCollateralTileClick: (address: string) => void;
   onAddCollateral: (address: string, balance: number) => void;
+  onRemoveCollateral?: (address: string) => void;
   disableCollateralSelection?: boolean;
   preSelectedCollaterals?: Array<{
     token: string;
@@ -157,15 +159,6 @@ export const RefinanceModalContent: FC<RefinanceModalContentProps> = (props) => 
     apiProbes,
   } = props;
 
-  // Handlers for backdrop and close button
-  const handleBackdropClick = useCallback(() => {
-    onClose();
-  }, [onClose]);
-
-  const handleCloseClick = useCallback(() => {
-    onClose();
-  }, [onClose]);
-
   // Build context value from props for backwards compatibility
   const contextValue = useMemo(() => {
     const builderProps: RefinanceContextBuilderProps = {
@@ -211,6 +204,7 @@ export const RefinanceModalContent: FC<RefinanceModalContentProps> = (props) => 
       setTempIsMax: props.setTempIsMax,
       onCollateralTileClick: props.onCollateralTileClick,
       onAddCollateral: props.onAddCollateral,
+      onRemoveCollateral: props.onRemoveCollateral,
       disableCollateralSelection: props.disableCollateralSelection,
       preSelectedCollaterals: props.preSelectedCollaterals,
       getUsdValue: props.getUsdValue,
@@ -241,23 +235,26 @@ export const RefinanceModalContent: FC<RefinanceModalContentProps> = (props) => 
     return buildRefinanceContextValue(builderProps);
   }, [props]);
 
+  if (!isOpen) return null;
+
   return (
-    <dialog className={`modal ${isOpen ? "modal-open" : ""}`}>
-      <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={handleBackdropClick} />
-      <div className="modal-box bg-base-100 border-base-300/50 relative flex max-h-[90vh] max-w-2xl flex-col rounded-xl border p-5">
+    <PositionDialog label="Refinance debt" awaitingWallet={props.isSubmitting} onClose={onClose}>
+      <div className="modal-box bg-base-100 border-base-300/50 relative flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden rounded-xl border p-4 sm:p-5">
         {/* Header */}
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base-content text-lg font-semibold">Refinance Position</h3>
+          <h3 className="text-base-content text-lg font-semibold">Refinance debt</h3>
           <button
+            type="button"
+            aria-label="Close refinance preview"
             className="text-base-content/40 hover:text-base-content hover:bg-base-200 rounded-lg p-1.5 transition-colors"
-            onClick={handleCloseClick}
+            onClick={onClose}
           >
             &#x2715;
           </button>
         </div>
 
         <RefinanceProvider value={contextValue}>
-          <div className="space-y-4 overflow-y-auto">
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
             {/* Invisible price probes (debt + collaterals) */}
             {apiProbes}
 
@@ -288,11 +285,12 @@ export const RefinanceModalContent: FC<RefinanceModalContentProps> = (props) => 
               <ErrorDisplay message={errorMessage} size="sm" />
             )}
 
-            {/* Actions Footer - uses context */}
+          </div>
+          <div className="mt-3 shrink-0 border-t border-base-content/10">
             <ActionsFooter />
           </div>
         </RefinanceProvider>
       </div>
-    </dialog>
+    </PositionDialog>
   );
 };

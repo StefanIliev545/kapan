@@ -1,63 +1,65 @@
-import React from "react";
-import { formatCurrency } from "~~/utils/formatNumber";
+import { formatCurrency, formatCurrencyCompact } from "~~/utils/formatNumber";
 
 interface DashboardMetricsProps {
   netWorth: number;
   totalSupply: number;
   totalDebt: number;
   isLoading?: boolean;
+  connected?: boolean;
+  networkName?: string;
   loadedSources?: number;
   expectedSources?: number;
 }
 
-export const DashboardMetrics: React.FC<DashboardMetricsProps> = ({
+export function DashboardMetrics({
   netWorth,
   totalSupply,
   totalDebt,
   isLoading = false,
+  connected = true,
+  networkName,
   loadedSources = 0,
   expectedSources = 0,
-}) => {
-  if (isLoading) {
-    return (
-      <div className="flex items-center gap-4">
-        {[1, 2, 3].map(i => (
-          <div key={i} className="flex items-center gap-1.5">
-            <div className="bg-base-content/5 h-3 w-10 animate-pulse rounded" />
-            <div className="bg-base-content/10 h-4 w-16 animate-pulse rounded" />
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  const amountsUnavailable = expectedSources > 0 && loadedSources === 0 && totalSupply === 0 && totalDebt === 0;
+}: DashboardMetricsProps) {
+  const partial = loadedSources < expectedSources;
+  const unavailable = !connected || isLoading || (partial && loadedSources === 0 && totalSupply === 0 && totalDebt === 0);
   const metrics = [
-    { label: "Net", value: netWorth, color: netWorth >= 0 ? "text-success" : "text-error" },
-    { label: "Supply", value: totalSupply, color: "text-success" },
-    { label: "Debt", value: totalDebt, color: "text-error" },
+    { label: "Net value", value: netWorth },
+    { label: "Assets", value: totalSupply },
+    { label: "Debt", value: totalDebt },
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-4" aria-live="polite">
-      {metrics.map((metric, i) => (
-        <React.Fragment key={metric.label}>
-          {i > 0 && <span className="text-base-content/10 hidden sm:inline">|</span>}
-          <div className="flex items-center gap-1.5">
-            <span className="text-base-content/35 text-[10px] font-medium uppercase tracking-wider">
-              {metric.label}
-            </span>
-            <span className={`font-mono text-sm font-semibold tabular-nums ${metric.color}`}>
-              {amountsUnavailable ? "—" : formatCurrency(metric.value)}
-            </span>
+    <section aria-label={networkName ? `${networkName} portfolio totals` : "Portfolio totals"}>
+      <dl className="bg-base-200 border-base-300 grid grid-cols-3 divide-x divide-base-300 rounded-lg border py-3">
+        {metrics.map(({ label, value }) => (
+          <div key={label} className="min-w-0 px-3 sm:px-5">
+            <dt className="text-base-content/75 text-xs">{label}</dt>
+            <dd className="mt-1 break-words font-mono text-lg font-semibold leading-tight tabular-nums sm:text-2xl">
+              {unavailable ? "—" : Math.abs(value) < 10_000 ? formatCurrency(value) : (
+                <>
+                  <span className="sm:hidden" aria-hidden="true">{formatCurrencyCompact(value)}</span>
+                  <span className="sr-only sm:not-sr-only">{formatCurrency(value)}</span>
+                </>
+              )}
+            </dd>
           </div>
-        </React.Fragment>
-      ))}
-      {expectedSources > 0 && loadedSources < expectedSources && (
-        <span className="border-warning/20 bg-warning/10 text-warning px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
-          {amountsUnavailable ? "Balances unavailable" : "Partial totals"} · {loadedSources}/{expectedSources} sources complete
-        </span>
+        ))}
+      </dl>
+      <p className="text-base-content/75 mt-2 text-xs">
+        {networkName && <strong>{networkName}. </strong>}
+        {connected
+          ? networkName === "Starknet"
+            ? "Assets include reported deposits and collateral. Net value deducts debt."
+            : "Assets include shown wallet holdings, deposits, collateral and liquidity positions. Net value deducts debt."
+          : "Connect a wallet to see your balances on this network."}
+      </p>
+      {connected && partial && (
+        <p role="status" className="text-base-content/75 mt-1 text-xs">
+          {isLoading ? "No confirmed balances" : unavailable ? "Balances unavailable" : "Partial totals"}
+          {" · "}{loadedSources} of {expectedSources} sources complete
+        </p>
       )}
-    </div>
+    </section>
   );
-};
+}

@@ -11,6 +11,7 @@ import { useToggle } from "~~/hooks/useModal";
 import { useWalletConnection } from "~~/hooks/useWalletConnection";
 import formatPercentage from "~~/utils/formatPercentage";
 import { formatCurrencyCompact } from "~~/utils/formatNumber";
+import { projectionDays } from "~~/utils/netYield";
 import { isPTToken } from "~~/hooks/usePendlePTYields";
 import { PharosGradeBadge } from "./PharosGradeBadge";
 import { TokenSymbolDisplay } from "./TokenSymbolDisplay";
@@ -124,6 +125,7 @@ export interface BasePositionProps {
   networkType: "evm" | "starknet";
   currentRate: number;
   rateUnavailable?: boolean;
+  yieldMaturity?: Date;
 
   // Position type for display purposes
   positionType: "supply" | "borrow";
@@ -282,14 +284,10 @@ function buildStatColumns(opts: {
   rateLabel: string;
   currentRate: number;
   rateUnavailable?: boolean;
-  /** 30-day projected yield in USD */
-  yield30dUsd: number;
-  /** 30-day projected yield in raw token units */
-  yield30dRaw: number;
-  /** Token symbol for the raw yield tooltip */
-  tokenName: string;
-  /** Whether this is a borrow/cost position (yield is negative) */
-  isNegative: boolean;
+  estimateLabel: string;
+  formattedEstimate: string;
+  estimateColor: string;
+  tokenEstimate: string | null;
   /** Skip the rate (APY/APR) + 30D-yield columns — for positions where they don't apply
    *  (e.g. Uniswap LP, whose yield is fees, surfaced via extraStats instead). */
   hideRateColumns: boolean;
@@ -326,25 +324,18 @@ function buildStatColumns(opts: {
       ),
     });
 
-    // 30-day projected yield with raw token tooltip on hover
-    const yieldColorClass = opts.yield30dUsd === 0
-      ? "text-base-content/70"
-      : opts.isNegative ? "text-error" : "text-success";
-    const signPrefix = opts.isNegative && opts.yield30dUsd !== 0 ? "-" : "";
-    const rawYieldFormatted = Math.abs(opts.yield30dRaw).toLocaleString(undefined, { maximumFractionDigits: 4 });
-
     columns.push({
       key: "30d-yield",
       content: (
         <>
-          <div className="text-base-content/70 mb-0.5 text-[10px] font-medium uppercase tracking-widest">30D Yield</div>
+          <div className="text-base-content/70 mb-0.5 text-[10px] font-medium uppercase tracking-widest">{opts.estimateLabel}</div>
           <div className="group/yield relative cursor-help">
-            <div className={`font-mono text-xs font-semibold tabular-nums ${yieldColorClass}`}>
-              {opts.yield30dUsd === 0 ? "—" : `${signPrefix}${formatCurrencyCompact(Math.abs(opts.yield30dUsd))}`}
+            <div className={`font-mono text-xs font-semibold tabular-nums ${opts.estimateColor}`}>
+              {opts.formattedEstimate}
             </div>
-            {opts.yield30dUsd !== 0 && (
+            {opts.tokenEstimate && (
               <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover/yield:opacity-100">
-                {signPrefix}{rawYieldFormatted} {opts.tokenName}
+                {opts.tokenEstimate}
               </span>
             )}
           </div>
@@ -381,6 +372,7 @@ export const BasePosition: FC<BasePositionProps> = ({
   networkType,
   currentRate,
   rateUnavailable,
+  yieldMaturity,
   positionType,
   rateLabel = positionType === "supply" ? "APY" : "APR",
   containerClassName,
@@ -426,9 +418,17 @@ export const BasePosition: FC<BasePositionProps> = ({
   const normalizedTokenBal = typeof tokenBalance === "bigint" ? tokenBalance : BigInt(tokenBalance || 0);
   const tokenAmountNum = Number(normalizedTokenBal) / (10 ** (tokenDecimals ?? 18));
   const tokenPriceUsd = tokenPrice ? Number(tokenPrice) / 1e8 : 0;
-  const balanceUsdForYield = tokenAmountNum * tokenPriceUsd;
-  const yield30dUsd = balanceUsdForYield * (currentRate / 100) * (30 / 365);
-  const yield30dRaw = tokenAmountNum * (currentRate / 100) * (30 / 365);
+  const days = projectionDays(30, yieldMaturity);
+  const isBorrow = positionType === "borrow";
+  const estimateLabel = isBorrow ? "Est. 30d cost" : days < 30 ? "Est. to maturity" : "Est. 30d yield";
+  const projectedTokens = tokenAmountNum * (isBorrow ? Math.abs(currentRate) : currentRate) / 100 * (days / 365);
+  const hasRate = !rateUnavailable && Number.isFinite(projectedTokens);
+  const projectedUsd = hasRate && tokenPriceUsd > 0 ? projectedTokens * tokenPriceUsd : null;
+  const formattedEstimate = projectedUsd === null ? "—" : formatCurrencyCompact(projectedUsd);
+  const estimateColor = !projectedUsd ? "text-base-content/70" : isBorrow || projectedUsd < 0 ? "text-error" : "text-success";
+  const tokenEstimate = hasRate
+    ? `${projectedTokens.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${name}`
+    : null;
 
   // Toggle expanded state - memoized to avoid recreation on every render
   const toggleExpanded = useCallback((e: React.MouseEvent) => {
@@ -477,10 +477,10 @@ export const BasePosition: FC<BasePositionProps> = ({
     rateLabel,
     rateUnavailable,
     currentRate,
-    yield30dUsd,
-    yield30dRaw,
-    tokenName: name,
-    isNegative: isNegativeBalance,
+    estimateLabel,
+    formattedEstimate,
+    estimateColor,
+    tokenEstimate,
     hideRateColumns,
     extraStats,
   });
@@ -551,9 +551,9 @@ export const BasePosition: FC<BasePositionProps> = ({
             {/* 30D yield - hidden on very narrow screens */}
             {!hideRateColumns && (
               <div className="hidden flex-col items-center text-center min-[400px]:flex">
-                <div className="text-base-content/70 text-[8px] font-medium uppercase tracking-widest">30D</div>
-                <div className={`font-mono text-[11px] font-semibold tabular-nums ${yield30dUsd === 0 ? "text-base-content/70" : isNegativeBalance ? "text-error" : "text-success"}`}>
-                  {yield30dUsd === 0 ? "—" : `${isNegativeBalance ? "-" : ""}${formatCurrencyCompact(Math.abs(yield30dUsd))}`}
+                <div className="text-base-content/70 text-[8px] font-medium uppercase tracking-widest">{estimateLabel}</div>
+                <div className={`font-mono text-[11px] font-semibold tabular-nums ${estimateColor}`}>
+                  {formattedEstimate}
                 </div>
               </div>
             )}

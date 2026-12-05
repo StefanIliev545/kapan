@@ -69,7 +69,7 @@ export function useEulerMarketSupport({
     console.log("[useEulerMarketSupport] collateralAddresses:", collateralAddresses);
     console.log("[useEulerMarketSupport] collateralSymbols:", collateralSymbols);
 
-    if (!allVaults || !loanTokenAddress) {
+    if (!enabled || error || !allVaults || !loanTokenAddress) {
       console.log("[useEulerMarketSupport] Early return - no vaults or no loanToken");
       return { supportedCollaterals: {}, vaultsByCollateral: {}, allVaultsForLoanToken: [] };
     }
@@ -102,10 +102,10 @@ export function useEulerMarketSupport({
       );
 
       console.log("[useEulerMarketSupport] Checking collateral:", symbol, "addr:", addr, "matchingVaults:", matchingVaults.length);
+      supported[addr] = matchingVaults.length > 0;
       if (matchingVaults.length > 0) {
         console.log("[useEulerMarketSupport] Found vaults for", symbol, ":", matchingVaults.map(v => ({ address: v.address, symbol: v.symbol, collaterals: v.collaterals.map(c => ({ symbol: c.tokenSymbol, addr: c.tokenAddress })) })));
         byCollateral[addr] = matchingVaults;
-        supported[addr] = true;
       }
     }
     console.log("[useEulerMarketSupport] Final result - supported:", Object.keys(supported), "byCollateral keys:", Object.keys(byCollateral));
@@ -120,7 +120,7 @@ export function useEulerMarketSupport({
       vaultsByCollateral: byCollateral,
       allVaultsForLoanToken: vaultsWithMatchingLoan,
     };
-  }, [allVaults, loanTokenAddress, collateralAddresses, collateralSymbols]);
+  }, [enabled, error, allVaults, loanTokenAddress, collateralAddresses, collateralSymbols]);
 
   return {
     supportedCollaterals,

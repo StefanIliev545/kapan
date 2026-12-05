@@ -185,7 +185,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
             <div className="flex flex-1 flex-wrap items-center justify-around gap-y-3">
               {/* Net Balance */}
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
-                <span className="label-text-xs-semibold">Balance</span>
+                <span className="label-text-xs-semibold">Net value</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netBalanceUsd >= 0 ? "text-success" : "text-error"}`}>
                   {valuationUnavailable ? "Unavailable" : formatCurrency(netBalanceUsd)}
                 </span>
@@ -193,7 +193,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
 
               {/* 30D Yield */}
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
-                <span className="label-text-xs-semibold">30D Yield</span>
+                <span className="label-text-xs-semibold">Est. net yield (30d)</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netYield30d >= 0 ? "text-success" : "text-error"}`}>
                   {valuationUnavailable ? "—" : formatCurrency(netYield30d)}
                 </span>
@@ -201,7 +201,7 @@ export const VesuMarketSection: FC<VesuMarketSectionProps> = ({
 
               {/* Net APY */}
               <div className="hover:bg-base-200/30 group flex flex-col items-center gap-1 rounded-lg px-3 py-1 transition-colors">
-                <span className="label-text-xs-semibold">Net APY</span>
+                <span className="label-text-xs-semibold">Net annual rate</span>
                 <span className={`font-mono text-sm font-bold tabular-nums tracking-tight ${netApyPercent == null ? "text-base-content/40" : netApyPercent >= 0 ? "text-success" : "text-error"}`}>
                   {valuationUnavailable || netApyPercent == null ? "—" : formatSignedPercentage(netApyPercent)}
                 </span>

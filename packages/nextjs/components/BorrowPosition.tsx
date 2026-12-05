@@ -273,6 +273,8 @@ function buildActions(params: ActionBuilderParams): SegmentedAction[] {
 
 // BorrowPositionProps extends ProtocolPosition but can add borrow-specific props
 export type BorrowPositionProps = ProtocolPosition & {
+  /** Render these same wallet actions in a shared market control while keeping the position modals mounted. */
+  renderPosition?: (actions: SegmentedAction[]) => React.ReactNode;
   protocolName: string;
   networkType: "evm" | "starknet";
   chainId?: number;
@@ -366,6 +368,7 @@ export const BorrowPosition: FC<BorrowPositionProps> = ({
   actionsDisabledReason,
   containerClassName,
   hideBalanceColumn = false,
+  renderPosition,
   availableActions,
   afterInfoContent,
   renderName,
@@ -545,51 +548,53 @@ export const BorrowPosition: FC<BorrowPositionProps> = ({
 
   return (
     <>
-      <BasePosition
-        // Token info
-        icon={icon}
-        name={name}
-        tokenAddress={tokenAddress}
-        tokenPrice={tokenPrice}
-        tokenDecimals={tokenDecimals}
-        tokenBalance={tokenBalanceBn}
-        // Protocol info
-        protocolName={protocolName}
-        networkType={networkType}
-        currentRate={currentRate}
-        rateUnavailable={rateUnavailable}
-        // Position type
-        positionType="borrow"
-        rateLabel={rateLabel ?? "APR"}
-        // UI customization
-        containerClassName={containerClassName}
-        hideBalanceColumn={hideBalanceColumn}
-        infoButton={customInfoButton}
-        afterInfoContent={afterInfoContent}
-        renderName={renderName}
-        showInfoDropdown={showInfoDropdown}
-        showExpandIndicator={true}
-        defaultExpanded={defaultExpanded}
-        suppressDisabledMessage={suppressDisabledMessage}
-        // Actions
-        actionsDisabled={actionsDisabled}
-        actionsDisabledReason={actionsDisabledReason}
-        extraActions={extraActions}
-        // Controlled expansion
-        controlledExpanded={controlledExpanded}
-        onToggleExpanded={onToggleExpanded}
-        // Action bar
-        actions={actions}
-        // Optimal rate override for demo
-        optimalRateOverride={demoOptimalOverride}
-        // Balance display
-        balanceClassName="text-error"
-        isNegativeBalance={true}
-        showNoBalanceLabel={showNoDebtLabel}
-        noBalanceText="No debt"
-        // ADL protected status
-        adlProtected={adlProtected}
-      />
+      {renderPosition ? renderPosition(actions) : (
+        <BasePosition
+          // Token info
+          icon={icon}
+          name={name}
+          tokenAddress={tokenAddress}
+          tokenPrice={tokenPrice}
+          tokenDecimals={tokenDecimals}
+          tokenBalance={tokenBalanceBn}
+          // Protocol info
+          protocolName={protocolName}
+          networkType={networkType}
+          currentRate={currentRate}
+          rateUnavailable={rateUnavailable}
+          // Position type
+          positionType="borrow"
+          rateLabel={rateLabel ?? "APR"}
+          // UI customization
+          containerClassName={containerClassName}
+          hideBalanceColumn={hideBalanceColumn}
+          infoButton={customInfoButton}
+          afterInfoContent={afterInfoContent}
+          renderName={renderName}
+          showInfoDropdown={showInfoDropdown}
+          showExpandIndicator={true}
+          defaultExpanded={defaultExpanded}
+          suppressDisabledMessage={suppressDisabledMessage}
+          // Actions
+          actionsDisabled={actionsDisabled}
+          actionsDisabledReason={actionsDisabledReason}
+          extraActions={extraActions}
+          // Controlled expansion
+          controlledExpanded={controlledExpanded}
+          onToggleExpanded={onToggleExpanded}
+          // Action bar
+          actions={actions}
+          // Optimal rate override for demo
+          optimalRateOverride={demoOptimalOverride}
+          // Balance display
+          balanceClassName="text-error"
+          isNegativeBalance={true}
+          showNoBalanceLabel={showNoDebtLabel}
+          noBalanceText="No debt"
+          // ADL protected status
+          adlProtected={adlProtected}
+        />
+      )}
 
       {/* Collateral View (if provided) - Only visible when expanded */}
       {collateralView && (controlledExpanded ?? defaultExpanded) && collateralContent}

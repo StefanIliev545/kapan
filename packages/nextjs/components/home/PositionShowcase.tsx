@@ -65,7 +65,7 @@ function ProtocolSummary({ protocol }: { protocol: keyof typeof protocols }) {
           <dd className={styles.gain}>{values.balance}</dd>
         </div>
         <div>
-          <dt>30D yield</dt>
+          <dt>Est. net (30d)</dt>
           <dd className={yieldClass}>{values.yield}</dd>
         </div>
         <div>
@@ -187,7 +187,7 @@ function DashboardPreview() {
                     LTV <b className={styles.warn}>89.7%</b> / 92%
                   </span>
                   <span>
-                    30D <b className={styles.gain}>$241.28</b>
+                    Est. net (30d) <b className={styles.gain}>$241.28</b>
                   </span>
                 </span>
                 <span className={styles.chevron} aria-hidden="true">

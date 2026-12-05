@@ -3,6 +3,7 @@ import { createPublicClient, http, Address, Hex, Chain } from "viem";
 import { base, arbitrum } from "viem/chains";
 import deployedContracts from "~~/contracts/deployedContracts";
 import { MORPHO_GRAPHQL_API } from "~~/utils/constants";
+import { getMorphoGatewayHealthFactor } from "~~/utils/morpho/positionRisk";
 import { normalizeMorphoAsset, readMorphoGraphQLItems } from "~~/utils/morpho/graphql";
 
 // ============ Types ============
@@ -49,6 +50,7 @@ interface MorphoPosition {
   supplyAssetsRaw: string;
   borrowAssetsRaw: string;
   collateralRaw: string;
+  collateralValueInLoanUnits?: string;
   healthFactor: number | null;
 }
 
@@ -118,7 +120,6 @@ function normalizePosition(pos: OnChainPosition): OnChainPositionObject {
 // ============ Constants ============
 
 const BATCH_SIZE = 100; // Markets per on-chain call
-const MAX_HEALTH_FACTOR = BigInt("0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 
 // Chain configurations
 const CHAIN_CONFIG: Record<number, { chain: Chain; rpcUrl?: string }> = {
@@ -315,12 +316,6 @@ function convertOnChainToPosition(
     return null;
   }
 
-  let healthFactor: number | null = null;
-  const hf = BigInt(pos.healthFactor || 0);
-  if (hf !== MAX_HEALTH_FACTOR && borrowBalance > 0n) {
-    healthFactor = Number(hf) / 1e18;
-  }
-
   return {
     market,
     supplyShares: "0",
@@ -331,7 +326,9 @@ function convertOnChainToPosition(
     supplyAssetsRaw: supplyBalance.toString(),
     borrowAssetsRaw: borrowBalance.toString(),
     collateralRaw: collateralBalance.toString(),
-    healthFactor,
+    // The deployed view denominates collateralValueUsd in raw loan-token units.
+    collateralValueInLoanUnits: pos.collateralValueUsd?.toString(),
+    healthFactor: getMorphoGatewayHealthFactor(pos),
   };
 }
 

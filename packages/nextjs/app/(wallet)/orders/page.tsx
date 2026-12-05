@@ -2,11 +2,13 @@
 
 import { useMemo, useCallback } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useAccount, useChainId } from "wagmi";
 import { type Address } from "viem";
 import { useTokenInfo } from "~~/hooks/useTokenInfo";
 import { tokenNameToLogo, PROTOCOL_ICONS } from "~~/contracts/externalContracts";
 import { timeAgo } from "~~/utils/deadline";
+import { CHAIN_ID_TO_NETWORK_ID } from "~~/utils/networkLogos";
 import { truncateAddress } from "~~/utils/address";
 import {
   useConditionalOrders,
@@ -176,74 +178,50 @@ export default function OrdersPage() {
   const completedOrders = orders.filter(o => o.context.status === ConditionalOrderStatus.Completed);
   const cancelledOrders = orders.filter(o => o.context.status === ConditionalOrderStatus.Cancelled);
 
-  const handleBack = useCallback(() => {
-    window.history.back();
-  }, []);
-
-  if (!userAddress) {
-    return (
-      <div className="min-h-screen px-4 py-12 md:px-8 lg:px-16">
-        <div className="mx-auto max-w-5xl py-20 text-center">
-          <h1 className="mb-4 text-3xl font-bold">Orders</h1>
-          <p className="text-base-content/50">Connect your wallet to view your orders</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAvailable) {
-    return (
-      <div className="min-h-screen px-4 py-12 md:px-8 lg:px-16">
-        <div className="mx-auto max-w-5xl py-20 text-center">
-          <h1 className="mb-4 text-3xl font-bold">Orders</h1>
-          <p className="text-base-content/60">{isLoading ? "Checking order availability…" : isError ? "Could not read the order manager on this network." : "Conditional orders are unavailable on this chain."}</p>
-        </div>
-      </div>
-    );
-  }
+  const network = CHAIN_ID_TO_NETWORK_ID[chainId];
+  const positionsHref = network ? `/app?network=${network}` : "/app";
+  const canListOrders = Boolean(userAddress && isAvailable);
 
   return (
-    <div className="min-h-screen px-4 py-8 md:px-8 lg:px-16">
+    <div className="px-4 py-8 sm:px-6 sm:py-12">
       <div className="mx-auto max-w-5xl">
-        {/* Header */}
-        <div className="mb-8">
-          <button
-            onClick={handleBack}
-            className="text-base-content/50 hover:text-base-content mb-6 inline-flex items-center gap-2 text-sm transition-colors"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-            Back
-          </button>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold">Your Orders</h1>
-              <p className="text-base-content/50 mt-1">
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">Orders</h1>
+            {canListOrders && orders.length > 0 && (
+              <p className="text-base-content/70 mt-1 text-sm">
                 {orders.length} total · {activeOrders.length} active
               </p>
-            </div>
-            <button
-              onClick={() => refetch()}
-              disabled={isLoading}
-              className="hover:bg-base-200 rounded-lg p-2 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className={`text-base-content/50 size-5${isLoading ? ' animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            )}
+          </div>
+          {canListOrders && (
+            <button type="button" onClick={() => refetch()} disabled={isLoading}
+              className="btn btn-ghost btn-sm gap-2" aria-label="Refresh orders">
+              <svg aria-hidden="true" className={`size-4 ${isLoading ? "animate-spin" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
+              Refresh
             </button>
-          </div>
+          )}
         </div>
 
-        {isLoading && orders.length === 0 ? (
-          <LoadingOverlay size="lg" label="Loading orders..." />
+        {!userAddress ? (
+          <p className="text-base-content/75">Connect an EVM wallet to see its conditional orders on the selected network.</p>
+        ) : !isAvailable ? (
+          <p role={isError ? "alert" : "status"} className="text-base-content/75">
+            {isLoading ? "Checking order availability…" : isError ? "Could not read the order manager on this network." : "Conditional orders are unavailable on this network."}
+          </p>
+        ) : isLoading && orders.length === 0 ? (
+          <LoadingOverlay size="lg" label="Loading orders…" />
         ) : isError && orders.length === 0 ? (
           <p role="alert" className="py-12 text-center">Order history could not be loaded. Use Refresh to try again.</p>
         ) : orders.length === 0 ? (
-          <div className="py-20 text-center">
-            <p className="text-base-content/50 text-lg">No orders found</p>
-            <p className="text-base-content/40 mt-2 text-sm">Create an ADL or Auto-Leverage order from a position</p>
+          <div className="border-base-content/15 rounded-xl border px-5 py-12 text-center">
+            <h2 className="text-xl font-semibold">No orders on this network yet</h2>
+            <p className="text-base-content/75 mx-auto mt-2 max-w-md text-sm leading-relaxed">
+              Open a supported position to set a limit price or adjust leverage automatically when your loan-to-value ratio reaches a threshold.
+            </p>
+            <Link href={positionsHref} className="btn btn-primary btn-sm mt-5">Choose a position</Link>
           </div>
         ) : (
           <div className="space-y-8">

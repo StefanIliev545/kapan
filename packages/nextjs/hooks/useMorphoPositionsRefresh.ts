@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { zeroAddress } from "viem";
 import { useAccount } from "wagmi";
 import { useScaffoldReadContract } from "~~/hooks/scaffold-eth/useScaffoldReadContract";
+import { isolatedMarketRisk } from "~~/utils/position";
+import { getMorphoGatewayHealthFactor, getMorphoMarketRisk } from "~~/utils/morpho/positionRisk";
 import type { AllowedChainIds } from "~~/utils/scaffold-eth";
 import type { MorphoMarket, MorphoPositionRow } from "./useMorphoLendingPositions";
 import { createMorphoContext } from "./useMorphoLendingPositions";
@@ -103,16 +105,13 @@ export function useMorphoPositionsRefresh(
         const collateralBalanceUsd = collateralBalanceNum * collateralPriceUsd;
         const borrowBalanceUsd = borrowBalanceNum * loanPriceUsd;
 
-        // LTV calculation
-        const lltv = Number(market.lltv) / 1e18;
-        const currentLtv: number | null = (collateralBalanceUsd > 0 && borrowBalanceUsd > 0)
-          ? (borrowBalanceUsd / collateralBalanceUsd) * 100
-          : null;
-
-        // Health factor from contract (in 18 decimals, 1e18 = 1.0)
-        const healthFactor = pos.healthFactor === BigInt("0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
-          ? null
-          : Number(pos.healthFactor) / 1e18;
+        const marketRisk = getMorphoMarketRisk({
+          collateralBalance, collateralDecimals, borrowBalance, borrowDecimals: loanDecimals,
+          lltv: context.lltv,
+          collateralValueInLoanUnits: pos.collateralValueUsd,
+          healthFactor: getMorphoGatewayHealthFactor(pos),
+        });
+        const { ltv: currentLtv, healthFactor } = isolatedMarketRisk(marketRisk);
 
         return {
           key: market.uniqueKey,
@@ -130,7 +129,8 @@ export function useMorphoPositionsRefresh(
           borrowDecimals: loanDecimals,
           supplyApy: market.state.supplyApy * 100, // Keep from market data
           borrowApy: market.state.borrowApy * 100, // Keep from market data
-          lltv: lltv * 100,
+          marketRisk,
+          lltv: marketRisk.liquidationLtv * 100,
           currentLtv,
           healthFactor,
           isHealthy: pos.isHealthy,

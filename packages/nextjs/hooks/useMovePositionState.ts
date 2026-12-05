@@ -90,14 +90,7 @@ export const useMovePositionState = (isOpen: boolean) => {
     tempAmount,
     setTempAmount,
     tempIsMax,
-    setTempIsMax: useCallback((value: boolean) => {
-      setTempIsMaxState(value);
-      if (expandedCollateral) {
-        setCollateralIsMaxMap(prev =>
-          prev[expandedCollateral] === value ? prev : { ...prev, [expandedCollateral]: value },
-        );
-      }
-    }, [expandedCollateral]),
+    setTempIsMax: setTempIsMaxState,
     addedCollaterals,
     setAddedCollaterals,
     collateralIsMaxMap,
@@ -123,9 +116,9 @@ export const useMovePositionState = (isOpen: boolean) => {
     onCollateralTileClick: useCallback((address: string) => {
       const key = addrKey(address);
       setExpandedCollateral(prev => (prev === key ? null : key));
-      setTempAmount("");
-      setTempIsMaxState(false);
-    }, []),
+      setTempAmount(addedCollaterals[key] ?? "");
+      setTempIsMaxState(collateralIsMaxMap[key] ?? false);
+    }, [addedCollaterals, collateralIsMaxMap]),
 
     onAddCollateral: useCallback((address: string, balance: number) => {
       const key = addrKey(address);
@@ -146,6 +139,7 @@ export const useMovePositionState = (isOpen: boolean) => {
 
     onRemoveCollateral: useCallback((address: string) => {
       const key = addrKey(address);
+      setExpandedCollateral(current => current === key ? null : current);
       setAddedCollaterals(prev => {
         const newCollaterals = { ...prev };
         delete newCollaterals[key];

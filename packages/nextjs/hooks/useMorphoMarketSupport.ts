@@ -42,7 +42,7 @@ export function useMorphoMarketSupport({
 
   // Filter and group markets by collateral
   const { supportedCollaterals, marketsByCollateral, allMarketsForLoanToken } = useMemo(() => {
-    if (!allMarkets || !loanTokenAddress) {
+    if (!enabled || error || !allMarkets || !loanTokenAddress) {
       return { supportedCollaterals: {}, marketsByCollateral: {}, allMarketsForLoanToken: [] };
     }
 
@@ -61,7 +61,7 @@ export function useMorphoMarketSupport({
 
     // Group by collateral
     const byCollateral: Record<string, MorphoMarket[]> = {};
-    const supported: Record<string, boolean> = {};
+    const supported: Record<string, boolean> = Object.fromEntries(Array.from(collateralSet, address => [address, false]));
 
     for (const market of relevantMarkets) {
       // collateralAsset is guaranteed to exist due to filter above
@@ -82,7 +82,7 @@ export function useMorphoMarketSupport({
       marketsByCollateral: byCollateral,
       allMarketsForLoanToken: marketsWithMatchingLoan,
     };
-  }, [allMarkets, loanTokenAddress, collateralAddresses]);
+  }, [enabled, error, allMarkets, loanTokenAddress, collateralAddresses]);
 
   return {
     supportedCollaterals,

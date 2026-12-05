@@ -334,9 +334,9 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
 
   // ── Header metrics ─────────────────────────────────────────────
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: metrics.netBalance, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
     {
       label: "Utilization",
       value: null,

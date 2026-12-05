@@ -4,6 +4,8 @@ import { formatUnits } from "viem";
 import type { ProtocolPosition } from "~~/components/protocol-view/protocolView.types";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
 import { qk } from "~~/lib/queryKeys";
+import { isolatedMarketRisk, type IsolatedMarketRisk } from "~~/utils/position";
+import { getMorphoMarketRisk } from "~~/utils/morpho/positionRisk";
 import { type MorphoMarket, sortMarketsByLiquidityDesc } from "~~/utils/morpho/markets";
 import { fetchMorphoMarkets as fetchMorphoMarketsApi } from "~~/utils/morpho/marketApi";
 export { sortMarketsByLiquidityDesc, type MorphoMarket, type MorphoMarketAsset, type MorphoMarketState } from "~~/utils/morpho/markets";
@@ -18,6 +20,7 @@ export interface MorphoPosition {
   supplyAssetsRaw?: string;
   borrowAssetsRaw?: string;
   collateralRaw?: string;
+  collateralValueInLoanUnits?: string;
   borrowShares: string;
   borrowAssets: number;
   collateral: number;
@@ -73,6 +76,7 @@ export interface MorphoPositionRow {
   supplyApy: number;
   borrowApy: number;
   // Risk
+  marketRisk: IsolatedMarketRisk;
   lltv: number; // as percentage (0-100)
   currentLtv: number | null; // as percentage
   healthFactor: number | null;
@@ -198,12 +202,13 @@ export function useMorphoLendingPositions(
         const collateralBalanceUsd = collateralBalanceNum * collateralPriceUsd;
         const borrowBalanceUsd = borrowBalanceNum * loanPriceUsd;
 
-        // LTV calculation
-        const lltv = Number(market.lltv) / 1e18;
-        let currentLtv: number | null = null;
-        if (collateralBalanceUsd > 0 && borrowBalanceUsd > 0) {
-          currentLtv = (borrowBalanceUsd / collateralBalanceUsd) * 100;
-        }
+        const marketRisk = getMorphoMarketRisk({
+          collateralBalance, collateralDecimals, borrowBalance, borrowDecimals: loanDecimals,
+          lltv: context.lltv,
+          collateralValueInLoanUnits: pos.collateralValueInLoanUnits == null ? undefined : BigInt(pos.collateralValueInLoanUnits),
+          healthFactor: pos.healthFactor,
+        });
+        const { ltv: currentLtv, healthFactor } = isolatedMarketRisk(marketRisk);
 
         return {
           key: market.uniqueKey,
@@ -221,10 +226,11 @@ export function useMorphoLendingPositions(
           borrowDecimals: loanDecimals,
           supplyApy: market.state.supplyApy * 100,
           borrowApy: market.state.borrowApy * 100,
-          lltv: lltv * 100,
+          marketRisk,
+          lltv: marketRisk.liquidationLtv * 100,
           currentLtv,
-          healthFactor: pos.healthFactor,
-          isHealthy: pos.healthFactor === null || pos.healthFactor >= 1,
+          healthFactor,
+          isHealthy: healthFactor !== null && healthFactor >= 1,
           hasCollateral: pos.collateral > 0,
           hasDebt: pos.borrowAssets > 0,
         };

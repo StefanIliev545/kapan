@@ -2,6 +2,7 @@
  * Helper functions for MultiplyEvmModal to reduce cognitive complexity.
  * These functions extract complex logic into reusable, testable units.
  */
+import { calculateNetYieldMetrics } from "~~/utils/netYield";
 import { Address, formatUnits, parseUnits } from "viem";
 import { SwapAsset } from "./SwapModalShell";
 import {
@@ -209,26 +210,24 @@ export function calculateNetApyAndYield(
   debt: SwapAsset | undefined,
   metrics: PositionMetrics,
   supplyApyMap: Record<string, number>,
-  borrowApyMap: Record<string, number>
+  borrowApyMap: Record<string, number>,
+  yieldMaturity?: Date,
 ): { netApy: number | null; netYield30d: number | null } {
   if (!collateral || !debt || metrics.totalCollateralUsd === 0) {
     return { netApy: null, netYield30d: null };
   }
 
-  const supplyApy = supplyApyMap[collateral.address.toLowerCase()] ?? 0;
-  const borrowApy = borrowApyMap[debt.address.toLowerCase()] ?? 0;
+  const supplyApy = supplyApyMap[collateral.address.toLowerCase()];
+  const borrowApy = borrowApyMap[debt.address.toLowerCase()];
+  if (!Number.isFinite(supplyApy) || (metrics.debtUsd > 0 && !Number.isFinite(borrowApy)) || metrics.totalCollateralUsd <= metrics.debtUsd) {
+    return { netApy: null, netYield30d: null };
+  }
 
-  const equity = metrics.totalCollateralUsd - metrics.debtUsd;
-  if (equity <= 0) return { netApy: null, netYield30d: null };
-
-  const earnedYield = (metrics.totalCollateralUsd * supplyApy) / 100;
-  const paidInterest = (metrics.debtUsd * borrowApy) / 100;
-  const netYieldUsd = earnedYield - paidInterest;
-
-  const netApyValue = (netYieldUsd / equity) * 100;
-  const netYield30dValue = netYieldUsd * (30 / 365);
-
-  return { netApy: netApyValue, netYield30d: netYield30dValue };
+  const yieldMetrics = calculateNetYieldMetrics(
+    [{ balance: metrics.totalCollateralUsd, currentRate: supplyApy, yieldMaturity }],
+    [{ balance: metrics.debtUsd, currentRate: borrowApy }],
+  );
+  return { netApy: yieldMetrics.netApyPercent, netYield30d: yieldMetrics.netYield30d };
 }
 
 /**
@@ -844,7 +843,7 @@ export function formatApyDisplay(apy: number | null): string {
 
 export function formatYield30dDisplay(yield30d: number | null): string {
   if (yield30d === null) return "-";
-  const sign = yield30d >= 0 ? "+" : "";
+  const sign = yield30d < 0 ? "-" : yield30d > 0 ? "+" : "";
   return `${sign}$${Math.abs(yield30d).toFixed(2)}`;
 }
 

@@ -72,6 +72,7 @@ export interface BaseProtocolHeaderProps {
 
 /** Resolve metric color + formatted value */
 function resolveMetric(metric: HeaderMetric, hasPositions: boolean) {
+  if (metric.value == null && metric.type !== "custom") return { colorClass: MetricColors.MUTED, formattedValue: "—" };
   const colorClass = metric.type === "apy"
     ? getApyColorClass(hasPositions, metric.value)
     : metric.type === "currency"
@@ -219,9 +220,14 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
                 {isMarketsOpen ? <ChevronUpIcon className="size-3" /> : <ChevronDownIcon className="size-3" />}
               </button>
             )}
-            <ChevronDownIcon
-              className={`text-base-content/30 size-4 transition-transform duration-300 ${isCollapsed ? "-rotate-90" : ""}`}
-            />
+            <button
+              type="button"
+              aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
+              aria-expanded={!isCollapsed}
+              className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+            >
+              <ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+            </button>
           </div>
         </div>
         {/* Row 2: Stats — generous spacing */}
@@ -279,9 +285,14 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
               {isMarketsOpen ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
             </button>
           )}
-          <ChevronDownIcon
-            className={`text-base-content/30 size-5 transition-transform duration-300 ${isCollapsed ? "-rotate-90" : ""}`}
-          />
+          <button
+            type="button"
+            aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${protocolName} positions`}
+            aria-expanded={!isCollapsed}
+            className="grid size-8 shrink-0 place-items-center rounded text-base-content/65 hover:bg-base-200 focus-visible:outline"
+          >
+            <ChevronDownIcon aria-hidden="true" className={`size-5 transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+          </button>
         </div>
       </div>
     </div>

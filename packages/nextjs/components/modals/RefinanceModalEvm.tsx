@@ -330,7 +330,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   }, [flashLoanProviders, setHookSelectedProvider]);
 
   /* ---------------------- Support map for selection --------------------- */
-  const collateralAddresses = useMemo(() => collaterals.map(c => c.address), [collaterals]);
+  const collateralAddresses = useMemo(() => collaterals.map(c => addrKey(c.address)), [collaterals]);
 
   // Check if protocol uses custom support hooks (Morpho, Euler)
   // These protocols have their own market support hooks, so skip the generic one
@@ -341,7 +341,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   const { supportedCollaterals: effectiveSupportedMap, isLoading: isSupportLoading } = useCollateralSupport(
     selectedProtocol || filteredDestinationProtocols[0]?.name || "",
     position.tokenAddress,
-    collateralAddresses.map(a => a.toLowerCase()),
+    collateralAddresses,
     isOpen && collateralAddresses.length > 0 && Boolean(selectedProtocol || filteredDestinationProtocols[0]?.name) && !usesCustomSupportHook,
     chainId,
   );
@@ -355,7 +355,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   } = useMorphoMarketSupport({
     chainId: chainId || 8453, // Default to Base
     loanTokenAddress: position.tokenAddress,
-    collateralAddresses: collateralAddresses.map(a => a.toLowerCase()),
+    collateralAddresses,
     enabled: isOpen && isMorphoSelected && collateralAddresses.length > 0,
   });
 
@@ -388,7 +388,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   } = useEulerMarketSupport({
     chainId: chainId || 42161, // Default to Arbitrum
     loanTokenAddress: position.tokenAddress,
-    collateralAddresses: collateralAddresses.map(a => a.toLowerCase()),
+    collateralAddresses,
     collateralSymbols,
     enabled: isOpen && isEulerSelected && collateralAddresses.length > 0,
   });
@@ -419,6 +419,14 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       setSelectedEulerVault(eulerVaultsForSelectedCollateral[0]?.address || null);
     }
   }, [isEulerSelected, eulerVaultsForSelectedCollateral, selectedEulerVault]);
+
+  const eulerDestinationSupport = useMemo(() => {
+    if (!selectedEulerVault) return eulerSupportedCollaterals;
+    return Object.fromEntries(Object.keys(eulerSupportedCollaterals).map(address => [
+      address,
+      !!eulerVaultsByCollateral[address]?.some(vault => vault.address === selectedEulerVault),
+    ]));
+  }, [selectedEulerVault, eulerSupportedCollaterals, eulerVaultsByCollateral]);
 
   // Find the appropriate sub-account for Euler refinance
   // This checks if user has an existing position with the same borrow vault
@@ -654,41 +662,13 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   };
 
   /* --------------------------- Action Handlers --------------------------- */
-  const isActionDisabled = useMemo(() => {
-    if (!debtConfirmed || !selectedProtocol) {
-      console.log("[isActionDisabled] debtConfirmed:", debtConfirmed, "selectedProtocol:", selectedProtocol);
-      return true;
-    }
-    if (Object.keys(addedCollaterals).length === 0) {
-      console.log("[isActionDisabled] No collaterals added");
-      return true;
-    }
-
-    // For Morpho, must have a market selected
-    if (isMorphoSelected && !selectedMorphoMarket) {
-      console.log("[isActionDisabled] Morpho selected but no market");
-      return true;
-    }
-
-    // For Euler, must have a vault selected with valid context
-    if (isEulerSelected && !eulerContext) {
-      console.log("[isActionDisabled] Euler selected but no context. selectedEulerVault:", selectedEulerVault, "eulerContextsByCollateral:", eulerContextsByCollateral);
-      return true;
-    }
-
-    // Check collateral support based on protocol
-    const supportMap = isMorphoSelected
-      ? morphoSupportedCollaterals
-      : isEulerSelected
-        ? eulerSupportedCollaterals
-        : effectiveSupportedMap;
-    if (Object.keys(addedCollaterals).some(addr => supportMap?.[addrKey(addr)] === false)) {
-      console.log("[isActionDisabled] Unsupported collateral found. addedCollaterals:", Object.keys(addedCollaterals), "supportMap:", supportMap);
-      return true;
-    }
-
-    return false;
-  }, [debtConfirmed, selectedProtocol, addedCollaterals, isMorphoSelected, selectedMorphoMarket, morphoSupportedCollaterals, isEulerSelected, eulerContext, eulerSupportedCollaterals, effectiveSupportedMap, selectedEulerVault, eulerContextsByCollateral]);
+  const supportMap = isMorphoSelected ? morphoSupportedCollaterals : isEulerSelected ? eulerDestinationSupport : effectiveSupportedMap;
+  const selectedAssets = Object.keys(addedCollaterals);
+  const supportedSelection = selectedAssets.length > 0 && selectedAssets.every(address => supportMap?.[addrKey(address)] === true);
+  const editingAmount = expandedCollateral !== null && supportMap?.[expandedCollateral] === true;
+  const isActionDisabled = editingAmount || !debtConfirmed || !selectedProtocol || !supportedSelection
+    || (isMorphoSelected && (selectedAssets.length !== 1 || !morphoMarketsForSelectedCollateral.some(market => market.uniqueKey === selectedMorphoMarket?.uniqueKey)))
+    || (isEulerSelected && (!eulerContext || selectedAssets.some(address => !eulerContextsByCollateral[addrKey(address)])));
 
   const handleExecuteMove = async () => {
     if (isActionDisabled || isSubmitting || !userAddress || !selectedProtocol) {
@@ -855,6 +835,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       setTempIsMax={setTempIsMax}
       onCollateralTileClick={onCollateralTileClick}
       onAddCollateral={onAddCollateral}
+      onRemoveCollateral={state.onRemoveCollateral}
       disableCollateralSelection={disableCollateralSelection}
       preSelectedCollaterals={preSelectedCollaterals}
       getUsdValue={getUsdValue}
@@ -879,7 +860,7 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
       chainId={chainId}
       // Euler-specific props
       isEulerSelected={isEulerSelected}
-      eulerSupportedCollaterals={eulerSupportedCollaterals}
+      eulerSupportedCollaterals={eulerDestinationSupport}
       eulerSubAccountIndex={eulerRefinanceSubAccount?.subAccountIndex}
       isNewEulerSubAccount={eulerRefinanceSubAccount?.isExistingPosition === false}
     />

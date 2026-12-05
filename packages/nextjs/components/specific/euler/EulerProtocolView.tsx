@@ -40,7 +40,7 @@ import { useModal } from "~~/hooks/useModal";
 import { BasicCollateral } from "~~/hooks/useMovePositionData";
 import { useTxCompletedListenerDelayed } from "~~/hooks/common/useTxCompletedListener";
 import { useExternalYields, isPTToken } from "~~/hooks/useExternalYields";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { formatCurrencyCompact } from "~~/utils/formatNumber";
 import { formatSignedPercent } from "../utils";
 
@@ -197,7 +197,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
 
   // External yields (Pendle PT implied yield, LST staking yield, Maple syrup yield)
   // Used to show accurate supply rates for collateral tokens that have external yield sources
-  const { getEffectiveSupplyRate } = useExternalYields(chainId);
+  const { getEffectiveSupplyRate, findYield } = useExternalYields(chainId);
 
   // Extract sub-account index from sub-account address (last byte)
   // Sub-account address = (userAddress & ~0xFF) | subAccountIndex
@@ -289,7 +289,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
         ? (Number(col.balance) / 10 ** col.vault.asset.decimals) * (Number(priceRaw) / 1e8)
         : 0;
       const rate = getEffectiveSupplyRate(col.vault.asset.address, sym, (col.vault.supplyApy ?? 0) * 100);
-      return { balance: balanceUsd, currentRate: rate };
+      return { balance: balanceUsd, currentRate: rate, yieldMaturity: fixedYieldMaturity(col.vault.asset.address, findYield(col.vault.asset.address, sym)) };
     });
 
     const borrowed = debt && debt.balance > 0n ? (() => {
@@ -301,7 +301,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
     })() : [];
 
     return calculateNetYieldMetrics(supplied, borrowed);
-  }, [collaterals, debt, pricesRaw, getEffectiveSupplyRate]);
+  }, [collaterals, debt, pricesRaw, getEffectiveSupplyRate, findYield]);
 
   // Handler to open collateral swap modal
   const handleOpenSwap = useCallback((collateral: typeof collaterals[0]) => {
@@ -490,19 +490,19 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
             <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
               {/* Net APY */}
               <span className="text-base-content/60 font-mono tabular-nums">
-                APY:{" "}
+                Net annual rate{" "}
                 <span className={`font-semibold ${subAccountYieldMetrics.netApyPercent == null ? "text-base-content/40" : subAccountYieldMetrics.netApyPercent >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
                   {subAccountYieldMetrics.netApyPercent != null ? formatSignedPercent(subAccountYieldMetrics.netApyPercent) : "—"}
                 </span>
               </span>
               {/* 30D Yield with annual tooltip */}
               <span className="text-base-content/60 group relative cursor-help font-mono tabular-nums">
-                30D:{" "}
+                Est. net (30d){" "}
                 <span className={`font-semibold ${subAccountYieldMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}`}>
                   {formatCurrencyCompact(subAccountYieldMetrics.netYield30d)}
                 </span>
                 <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                  Est. annual: <span className={subAccountYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(subAccountYieldMetrics.netAnnualYield)}</span>
+                  Annualized at current rates <span className={subAccountYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(subAccountYieldMetrics.netAnnualYield)}</span>
                 </span>
               </span>
               {/* LTV + health */}
@@ -581,6 +581,7 @@ const EulerPositionGroupRow: FC<EulerPositionGroupRowProps> = ({ group, position
                     tokenAddress={col.vault.asset.address}
                     tokenDecimals={col.vault.asset.decimals}
                     tokenPrice={getPrice(col.vault.asset.address)}
+                    yieldMaturity={fixedYieldMaturity(col.vault.asset.address, findYield(col.vault.asset.address, col.vault.asset.symbol))}
                     rateUnavailable={col.vault.unreportedRates?.includes("supply")}
                     protocolName="Euler"
                     networkType="evm"
@@ -885,6 +886,7 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
         supplied.push({
           balance: calcUsdValue(col.balance, decimals, price),
           currentRate: getProtocolEffectiveRate(address, symbol, (col.vault.supplyApy ?? 0) * 100),
+          yieldMaturity: fixedYieldMaturity(address, findProtocolYield(address, symbol)),
         });
       }
       if (group.debt && group.debt.balance > 0n) {
@@ -901,7 +903,7 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
     const totals = calculateNetYieldMetrics(supplied, borrowed);
     return { ...totals, netYield30d: ratesComplete ? totals.netYield30d : null,
       netApyPercent: ratesComplete ? totals.netApyPercent : null, pricesComplete, positionsWithDebt: borrowed.length };
-  }, [enrichedPositionGroups, pricesRaw, getProtocolEffectiveRate]);
+  }, [enrichedPositionGroups, pricesRaw, getProtocolEffectiveRate, findProtocolYield]);
   const metrics: PositionMetrics = !enrichedPositionGroups.length || (isPricesLoading && !hasPrices) ? EMPTY_METRICS : valuation;
 
   // Compute all used sub-account indices (for debt swap to find next available)
@@ -977,9 +979,9 @@ export const EulerProtocolView: FC<EulerProtocolViewProps> = ({
 
   // Build metrics array for the header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: metrics.netBalance, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
     {
       label: "Positions",
       value: metrics.positionsWithDebt,

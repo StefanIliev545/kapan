@@ -278,7 +278,8 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
   const supportedSelection = selectedAssets.length > 0 && selectedAssets.every(
     address => effectiveSupportedMapMemo[address.toLowerCase()] === true,
   );
-  const isActionDisabled = !debtConfirmed || !selectedProtocol || !sendStarkAsync || !supportedSelection;
+  const editingAmount = expandedCollateral !== null && effectiveSupportedMapMemo[expandedCollateral] === true;
+  const isActionDisabled = editingAmount || !debtConfirmed || !selectedProtocol || !sendStarkAsync || !supportedSelection;
 
   const handleExecuteMove = useCallback(async () => {
     if (isActionDisabled || isSubmitting || !sendStarkAsync) {
@@ -381,6 +382,7 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
       setTempIsMax={setTempIsMax}
       onCollateralTileClick={onCollateralTileClick}
       onAddCollateral={onAddCollateral}
+      onRemoveCollateral={state.onRemoveCollateral}
       disableCollateralSelection={disableCollateralSelection}
       preSelectedCollaterals={preSelectedCollaterals}
       getUsdValue={unavailableUsdValue}

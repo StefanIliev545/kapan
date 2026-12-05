@@ -52,3 +52,16 @@ it("honors an observed onchain zero over a lagging indexed position", async () =
   reads.readContract.mockResolvedValueOnce([{ marketId, collateralBalance: 0n, borrowBalance: 0n, supplyBalance: 0n }]);
   expect(await retrieve()).toEqual([]);
 });
+it("preserves the gateway's loan-token collateral valuation and distinguishes a failed oracle read", async () => {
+  mockGraph();
+  const raw = { marketId, collateralBalance: 2n * 10n ** 18n, borrowBalance: 84_890_000n, supplyBalance: 0n };
+  reads.readContract
+    .mockResolvedValueOnce([{ ...raw, collateralValueUsd: 100_000_000n, healthFactor: 1_077_865_473_000_000_000n }])
+    .mockResolvedValueOnce([{ ...raw, collateralValueUsd: 0n, healthFactor: 0n }])
+    .mockResolvedValueOnce([{ ...raw, healthFactor: 2n * 10n ** 18n }])
+    .mockResolvedValueOnce([{ ...raw, healthFactor: (1n << 256n) - 1n }]);
+  expect((await retrieve())[0]).toMatchObject({ collateralValueInLoanUnits: "100000000", healthFactor: 1.077865473 });
+  expect((await retrieve())[0]).toMatchObject({ collateralValueInLoanUnits: "0", healthFactor: null });
+  expect((await retrieve())[0].healthFactor).toBe(2);
+  expect((await retrieve())[0].healthFactor).toBeNull();
+});

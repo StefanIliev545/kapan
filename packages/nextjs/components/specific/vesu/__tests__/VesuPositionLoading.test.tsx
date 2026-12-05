@@ -95,7 +95,7 @@ describe("Vesu position loading feedback", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Unable to load all positions");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(mocks.refetchPositions).toHaveBeenCalledOnce();
   });
@@ -113,7 +113,7 @@ describe("Vesu position loading feedback", () => {
     render(<VesuPositionsSection {...sectionProps} hasLoadedOnce positionsError={new Error("RPC unavailable")} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Showing the last available data");
     expect(screen.getByText("No positions found")).toBeInTheDocument();
-    expect(screen.getByText("Balance:")).toBeInTheDocument();
+    expect(screen.getByText("Net value")).toBeInTheDocument();
   });
 });
 
@@ -174,7 +174,7 @@ describe("Vesu dashboard completion", () => {
     const { rerender } = render(<VesuProtocolView />);
     expect(screen.getAllByRole("status")).toHaveLength(2);
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     mocks.loadingAssets = false;
     rerender(<VesuProtocolView />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -187,7 +187,7 @@ describe("Vesu dashboard completion", () => {
     expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Your balance is unavailable");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText("No positions found")).not.toBeInTheDocument();
-    expect(screen.queryByText("Balance:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Net value")).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
     expect(mocks.refetchPositions).toHaveBeenCalledOnce();
     expect(mocks.refetchAssets).toHaveBeenCalledOnce();
@@ -200,7 +200,7 @@ describe("Vesu dashboard completion", () => {
     mocks.loadingAssets = true;
     rerender(<VesuProtocolView />);
     expect(screen.getAllByTestId("supply-position")).toHaveLength(9);
-    expect(screen.getAllByText("Balance:")).toHaveLength(9);
+    expect(screen.getAllByText("Net value")).toHaveLength(9);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

@@ -40,6 +40,59 @@ describe("market explorer results", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(31);
     expect(mocks.track).toHaveBeenCalledWith("Market explored", { network: "all" });
   });
+
+  it("shares the compact and table sort order and keeps market terms on the corresponding venue", async () => {
+    const markets: Market[] = [
+      {
+        id: "morpho",
+        symbol: "USDC",
+        protocol: "morpho",
+        network: "base",
+        pool: "USDC Vault",
+        url: "https://app.morpho.org/",
+        collateral: "PT-USDe-30APR2026",
+        assetYield: { symbol: "PT-USDe", apy: 2.5, source: "Pendle" },
+        supply: 0,
+        borrow: null,
+        suppliedUsd: 1250000,
+        utilization: 0,
+      },
+      { id: "aave", symbol: "USDC", protocol: "aave", network: "ethereum", supply: 3, borrow: 4.5 },
+    ];
+    mocks.directory.mockReturnValue({ markets, error: false, loading: false });
+    render(<MarketsGrouped filters={DEFAULT_FILTERS} reset={vi.fn()} />);
+    fireEvent.click(screen.getByText("USDC"));
+    const table = await screen.findByRole("table", { name: "Markets for USDC" });
+    const compactSort = screen.getByLabelText("Sort markets");
+    const rows = () => within(table).getAllByRole("row").slice(1);
+    expect(rows()[0]).toHaveTextContent("Aave");
+    fireEvent.change(compactSort, { target: { value: "supply-asc" } });
+    expect(within(table).getByRole("columnheader", { name: /Supply APY/ })).toHaveAttribute("aria-sort", "ascending");
+
+    const venue = within(rows()[0]).getByRole("rowheader");
+    const link = within(venue).getByRole("link", { name: "Morpho · USDC Vault" });
+    expect(link).toHaveAttribute("href", markets[0].url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(venue).toHaveTextContent("Base");
+    expect(venue).toHaveTextContent("PT-USDe-30APR2026 collateral");
+    expect(venue).toHaveTextContent("PT-USDe Pendle · 2.50%");
+    for (const name of [
+      "Base",
+      "Supply APY 0.00%",
+      "Borrow APY Unavailable",
+      "Utilization 0.00%",
+      "Supplied (USD) $1.3M",
+    ]) {
+      expect(within(rows()[0]).getByRole("cell", { name })).toBeInTheDocument();
+    }
+
+    fireEvent.click(within(table).getByRole("button", { name: /Borrow APY/ }));
+    expect(compactSort).toHaveValue("borrow-asc");
+    expect(rows()[0]).toHaveTextContent("Aave");
+    expect(within(rows()[0]).queryByRole("link")).toBeNull();
+  });
+
   it("distinguishes loading from an empty search and keeps the reset action available after an outage", () => {
     const reset = vi.fn();
     mocks.directory.mockReturnValue({ markets: [], error: false, loading: true });

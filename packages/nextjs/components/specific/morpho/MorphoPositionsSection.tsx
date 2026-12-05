@@ -1,11 +1,11 @@
 "use client";
 
-import { FC, useState, useCallback, useMemo, memo } from "react";
+import { FC, useState, useCallback, useMemo, memo, type ReactNode } from "react";
 import { formatUnits } from "viem";
 import Image from "next/image";
 import type { MorphoPositionRow, MorphoMarket } from "~~/hooks/useMorphoLendingPositions";
-import { SupplyPosition } from "~~/components/SupplyPosition";
-import { BorrowPosition } from "~~/components/BorrowPosition";
+import { SupplyPosition, type SupplyPositionProps } from "~~/components/SupplyPosition";
+import { BorrowPosition, type BorrowPositionProps } from "~~/components/BorrowPosition";
 import { LoadingSpinner } from "~~/components/common/Loading";
 import { PositionManager } from "~~/utils/position";
 import { tokenNameToLogo } from "~~/contracts/externalContracts";
@@ -23,9 +23,11 @@ import {
   type ConditionalOrder,
 } from "~~/hooks/useConditionalOrders";
 import { hasExternalYield, type ExternalYield } from "~~/hooks/useExternalYields";
-import { calculateNetYieldMetrics } from "~~/utils/netYield";
+import { calculateNetYieldMetrics, fixedYieldMaturity } from "~~/utils/netYield";
 import { formatCurrencyCompact } from "~~/utils/formatNumber";
 import { formatSignedPercent } from "../utils";
+import { MorphoLoanActions } from "./MorphoLoanActions";
+import { MorphoLoanBalance } from "./MorphoLoanBalance";
 import { IsolatedPositionLayout } from "~~/components/positions/IsolatedPositionLayout";
 import { useMorphoPositionGroups } from "~~/hooks/adapters/useMorphoPositionGroups";
 import type { PositionGroup } from "~~/types/positions";
@@ -215,15 +217,12 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
   // Pre-encode the Morpho market context for modals
   const protocolContext = useMemo(() => encodeMorphoContext(row.context), [row.context]);
 
-  // Calculate collateral rate (PT tokens have fixed yield)
-  const collateralRate = useMemo(() => {
-    if (!hasExternalYield(row.collateralSymbol)) {
-      return 0;
-    }
-    const collateralAddr = row.market.collateralAsset?.address?.toLowerCase() || "";
-    const ptYield = findYield?.(collateralAddr, row.collateralSymbol);
-    return ptYield?.fixedApy ?? 0;
-  }, [row.collateralSymbol, row.market.collateralAsset?.address, findYield]);
+  const collateralAddress = row.market.collateralAsset?.address;
+  const externalYield = hasExternalYield(row.collateralSymbol)
+    ? findYield?.(collateralAddress?.toLowerCase(), row.collateralSymbol)
+    : undefined;
+  const collateralRate = externalYield?.fixedApy ?? 0;
+  const yieldMaturity = fixedYieldMaturity(collateralAddress, externalYield);
 
   // Memoized supply position object
   const supplyPosition = useMemo(() => ({
@@ -258,13 +257,10 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
     };
   }, [row.hasCollateral, row.loanSymbol, row.borrowBalanceUsd, row.borrowBalance, row.borrowApy, row.borrowDecimals, row.market.loanAsset, protocolContext]);
 
-  // Memoized position manager
-  const positionManager = useMemo(() => {
-    return PositionManager.fromPositions(
-      [supplyPosition],
-      borrowPosition ? [borrowPosition] : []
-    );
-  }, [supplyPosition, borrowPosition]);
+  const positionManager = useMemo(
+    () => new PositionManager(row.collateralBalanceUsd, row.borrowBalanceUsd, row.lltv * 100, row.marketRisk),
+    [row.collateralBalanceUsd, row.borrowBalanceUsd, row.lltv, row.marketRisk],
+  );
 
   // Memoized LTV display value
   const ltvDisplayValue = useMemo(() => {
@@ -274,10 +270,10 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
   // Memoized yield metrics
   const positionYieldMetrics = useMemo(() => {
     return calculateNetYieldMetrics(
-      [{ balance: row.collateralBalanceUsd, currentRate: collateralRate }],
+      [{ balance: row.collateralBalanceUsd, currentRate: collateralRate, yieldMaturity }],
       row.hasDebt ? [{ balance: row.borrowBalanceUsd, currentRate: row.borrowApy }] : []
     );
-  }, [row.collateralBalanceUsd, collateralRate, row.hasDebt, row.borrowBalanceUsd, row.borrowApy]);
+  }, [row.collateralBalanceUsd, collateralRate, yieldMaturity, row.hasDebt, row.borrowBalanceUsd, row.borrowApy]);
 
   // Memoized extra stats for supply position
   const extraStats = useMemo(() => [{ label: "LTV", value: ltvDisplayValue }], [ltvDisplayValue]);
@@ -368,14 +364,14 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
   // Handle ADL button click - opens ADL automation modal
   const handleADLClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!onADLRequest || !row.hasDebt || !row.hasCollateral) {
+    if (!onADLRequest || !row.hasDebt || !row.hasCollateral || row.currentLtv === null) {
       return;
     }
     const priceIn1e8 = priceToRaw(row.market.collateralAsset?.priceUsd ?? undefined);
     onADLRequest({
       isOpen: true,
       morphoContext: row.context,
-      currentLtvBps: Math.round((row.currentLtv || 0) * 100),
+      currentLtvBps: Math.round(row.currentLtv * 100),
       liquidationLtvBps: Math.round(row.lltv * 100),
       collateralTokenAddress: row.market.collateralAsset?.address || "",
       collateralTokenSymbol: row.collateralSymbol,
@@ -396,191 +392,224 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
 
   const adlShadowClass = getAutomationShadowClass(hasActiveADL, isAboveTrigger, hasActiveAutoLev, isBelowAutoLevTrigger);
 
+  const cardClassName = `border-base-300 hover:border-base-content/15 relative min-w-0 rounded-md border transition-all duration-200 ${adlShadowClass}`;
+  const supplyProps: SupplyPositionProps = {
+    ...supplyPosition,
+    protocolName: "morpho-blue",
+    networkType: "evm",
+    chainId,
+    position: positionManager,
+    disableMove: !row.hasCollateral,
+    containerClassName: "rounded-none",
+    availableActions: supplyAvailableActions,
+    controlledExpanded: isExpanded,
+    onToggleExpanded,
+    extraStats,
+    showExpandIndicator: false,
+    onSwap: row.hasCollateral ? handleSwapClick : undefined,
+    adlActive: hasAnyAutomation,
+    yieldMaturity,
+  };
+  const borrowProps: BorrowPositionProps | null = borrowPosition && {
+    ...borrowPosition,
+    rateLabel: "APY",
+    protocolName: "morpho-blue",
+    networkType: "evm",
+    chainId,
+    position: positionManager,
+    containerClassName: "rounded-none",
+    availableAssets,
+    availableActions: borrowAvailableActions,
+    moveSupport,
+    showNoDebtLabel: !row.hasDebt,
+    controlledExpanded: isExpanded,
+    onToggleExpanded,
+    onSwap: row.hasDebt && row.hasCollateral ? handleDebtSwapClick : undefined,
+  };
+
+  const renderHeader = (manage?: ReactNode) => (
+    <div
+      className={`bg-base-200/50 border-base-300 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b px-3 py-2 ${manage ? "" : "hover:bg-base-200/70 cursor-pointer"}`}
+      onClick={manage ? undefined : onToggleExpanded}
+    >
+      {/* Market name row */}
+      <div className="flex min-w-0 max-w-full flex-auto items-center gap-2">
+        <div className="flex flex-shrink-0 -space-x-2">
+          <Image
+            src={tokenNameToLogo(row.collateralSymbol.toLowerCase())}
+            alt={row.collateralSymbol}
+            width={20}
+            height={20}
+            className="border-base-100 bg-base-200 rounded-full border"
+            onError={handleImageError}
+          />
+          <Image
+            src={tokenNameToLogo(row.loanSymbol.toLowerCase())}
+            alt={row.loanSymbol}
+            width={20}
+            height={20}
+            className="border-base-100 bg-base-200 rounded-full border"
+            onError={handleImageError}
+          />
+        </div>
+        <span className="truncate text-sm font-medium" title={`${row.collateralSymbol}/${row.loanSymbol}`}>
+          {row.collateralSymbol}/{row.loanSymbol}
+        </span>
+        {morphoUrl && (
+          <a
+            href={morphoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={stopPropagation}
+            className="inline-flex flex-shrink-0 items-center gap-0.5 opacity-50 transition-opacity hover:opacity-100"
+            title="View on Morpho"
+          >
+            <Image
+              src="/logos/morpho.svg"
+              alt="Morpho"
+              width={14}
+              height={14}
+              className="rounded-sm"
+            />
+            <ExternalLink width={10} height={10} />
+          </a>
+        )}
+        {manage}
+      </div>
+      {/* Right side: ADL indicator + Stats */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        {/* LTV Automation Settings/Status - show before stats */}
+        {isADLSupported && row.hasDebt && row.hasCollateral && (
+          <button
+            onClick={handleADLClick}
+            disabled={row.currentLtv === null}
+            title={row.currentLtv === null ? "Market oracle LTV unavailable" : undefined}
+            className={`group relative flex items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors ${
+              hasAnyAutomation
+                ? "bg-success/10 text-success hover:bg-success/20"
+                : "text-base-content/50 hover:bg-base-200 hover:text-base-content"
+            }`}
+          >
+            {hasAnyAutomation ? (
+              <div className="flex items-center gap-2">
+                {/* ADL badge */}
+                {hasActiveADL && (
+                  <div className="flex items-center gap-1">
+                    <ShieldCheckIcon className="size-3.5" />
+                    <span className="text-[10px] font-medium">
+                      {formatLtvPercent(adlTriggerLtvBps!)}↓{formatLtvPercent(adlTargetLtvBps!)}
+                    </span>
+                  </div>
+                )}
+                {/* Auto-leverage badge */}
+                {hasActiveAutoLev && (
+                  <div className="text-info flex items-center gap-1">
+                    <ArrowTrendingUpIcon className="size-3.5" />
+                    <span className="text-[10px] font-medium">
+                      {formatLtvPercent(autoLevTriggerLtvBps!)}↑{formatLtvPercent(autoLevTargetLtvBps!)}
+                    </span>
+                  </div>
+                )}
+                {/* Hover tooltip */}
+                <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                  {hasActiveADL && (
+                    <>
+                      <span className="text-success">ADL:</span> {formatLtvPercent(adlTriggerLtvBps!)} → {formatLtvPercent(adlTargetLtvBps!)}
+                      {hasActiveAutoLev && <br />}
+                    </>
+                  )}
+                  {hasActiveAutoLev && (
+                    <>
+                      <span className="text-info">Auto-Lev:</span> {formatLtvPercent(autoLevTriggerLtvBps!)} → {formatLtvPercent(autoLevTargetLtvBps!)}
+                    </>
+                  )}
+                </span>
+              </div>
+            ) : (
+              <>
+                <Cog6ToothIcon className="size-3.5" />
+                <span className="text-[10px]">Automate</span>
+                {/* Hover tooltip for inactive */}
+                <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                  Set up LTV Automation
+                </span>
+              </>
+            )}
+          </button>
+        )}
+        {/* Net Value */}
+        <span className="text-base-content/60">
+          Net:{" "}
+          <span className={positionYieldMetrics.netBalance >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
+            {formatCurrencyCompact(positionYieldMetrics.netBalance)}
+          </span>
+        </span>
+        {/* Net APY */}
+        <span className="text-base-content/60">
+          APY:{" "}
+          <span className={positionYieldMetrics.netApyPercent == null ? "text-base-content/40" : positionYieldMetrics.netApyPercent >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
+            {positionYieldMetrics.netApyPercent != null ? formatSignedPercent(positionYieldMetrics.netApyPercent) : "—"}
+          </span>
+        </span>
+        {/* LTV - show first on mobile since it's important */}
+        {row.hasDebt && (
+          <span className="text-base-content/60">
+            LTV:{" "}
+            <span className={row.currentLtv == null ? "text-base-content/50" : row.currentLtv > row.lltv * 0.9 ? TEXT_ERROR : TEXT_SUCCESS}>{ltvDisplayValue}</span>
+            <span className="text-base-content/50">/{Number(row.lltv.toFixed(2))}%</span>
+          </span>
+        )}
+        {/* 30D Yield - hidden on very small screens */}
+        <span className="text-base-content/60 group relative hidden cursor-help min-[400px]:inline">
+          Est. net (30d){" "}
+          <span className={positionYieldMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
+            {formatCurrencyCompact(positionYieldMetrics.netYield30d)}
+          </span>
+          <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+            Annualized at current rates <span className={positionYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(positionYieldMetrics.netAnnualYield)}</span>
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+
+  if (row.hasDebt && row.hasCollateral && borrowProps && borrowPosition) {
+    return (
+      <SupplyPosition
+        {...supplyProps}
+        renderPosition={collateralActions => (
+          <BorrowPosition
+            {...borrowProps}
+            renderPosition={debtActions => (
+              <IsolatedPositionLayout
+                group={positionGroup}
+                className={cardClassName}
+                gridClassName="divide-base-300 grid grid-cols-2 divide-x"
+                header={renderHeader(
+                  <MorphoLoanActions
+                    pair={`${row.collateralSymbol}/${row.loanSymbol}`}
+                    collateralActions={collateralActions}
+                    debtActions={debtActions}
+                  />,
+                )}
+                collateralContent={<MorphoLoanBalance side="Collateral" position={supplyPosition} />}
+                debtContent={<MorphoLoanBalance side="Debt" position={borrowPosition} />}
+              />
+            )}
+          />
+        )}
+      />
+    );
+  }
+
   return (
     <IsolatedPositionLayout
       group={positionGroup}
-      className={`border-base-300 hover:border-base-content/15 relative rounded-md border transition-all duration-200 ${adlShadowClass}`}
+      className={cardClassName}
       gridClassName="divide-base-300 grid grid-cols-1 divide-y md:grid-cols-2 md:divide-x md:divide-y-0"
-      header={
-        <div
-          className="bg-base-200/50 border-base-300 hover:bg-base-200/70 flex cursor-pointer flex-col gap-2 border-b px-3 py-2 transition-colors sm:flex-row sm:items-center sm:justify-between"
-          onClick={onToggleExpanded}
-        >
-          {/* Market name row */}
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex flex-shrink-0 -space-x-2">
-              <Image
-                src={tokenNameToLogo(row.collateralSymbol.toLowerCase())}
-                alt={row.collateralSymbol}
-                width={20}
-                height={20}
-                className="border-base-100 bg-base-200 rounded-full border"
-                onError={handleImageError}
-              />
-              <Image
-                src={tokenNameToLogo(row.loanSymbol.toLowerCase())}
-                alt={row.loanSymbol}
-                width={20}
-                height={20}
-                className="border-base-100 bg-base-200 rounded-full border"
-                onError={handleImageError}
-              />
-            </div>
-            <span className="truncate text-sm font-medium" title={`${row.collateralSymbol}/${row.loanSymbol}`}>
-              {row.collateralSymbol}/{row.loanSymbol}
-            </span>
-            {morphoUrl && (
-              <a
-                href={morphoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={stopPropagation}
-                className="inline-flex flex-shrink-0 items-center gap-0.5 opacity-50 transition-opacity hover:opacity-100"
-                title="View on Morpho"
-              >
-                <Image
-                  src="/logos/morpho.svg"
-                  alt="Morpho"
-                  width={14}
-                  height={14}
-                  className="rounded-sm"
-                />
-                <ExternalLink width={10} height={10} />
-              </a>
-            )}
-          </div>
-          {/* Right side: ADL indicator + Stats */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-            {/* LTV Automation Settings/Status - show before stats */}
-            {isADLSupported && row.hasDebt && row.hasCollateral && (
-              <button
-                onClick={handleADLClick}
-                className={`group relative flex items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors ${
-                  hasAnyAutomation
-                    ? "bg-success/10 text-success hover:bg-success/20"
-                    : "text-base-content/50 hover:bg-base-200 hover:text-base-content"
-                }`}
-              >
-                {hasAnyAutomation ? (
-                  <div className="flex items-center gap-2">
-                    {/* ADL badge */}
-                    {hasActiveADL && (
-                      <div className="flex items-center gap-1">
-                        <ShieldCheckIcon className="size-3.5" />
-                        <span className="text-[10px] font-medium">
-                          {formatLtvPercent(adlTriggerLtvBps!)}↓{formatLtvPercent(adlTargetLtvBps!)}
-                        </span>
-                      </div>
-                    )}
-                    {/* Auto-leverage badge */}
-                    {hasActiveAutoLev && (
-                      <div className="text-info flex items-center gap-1">
-                        <ArrowTrendingUpIcon className="size-3.5" />
-                        <span className="text-[10px] font-medium">
-                          {formatLtvPercent(autoLevTriggerLtvBps!)}↑{formatLtvPercent(autoLevTargetLtvBps!)}
-                        </span>
-                      </div>
-                    )}
-                    {/* Hover tooltip */}
-                    <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                      {hasActiveADL && (
-                        <>
-                          <span className="text-success">ADL:</span> {formatLtvPercent(adlTriggerLtvBps!)} → {formatLtvPercent(adlTargetLtvBps!)}
-                          {hasActiveAutoLev && <br />}
-                        </>
-                      )}
-                      {hasActiveAutoLev && (
-                        <>
-                          <span className="text-info">Auto-Lev:</span> {formatLtvPercent(autoLevTriggerLtvBps!)} → {formatLtvPercent(autoLevTargetLtvBps!)}
-                        </>
-                      )}
-                    </span>
-                  </div>
-                ) : (
-                  <>
-                    <Cog6ToothIcon className="size-3.5" />
-                    <span className="text-[10px]">Automate</span>
-                    {/* Hover tooltip for inactive */}
-                    <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                      Set up LTV Automation
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
-            {/* Net Value */}
-            <span className="text-base-content/60">
-              Net:{" "}
-              <span className={positionYieldMetrics.netBalance >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
-                {formatCurrencyCompact(positionYieldMetrics.netBalance)}
-              </span>
-            </span>
-            {/* Net APY */}
-            <span className="text-base-content/60">
-              APY:{" "}
-              <span className={positionYieldMetrics.netApyPercent == null ? "text-base-content/40" : positionYieldMetrics.netApyPercent >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
-                {positionYieldMetrics.netApyPercent != null ? formatSignedPercent(positionYieldMetrics.netApyPercent) : "—"}
-              </span>
-            </span>
-            {/* LTV - show first on mobile since it's important */}
-            {row.hasDebt && (
-              <span className="text-base-content/60">
-                LTV:{" "}
-                <span className={row.currentLtv && row.currentLtv > row.lltv * 0.9 ? TEXT_ERROR : TEXT_SUCCESS}>{ltvDisplayValue}</span>
-                <span className="text-base-content/50">/{row.lltv.toFixed(0)}%</span>
-              </span>
-            )}
-            {/* 30D Yield - hidden on very small screens */}
-            <span className="text-base-content/60 group relative hidden cursor-help min-[400px]:inline">
-              30D:{" "}
-              <span className={positionYieldMetrics.netYield30d >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>
-                {formatCurrencyCompact(positionYieldMetrics.netYield30d)}
-              </span>
-              <span className="bg-base-300 text-base-content pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded px-2 py-1 text-[10px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-                Est. annual: <span className={positionYieldMetrics.netAnnualYield >= 0 ? TEXT_SUCCESS : TEXT_ERROR}>{formatCurrencyCompact(positionYieldMetrics.netAnnualYield)}</span>
-              </span>
-            </span>
-          </div>
-        </div>
-      }
-      collateralContent={
-        <SupplyPosition
-          {...supplyPosition}
-          protocolName="morpho-blue"
-          networkType="evm"
-          chainId={chainId}
-          position={positionManager}
-          disableMove={!row.hasCollateral}
-          containerClassName="rounded-none"
-          availableActions={supplyAvailableActions}
-          controlledExpanded={isExpanded}
-          onToggleExpanded={onToggleExpanded}
-          extraStats={extraStats}
-          showExpandIndicator={false}
-          onSwap={row.hasCollateral ? handleSwapClick : undefined}
-          adlActive={hasAnyAutomation}
-        />
-      }
-      debtContent={
-        borrowPosition ? (
-          <BorrowPosition
-            rateLabel="APY"
-            {...borrowPosition}
-            protocolName="morpho-blue"
-            networkType="evm"
-            chainId={chainId}
-            position={positionManager}
-            containerClassName="rounded-none"
-            availableAssets={availableAssets}
-            availableActions={borrowAvailableActions}
-            moveSupport={moveSupport}
-            showNoDebtLabel={!row.hasDebt}
-            controlledExpanded={isExpanded}
-            onToggleExpanded={onToggleExpanded}
-            onSwap={row.hasDebt && row.hasCollateral ? handleDebtSwapClick : undefined}
-          />
-        ) : null
-      }
+      header={renderHeader()}
+      collateralContent={<SupplyPosition {...supplyProps} />}
+      debtContent={borrowProps && <BorrowPosition {...borrowProps} />}
     />
   );
 });
@@ -665,21 +694,21 @@ export const MorphoPositionsSection: FC<MorphoPositionsSectionProps> = ({
         continue;
       }
 
-      const currentLtvBps = Math.round((row.currentLtv || 0) * 100);
+      const currentLtvBps = row.currentLtv === null ? null : row.currentLtv * 100;
 
       // Check for ADL order
       const adlOrder = adlByMarketId.get(marketId);
       const adlTriggerLtvBps = adlOrder?.triggerParams?.triggerLtvBps;
       const adlTargetLtvBps = adlOrder?.triggerParams?.targetLtvBps;
       const hasActiveADL = adlTriggerLtvBps !== undefined && adlTargetLtvBps !== undefined;
-      const isAboveTrigger = hasActiveADL && currentLtvBps >= Number(adlTriggerLtvBps);
+      const isAboveTrigger = hasActiveADL && currentLtvBps !== null && currentLtvBps >= Number(adlTriggerLtvBps);
 
       // Check for Auto-Leverage order
       const autoLevOrder = autoLevByMarketId.get(marketId);
       const autoLevTriggerLtvBps = autoLevOrder?.triggerParams?.triggerLtvBps;
       const autoLevTargetLtvBps = autoLevOrder?.triggerParams?.targetLtvBps;
       const hasActiveAutoLev = autoLevTriggerLtvBps !== undefined && autoLevTargetLtvBps !== undefined;
-      const isBelowAutoLevTrigger = hasActiveAutoLev && currentLtvBps < Number(autoLevTriggerLtvBps);
+      const isBelowAutoLevTrigger = hasActiveAutoLev && currentLtvBps !== null && currentLtvBps < Number(autoLevTriggerLtvBps);
 
       infoMap.set(marketId, {
         hasActiveADL,

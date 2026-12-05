@@ -103,35 +103,36 @@ export const CollateralAmountInput: FC<CollateralAmountInputProps> = ({
 
   return (
     <div className={`flex items-center gap-2 ${className}`} onClick={handleContainerClick}>
-      <div className="relative flex-1">
+      <div className="relative min-w-0 flex-1">
         <input
           type="number"
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
+          aria-label="Collateral amount"
           placeholder="0.00"
-          className="border-base-300 text-base-content w-full border-0 border-b-2 bg-transparent px-2 py-1 pr-20 outline-none"
+          className="border-base-300 text-base-content w-full border-0 border-b-2 bg-transparent px-2 py-1 pr-12 outline-none"
           autoFocus={autoFocus}
           disabled={disabled}
         />
         <button
           className="text-primary absolute right-2 top-1/2 -translate-y-1/2"
+          aria-label={`Use maximum collateral balance of ${balance}`}
           onClick={handleMaxClickInternal}
           disabled={disabled}
           type="button"
         >
-          {balance.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+          Max
         </button>
       </div>
       <button
         className="btn btn-ghost btn-sm text-success disabled:text-base-content/40"
         onClick={onConfirm}
         disabled={isConfirmDisabled || disabled}
-        title="Add collateral"
+        aria-label="Set collateral amount"
         type="button"
       >
-        {/* Checkmark */}
-        &#10003;
+        Set amount
       </button>
     </div>
   );

@@ -740,7 +740,7 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
     const deposited = marketBorrowMarket.collaterals.find(
       c => c.address.toLowerCase() === addr,
     );
-    return deposited ? Number(deposited.ltvBps) : 7500;
+    return deposited ? Number(deposited.ltvBps) : undefined;
   }, [marketBorrowCollateral, marketBorrowMarket]);
 
   const marketBorrowLltvBps = useMemo(() => {
@@ -753,7 +753,7 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
     const deposited = marketBorrowMarket.collaterals.find(
       c => c.address.toLowerCase() === addr,
     );
-    return deposited ? Number(deposited.lltvBps) : 8500;
+    return deposited ? Number(deposited.lltvBps) : undefined;
   }, [marketBorrowCollateral, marketBorrowMarket]);
 
   // Collateral positions for the market-level borrow flow's collateral picker
@@ -776,9 +776,9 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
 
   // Build metrics for header
   const headerMetrics: HeaderMetric[] = useMemo(() => [
-    { label: "Balance", value: metrics.netBalance, type: "currency" },
-    { label: "30D Yield", mobileLabel: "30D", value: metrics.netYield30d, type: "currency" },
-    { label: "Net APY", value: metrics.netApyPercent, type: "apy" },
+    { label: "Net value", value: metrics.netBalance, type: "currency" },
+    { label: "Est. net yield (30d)", mobileLabel: "Est. net (30d)", value: metrics.netYield30d, type: "currency" },
+    { label: "Net annual rate", mobileLabel: "Net rate", value: metrics.netApyPercent, type: "apy" },
     {
       label: "Positions",
       value: metrics.positionsWithDebt,

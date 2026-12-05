@@ -18,12 +18,12 @@ export function AppHeader() {
       <a href="#main-content" className="sr-only z-50 rounded bg-base-content p-3 text-base-100 focus:not-sr-only focus:absolute">
         Skip to content
       </a>
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-6">
+      <div className="mx-auto grid max-w-7xl grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:flex sm:justify-between sm:gap-x-3 sm:px-6 sm:py-2">
         <Link aria-label="Kapan Finance home" href="/" className="flex items-center gap-2">
           <Image alt="" width={32} height={32} src="/seal-logo.png" />
           <span className="hidden text-sm font-bold uppercase tracking-wider sm:inline">Kapan</span>
         </Link>
-        <nav aria-label="Workspace navigation" className="order-last flex w-full gap-1 sm:order-none sm:mr-auto sm:w-auto">
+        <nav aria-label="Workspace navigation" className="order-last col-span-2 flex gap-1 sm:order-none sm:mr-auto">
           {destinations.map(({ href, label }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (
@@ -38,7 +38,7 @@ export function AppHeader() {
             );
           })}
         </nav>
-        <WalletButton />
+        <WalletButton variant={(pathname === "/orders" || pathname.startsWith("/orders/")) ? "evm" : "auto"} />
       </div>
     </header>
   );

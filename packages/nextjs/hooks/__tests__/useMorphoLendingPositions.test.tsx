@@ -185,6 +185,9 @@ describe("Morpho position retrieval errors", () => {
     await waitFor(() => expect(result.current.positionsError).toBeInstanceOf(Error));
     expect(result.current.rows).toHaveLength(1);
     expect(result.current.rows[0].borrowBalance).toBe(1000000n);
+    // Display prices imply 25% LTV; the indexed oracle health and 86% LLTV imply 43%.
+    expect(result.current.rows[0].currentLtv).toBeCloseTo(43);
+    expect(result.current.rows[0].healthFactor).toBeCloseTo(2);
     expect(result.current.hasLoadedOnce).toBe(true);
   });
 });

@@ -599,19 +599,19 @@ export const VesuPositionsSection: FC<VesuPositionsSectionProps> = ({
             {userAddress && hasLoadedOnce && !valuationUnavailable && (
               <div className="text-base-content/70 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 <span className="flex items-center gap-1">
-                  <span>Balance:</span>
+                  <span>Net value</span>
                   <span className={`font-semibold ${netBalanceUsd >= 0 ? "text-success" : "text-error"}`}>
                     {formatCurrency(netBalanceUsd)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <span>30D Net Yield:</span>
+                  <span>Est. net yield (30d)</span>
                   <span className={`font-semibold ${netYield30d >= 0 ? "text-success" : "text-error"}`}>
                     {formatCurrency(netYield30d)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <span>Net APY:</span>
+                  <span>Net annual rate</span>
                   <span
                     className={`font-semibold ${netApyPercent == null
                       ? "text-base-content"
