@@ -296,11 +296,14 @@ fn test_avnu_swap_exact_out() {
     assert(eth_balance_after < eth_balance_before, 'ETH balance should decrease');
     let eth_spent = eth_balance_before - eth_balance_after;
     assert(eth_spent > 0, 'ETH spent must be > 0');
-    assert(eth_spent <= 1000000000000000000, 'ETH spent exceeds max_in');
+    let mut quote_data = context_data.span();
+    let quote = Serde::<SwapExactTokenToCalldata>::deserialize(ref quote_data).unwrap();
+    assert(eth_spent <= swap.max_in, 'ETH spent exceeds max_in');
+    assert(eth_spent <= quote.sell_token_max_amount, 'ETH spent exceeds quote');
     
     // For exact out, we should get exactly the amount we requested
     let usdc_gained = usdc_balance_after - usdc_balance_before;
-    assert(usdc_gained == 100000000, 'usdc-balance-exact-out');
+    assert(usdc_gained == swap.exact_out, 'usdc-balance-exact-out');
     
     // Human-readable summary
     let scale_eth = 10000000000000000000;
@@ -374,7 +377,7 @@ fn test_avnu_swap_exact_in() {
         token_in: eth,
         token_out: usdc,
         exact_in: 10000000000000000, // 0x2386f26fc10000 (0.01 ETH)
-        min_out: 45000002, // 0x2adc1c2 (~45.000002 USDC)
+        min_out: 45000002, // 45.000002 USDC, above the quoted minimum of 44.941762 USDC
         user: USER_ADDRESS(),
         should_pay_out: true,
         should_pay_in: true,
@@ -415,9 +418,9 @@ fn test_avnu_swap_exact_in() {
     println!("USDC balance after swap: {:?}", usdc_balance_after);
 
     let eth_spent = eth_balance_before - eth_balance_after;
-    assert(eth_spent <= 1000000000000000000, 'ETH spent exceeds exact_in');
+    assert(eth_spent == swap.exact_in, 'ETH spent differs from exact_in');
     let usdc_gained = usdc_balance_after - usdc_balance_before;
-    assert(usdc_gained >= 45000002, 'USDC output below min');
+    assert(usdc_gained >= swap.min_out, 'USDC output below min');
     
     // Human-readable summary
     let scale_eth = 10000000000000000000;
