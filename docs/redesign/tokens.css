@@ -1,0 +1,71 @@
+/* Kapan redesign tokens. Dark only. Values are taken from the approved screens.
+   Contrast on --k-bg / --k-card / --k-raised is noted where text uses the colour. */
+.kapan-app {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest */
+  --k-bg: #0E1110;          /* page; also inset boxes inside a dialog */
+  --k-card: #151918;        /* cards, dialogs, header pills */
+  --k-menu: #1A1F1D;        /* popovers */
+  --k-raised: #262C29;      /* secondary buttons, selected nav, empty bars */
+  --k-segment: #2B322E;     /* selected half of a two-way switch */
+
+  /* Lines */
+  --k-line: #262C29;        /* dividers inside a card */
+  --k-line-soft: #1D2320;   /* header underline, side column edge */
+  --k-axis: #3A433E;        /* the thin rate line */
+  --k-ring: #5A645E;        /* ring around an unselected protocol, 3.1:1 on bg */
+  --k-track: #343C37;       /* unfilled part of a slider */
+
+  /* Text */
+  --k-text: #ECEFEA;        /* 16.4 / 15.3 / 12.3 */
+  --k-muted: #98A19B;       /* 7.1 / 6.7 / 5.4. The quietest text allowed. */
+
+  /* Honey gold: savings, the best rate, the selected thing, the one main action */
+  --k-accent: #F2C572;      /* 11.8 / 11.0 / 8.8 */
+  --k-on-accent: #1A1406;   /* 11.3 on accent */
+  --k-accent-tint: #292820; /* pill or tile behind gold text (9% gold on card) */
+  --k-accent-line: #695A3A; /* hairline around a gold badge (38%) */
+  --k-accent-dim: #8F784A;  /* the part of a bar that this action removes (55%) */
+
+  /* Risk: closer to liquidation, blocked, failed. Never decoration. */
+  --k-risk: #F0A396;        /* numbers and bars, 9.4 / 8.8 / 7.0 */
+  --k-warn: #F2B0A4;        /* warning sentences, 10.4 / 9.7 / 7.8 */
+  --k-risk-tint: #33211E;   /* circle behind the failed icon */
+  --k-neutral-bar: #8D9791; /* the part of a bar that this action adds, while still safe */
+  --k-blue: #8DBBD6;        /* auto-leverage zone only */
+
+  /* Token icons that disappear on dark get a light plate */
+  --k-icon-plate: #E4E8EE;  /* ETH / WETH: 3-5px padding, fully round */
+
+  /* Type */
+  --k-display: var(--font-familjen), "Familjen Grotesk", Figtree, sans-serif;
+  --k-body: var(--font-figtree), Figtree, system-ui, sans-serif;
+
+  /* Shape */
+  --k-r-card: 24px;
+  --k-r-box: 20px;          /* amount boxes in a dialog */
+  --k-r-tile: 18px;
+  --k-r-dialog: 32px;       /* 28px on the phone sheet, top corners only */
+                            /* buttons, pills and inputs: half their height */
+
+  /* Controls: nothing tappable is under 44px */
+  --k-h-small: 44px;
+  --k-h-main: 52px;
+  --k-h-dialog-cta: 60px;
+
+  /* Page frame, changed by the breakpoints below */
+  --k-gutter: 16px;
+  --k-side: 0px;            /* width of the right column */
+
+  background: var(--k-bg);
+  color: var(--k-text);
+  font: 400 15px/1.45 var(--k-body);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 760px)  { .kapan-app { --k-gutter: 24px; } }
+@media (min-width: 1600px) { .kapan-app { --k-gutter: 36px; --k-side: 460px; } }
+@media (min-width: 2200px) { .kapan-app { --k-gutter: 48px; --k-side: 540px; } }
+
+.kapan-app :focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }

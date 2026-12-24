@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rates · Kapan</title>
+<link rel="icon" href="../icons/kapan-seal-mark.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400..700&family=Figtree:wght@400..700&display=swap">
+<style>
+body{margin:0;background:#0E1110}
+a{color:#ECEFEA;text-decoration:none}a:hover{color:#fff}
+button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button:disabled{cursor:default}
+option{background:#1C211F;color:#ECEFEA}
+:focus-visible{outline:2px solid var(--ac,#F2C572);outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.r{appearance:none;-webkit-appearance:none;background:transparent}
+.r::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--ac) var(--p),#343C37 var(--p))}
+.r::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--ac) var(--p),#343C37 var(--p))}
+.r::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#ECEFEA;border:5px solid #151918;box-shadow:0 0 0 2px var(--ac)}
+.r::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#ECEFEA;border:5px solid #151918;box-shadow:0 0 0 2px var(--ac)}
+.hd{max-width:none!important;padding:18px var(--gx)!important}
+.app{--gx:16px;--rail:0px}
+.mn{padding:8px var(--gx) 32px;display:flex;flex-direction:column;gap:38px}
+.cols,.lead,.rail,.pos,.pa,.pb{display:flex;flex-direction:column;gap:38px;min-width:0}
+.rs{display:flex;flex-direction:column;gap:38px}.rs>section{container-type:inline-size}
+.mo{display:none}
+@media (min-width:760px){.app{--gx:24px}}
+@media (max-width:759px){.de{display:none!important}.mo{display:block}}
+.wr{display:flex;align-items:center;gap:12px;padding:10px 24px;border-top:1px solid #262C29}
+.wr .tx{display:none}.wr .ib{width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:22px;background:transparent}
+.wr .ib:hover,.lk:hover{background:#262C29}
+@container (min-width:600px){.wr .tx{display:inline}.wr .ib.t{width:auto;padding:0 14px}}
+.npg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+@container (max-width:640px){
+.npg{display:block}.npg .pc{flex-direction:row!important;align-items:center;gap:12px!important;padding:14px 0!important;background:none!important;border-radius:0!important;border-top:1px solid #262C29}
+.npg .pc h3{flex:1;font-size:17px!important;margin:0!important;gap:10px!important}.npg .pc h3 img{width:26px!important;height:26px!important}
+.npg .pc>div{gap:18px!important}.npg .pc>div>div>div:first-child{font-size:13px!important}.npg .pc>div>div>div:last-child{font-size:16px!important}
+.npg .pc>button{width:44px;padding:0!important;font-size:0;background:transparent!important;flex:none}.npg .pc>p{font-size:14px;text-align:right;max-width:190px}}
+@media (min-width:1600px){
+.app{--gx:36px;--rail:460px}
+.hd{border-bottom:1px solid #1D2320;position:sticky;top:0;z-index:5;background:#0E1110;padding:16px var(--gx)!important}
+.mn{padding:28px var(--gx) 28px;gap:28px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);gap:36px;align-items:stretch}
+.lead{gap:32px}.pos{gap:34px}.pa,.pb{gap:34px}
+.rail{margin:-28px calc(-1*var(--gx)) 0 0;padding:26px var(--gx) 28px 32px;border-left:1px solid #1D2320;gap:34px}
+.rail .card{background:none!important;border-radius:0!important;overflow:visible!important}
+.rail .wr,.rail .wh{padding-left:0!important;padding-right:0!important}
+.rs{position:sticky;top:112px;display:flex;flex-direction:column;gap:34px}.rs>section{container-type:inline-size}
+.rail h2.rh{font-size:20px!important}
+.hero{display:grid;grid-template-columns:minmax(400px,30%) minmax(0,1fr);gap:8px 48px;padding:32px 40px 24px!important}
+.hero>div:nth-child(1){flex-direction:column;align-items:flex-start!important;justify-content:center!important;flex-wrap:nowrap!important}
+.hero>div:nth-child(1) h1{font-size:46px!important}.hero>div:nth-child(2){margin:0!important;align-self:center}
+.hero>div:nth-child(3){grid-column:1/-1;margin-top:8px}
+.nw{display:grid;grid-template-columns:minmax(440px,30%) minmax(0,1fr);grid-template-rows:auto auto;gap:26px 72px;padding:40px 48px!important}
+.nw>div:nth-child(1){flex-direction:column;align-items:flex-start!important;gap:26px!important}
+.nw>div:nth-child(2){grid-column:2;grid-row:1/3;align-self:center;zoom:1.25;margin:0!important}
+.nw>div:nth-child(3){flex-direction:column;align-items:stretch!important;border-top:0!important;padding-top:0!important;gap:22px!important;flex-wrap:nowrap!important}
+.nw>div:nth-child(3)>*{flex:none!important}.nw>div:nth-child(3)>button{align-self:stretch!important}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:56px;align-items:start}.tri>div{display:contents!important}
+}
+.tri{display:flex;flex-direction:column;gap:28px}.tri>section{container-type:inline-size}
+@media (min-width:1600px){.tri{display:grid;gap:56px}}
+@media (min-width:2200px){.app{--gx:48px;--rail:540px}
+.pos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+.hero{grid-template-columns:minmax(0,37%) minmax(0,1fr)}.hero>div:nth-child(1) h1{font-size:50px!important}.hero>div:nth-child(2){zoom:1.15}
+.nw>div:nth-child(2){zoom:1.55}.nw h1{font-size:72px!important}.pos .rw{gap:12px 20px!important}.pos article.rw{padding:18px 24px!important;gap:12px!important;flex-wrap:nowrap!important}.pos article.rw h3{flex:1 1 0!important;white-space:nowrap}.pos article.rw>div,.pos article.rw>button{flex:none;white-space:nowrap}}
+
+h1,h2{text-wrap:balance}
+input[type=checkbox],input[type=radio]{color-scheme:dark}
+.mn{gap:28px}
+.ph{display:flex;flex-wrap:wrap;align-items:center;gap:12px 36px;padding:0 4px}
+.ph h2{flex:1 1 200px}
+.pb2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sec6{display:flex;flex-direction:column;gap:14px;min-width:0}
+.two6{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr))}
+.two6>div{padding:24px 32px 26px;display:flex;flex-direction:column;gap:18px;min-width:0}
+.two6>div+div{border-left:1px solid #262C29}
+.tw{container-type:inline-size}
+.tr{display:grid;align-items:center;gap:0 18px;padding:0 24px;min-height:64px;border-top:1px solid #262C29}
+.tr.th{min-height:48px;border-top:0;font-size:14px;color:#98A19B}
+.tr .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.th button{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;height:44px;padding:0;border:0;background:transparent;white-space:nowrap}
+.th .n button{width:100%}
+.trw:hover{background:#181D1B}
+.ab{display:flex;justify-content:flex-end;gap:4px}
+.ab button,.lk6{height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent}
+.ab button:hover,.lk6:hover{background:#262C29}
+.cv,.xp{display:none}
+.xp{padding:0 16px 16px}
+.pop6{position:absolute;z-index:4;top:52px;left:0;width:300px;box-sizing:border-box;background:#1A1F1D;box-shadow:0 0 0 1px #2B322E,0 24px 60px #000;border-radius:22px;padding:12px}
+.sw6{position:relative;width:52px;height:32px;border:0;border-radius:16px;padding:0;flex:none;transition:background .15s}
+.sw6::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#ECEFEA;transition:transform .15s}
+.sw6[aria-checked=true]::after{transform:translateX(20px);background:#1A1406}
+@media (prefers-reduced-motion:reduce){.sw6,.sw6::after{transition:none}}
+@container (max-width:759px){
+.tr{padding:0 16px;gap:0 14px;grid-template-columns:minmax(0,1fr) 62px 62px 24px!important}
+.tr{gap:0 10px!important}.tr .cv{margin-left:-10px!important}.pr6 img{width:26px!important;height:26px!important}.pr6{gap:9px!important}.pr6 a{font-size:15px}
+.hs{display:none!important}.cv{display:grid}.xp{display:block}}
+@media (max-width:927px){.two6>div+div{border-left:0;border-top:1px solid #262C29}}
+@media (max-width:759px){
+.wr{gap:8px;padding:10px 16px}
+.mn{gap:24px;padding-top:4px}
+.two6>div{padding:20px 18px}.two6>div+div{border-left:0;border-top:1px solid #262C29}
+.ph{gap:12px 22px}.ph h2{flex:1 1 100%}.ph .st6{font-size:15px}
+.pop6{width:calc(100vw - 32px);max-width:358px}}
+
+.wrap{width:100%;display:flex;flex-direction:column;gap:32px}
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#98A19B}
+.crumb a{display:inline-flex;align-items:center;min-height:32px;color:#98A19B}.crumb a:hover{color:#ECEFEA}
+.h1{font-family:'Familjen Grotesk',Figtree,sans-serif;margin:0;font-weight:500;letter-spacing:-.025em;line-height:1.04;font-size:clamp(34px,4.2vw,64px)}
+.ld{margin:0;color:#98A19B;font-size:18px;line-height:1.5;max-width:720px}.ld b{color:#ECEFEA;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:22px;background:#151918;white-space:nowrap}.pill:hover{background:#262C29}
+.art{max-width:720px;font-size:17px;line-height:1.65;color:#D3D8D3;overflow-wrap:anywhere}
+.art h2{font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:30px;font-weight:500;letter-spacing:-.02em;line-height:1.15;color:#ECEFEA;margin:44px 0 12px;scroll-margin-top:110px}
+.art h3{font-size:19px;font-weight:600;color:#ECEFEA;margin:28px 0 6px}
+.art p{margin:0 0 16px}.art ul,.art ol{margin:0 0 18px;padding-left:22px}.art li{margin:0 0 8px}.art li p{margin:0}.art strong{color:#ECEFEA;font-weight:600}.art a{color:var(--ac)}.art>h2:first-child{margin-top:0}
+.toc{display:none}
+.art2{display:block}
+@media (min-width:1100px){.art2{display:grid;grid-template-columns:260px minmax(0,720px);gap:72px;align-items:start}.toc{display:flex;flex-direction:column;position:sticky;top:104px;border-left:1px solid #262C29}.toc a{padding:8px 0 8px 18px;color:#98A19B;line-height:1.35}.toc a:hover{color:#ECEFEA}}
+@media (min-width:1400px){.art2{grid-template-columns:minmax(0,1fr) minmax(0,760px) minmax(0,1fr);gap:48px}.art{max-width:none}.toc{max-width:280px}.mid{width:760px;margin:0 auto}.midw{width:min(1160px,100%);margin:0 auto}}
+@media (max-width:759px){.wrap{gap:24px}.ld{font-size:16px}.art{font-size:16px}}
+.rr{display:grid;grid-template-columns:minmax(180px,1.3fr) repeat(5,minmax(0,1fr));align-items:center;border-top:1px solid #262C29;padding:0 28px}
+.rr>a,.rr>span{display:flex;align-items:center;min-height:68px}.rr .c{justify-content:flex-end;font-size:18px;font-variant-numeric:tabular-nums;gap:8px}
+.rr .c img{display:none}.rr.h{border-top:0;color:#98A19B}.rr.h>a{min-height:60px;font-size:15px}.rr .c:hover{color:#fff}.rr .bs{display:none}
+@media (max-width:759px){.rr.h{display:none}.rr{grid-template-columns:repeat(5,1fr);padding:14px 16px 12px;gap:10px 0}.rr>span{grid-column:1/-1;min-height:40px}.rr .c{flex-direction:column;justify-content:center;font-size:15px;min-height:52px;gap:6px}.rr .c img{display:block}.rr .bs{display:block}}
+</style>
+</head>
+<body>
+<template id="screen">
+<div style="--ac:{{accent}};background:#0E1110;color:#ECEFEA;font-family:Figtree,Inter,system-ui,sans-serif;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums">
+<div class="app"><div class="de"><header class="hd" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;max-width:1280px;margin:0 auto;padding:18px 24px"><a href="#" style="display:flex;align-items:center;gap:10px;font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:22px;font-weight:600"><img src="../icons/kapan-seal.png" alt="" style="width:40px;height:40px;object-fit:contain;flex:none;">Kapan</a><nav aria-label="Main" style="display:flex;background:#151918;border-radius:26px;padding:4px;margin-right:auto"><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Positions</a><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Markets</a><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Orders</a></nav><button style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--ac);color:#1A1406;font-weight:600;font-size:16px">Connect wallet</button></header></div><div class="mo"><header style="display:flex;align-items:center;gap:10px;padding:12px 16px"><a href="#" style="display:flex;align-items:center;gap:10px;font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:20px;font-weight:600"><img src="../icons/kapan-seal.png" alt="" style="width:38px;height:38px;object-fit:contain;flex:none;">Kapan</a><a href="#" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--ac);color:#1A1406;font-weight:600;font-size:16px;height:44px;margin-left:auto;font-size:15px;padding:0 18px">Open app</a></header></div><main class="mn"><div class="wrap"><div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:20px 48px"><div style="flex:1 1 520px;display:flex;flex-direction:column;gap:14px"><h1 class="h1">DeFi lending and borrowing rates</h1><p class="ld">What it costs to borrow, and what you earn to lend, across Aave, Compound, Venus and Spark. Pick a rate to see who offers it.</p></div><div role="group" aria-label="Show" style="display:flex;background:#151918;border-radius:26px;padding:4px"><button onClick="{{toB}}" aria-pressed="{{pb}}" style="{{sb}}">Borrow</button><button onClick="{{toS}}" aria-pressed="{{ps}}" style="{{ss}}">Supply</button></div></div>
+<section style="background:#151918;border-radius:24px;overflow:hidden" aria-label="{{cap}}"><div class="rr h"><span>{{cap}}</span><sc-for list="{{ch}}" as="c" hint-placeholder-count="5"><a href="#" class="c" style="color:#ECEFEA"><img src="{{c.i}}" alt="" style="display:block;width:20px;height:20px;box-sizing:border-box;border-radius:50%;object-fit:contain;{{c.s}}">{{c.n}}</a></sc-for></div><sc-for list="{{rows}}" as="r" hint-placeholder-count="9"><div class="rr"><span style="gap:12px;font-weight:600;font-size:17px"><img src="{{r.i}}" alt="" style="width:34px;height:34px;box-sizing:border-box;border-radius:50%;object-fit:contain;{{r.s}}">{{r.t}}<span class="bs" style="margin-left:auto;font-weight:400;font-size:15px;color:var(--ac)">{{r.best}}</span></span><sc-for list="{{r.cells}}" as="c" hint-placeholder-count="5"><a href="#" class="c" aria-label="{{c.l}}, {{c.v}}" style="{{c.c}}"><img src="{{c.i}}" alt="" style="width:18px;height:18px;box-sizing:border-box;border-radius:50%;object-fit:contain;{{c.s}}">{{c.v}}</a></sc-for></div></sc-for></section><p style="margin:-12px 4px 0;font-size:14px;color:#98A19B">Live on-chain rates that change all the time. A dash means no market. Not financial advice.</p></div><div style="margin-top:20px"><footer style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;padding:20px 0 0;border-top:1px solid #262C29"><span style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="#">Follow on X</a><a href="#">Fund via Giveth</a><a href="#">Join the Discord</a></span><span style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="#" style="color:#98A19B">How it works</a><a href="#" style="color:#98A19B">About</a><a href="#" style="color:#98A19B">Rates</a><a href="#" style="color:#98A19B">Blog</a><a href="#" style="color:#98A19B">Contracts</a><a href="#" style="color:#98A19B">License</a><a href="#" style="color:#98A19B">Privacy</a></span></footer></div></main></div>
+</div>
+</template>
+<div id="root"></div>
+<script src="preview.js"></script>
+<script>
+const IC = {"usdc": "../icons/usdc.svg", "usdt": "../icons/usdt.svg", "dai": "../icons/dai.svg", "ethereum": "../icons/ethereum.svg", "wbtc": "../icons/wbtc.svg", "wsteth": "../icons/wsteth.svg", "weeth": "../icons/weeth.svg", "usde": "../icons/usde.svg", "gho": "../icons/gho.svg", "arb": "../icons/arb.svg", "base": "../icons/base.svg", "optimism": "../icons/optimism.svg", "linea": "../icons/linea.svg"};
+const ST = (k) => k === 'ethereum' ? 'background:#E4E8EE;padding:4px;' : '';
+const TK = [["usdc", "USDC"], ["usdt", "USDT"], ["dai", "DAI"], ["ethereum", "ETH"], ["wbtc", "WBTC"], ["wsteth", "wstETH"], ["weeth", "weETH"], ["usde", "USDe"], ["gho", "GHO"]], CH = [["ethereum", "Ethereum"], ["arb", "Arbitrum"], ["base", "Base"], ["optimism", "Optimism"], ["linea", "Linea"]], BO = [[4.56, 3.02, 3.94, 3.7, 3.46], [4.61, 3.21, null, 3.84, 3.71], [4.72, 3.96, null, 3.62, null], [2.31, 0.62, 1.85, 2.06, 1.67], [0.42, 0.31, null, 0.36, 0.44], [0.29, 0.22, 0.01, 0.16, 0.02], [0.61, 0.41, 0.38, null, 0.52], [5.12, null, null, null, 4.9], [4.46, null, 4.45, null, null]], SU = [[4.18, 3.17, 3.53, 2.5, 2.03], [3.02, 2.4, null, 2.22, 2.33], [1.18, 1.92, null, 1.21, null], [1.62, 1.72, 1.44, 1.51, 0.99], [0.02, 0.01, null, 0.01, 0.01], [0.04, 0.02, 2.31, 0.03, 2.32], [0.01, 0.0, 0.02, null, 0.01], [3.1, null, null, null, 2.88], [null, 3.58, 3.2, null, null]];
+const seg = (on) => `height:44px;padding:0 18px;border:0;border-radius:22px;background:${on ? '#2B322E' : 'transparent'};color:${on ? '#ECEFEA' : '#98A19B'};font-weight:${on ? 600 : 400}`;
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { m: 'b' }; }
+  renderVals() {
+    const b = this.state.m === 'b', D = b ? BO : SU;
+    return { accent: this.props.accent ?? '#F2C572', sb: seg(b), ss: seg(!b), pb: String(b), ps: String(!b), toB: () => this.setState({ m: 'b' }), toS: () => this.setState({ m: 's' }), cap: b ? 'Lowest borrow APR on each network' : 'Highest supply APY on each network',
+      ch: CH.map((c) => ({ n: c[1], i: IC[c[0]], s: ST(c[0]) })),
+      rows: D.map((r, i) => { const v = r.filter((x) => x != null), best = b ? Math.min(...v) : Math.max(...v); return { t: TK[i][1], i: IC[TK[i][0]], s: ST(TK[i][0]), best: best.toFixed(2) + '% on ' + CH[r.indexOf(best)][1], cells: r.map((x, j) => ({ v: x == null ? '—' : x.toFixed(2) + '%', i: IC[CH[j][0]], s: ST(CH[j][0]), l: TK[i][1] + ' on ' + CH[j][1], c: x == null ? 'color:#5D6761' : x === best ? 'color:var(--ac);font-weight:600' : '' })) }; }) };
+  }
+}
+
+preview(Component);
+</script>
+</body>
+</html>
