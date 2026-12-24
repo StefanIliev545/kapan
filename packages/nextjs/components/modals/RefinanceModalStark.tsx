@@ -262,8 +262,10 @@ export const RefinanceModalStark: FC<RefinanceModalStarkProps> = ({
   const totalCollateralUsd = 0;
   const debtUsd = 0;
   const ltv = "0.0";
-  const refiHF = 999; // Safe default for Starknet
-  const hfColor = useMemo(() => ({ tone: "text-success", badge: "badge-success" }), []);
+  // TODO: work this out like RefinanceModalEvm (utils/refinanceHealth.ts) once prices and liquidation
+  // limits are loaded for Vesu and Nostra. Until then show a dash, not a healthy-looking number.
+  const refiHF = null;
+  const hfColor = useMemo(() => ({ tone: "text-base-content/60", badge: "badge-ghost" }), []);
 
   /* --------------------------- Starknet execution --------------------------- */
   const legacy = useStarknetMovePositionLegacy({

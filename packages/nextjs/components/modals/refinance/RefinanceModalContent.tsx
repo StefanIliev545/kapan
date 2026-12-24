@@ -93,7 +93,8 @@ export type RefinanceModalContentProps = {
   getUsdValue: (address: string, amount: string) => number;
 
   // Stats
-  refiHF: number;
+  /** Health factor of the new loan, null when unknown */
+  refiHF: number | null;
   hfColor: { tone: string; badge: string };
   totalCollateralUsd: number;
   ltv: string;

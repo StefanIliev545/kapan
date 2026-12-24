@@ -3,27 +3,31 @@ export class PositionManager {
   borrowedUsd: number;
   /** LTV in basis points (e.g., 7700 = 77%). If 0, defaults to 100% (suppliedUsd = max borrow). */
   ltvBps: number;
+  /** Liquidation threshold in basis points (e.g., 8300 = 83%). If 0, falls back to `ltvBps`. */
+  lltvBps: number;
 
-  constructor(suppliedUsd: number, borrowedUsd: number, ltvBps = 0) {
+  constructor(suppliedUsd: number, borrowedUsd: number, ltvBps = 0, lltvBps = 0) {
     this.suppliedUsd = suppliedUsd;
     this.borrowedUsd = borrowedUsd;
     this.ltvBps = ltvBps;
+    this.lltvBps = lltvBps;
   }
 
   static fromPositions(
     supplied: { balance: number }[],
     borrowed: { balance: number; collateralValue?: number }[],
     ltvBps = 0,
+    lltvBps = 0,
   ): PositionManager {
     const suppliedTotal = supplied.reduce((acc, p) => acc + p.balance, 0);
     const collateralTotal = borrowed.reduce((acc, p) => acc + (p.collateralValue || 0), 0);
     const totalSupplied = suppliedTotal + collateralTotal;
     const borrowedTotal = borrowed.reduce((acc, p) => acc + Math.abs(p.balance), 0);
-    return new PositionManager(totalSupplied, borrowedTotal, ltvBps);
+    return new PositionManager(totalSupplied, borrowedTotal, ltvBps, lltvBps);
   }
 
   clone(): PositionManager {
-    return new PositionManager(this.suppliedUsd, this.borrowedUsd, this.ltvBps);
+    return new PositionManager(this.suppliedUsd, this.borrowedUsd, this.ltvBps, this.lltvBps);
   }
 
   utilization(snapshot: PositionManager = this): number {
@@ -32,10 +36,18 @@ export class PositionManager {
       : 0;
   }
 
+  /**
+   * Collateral value at its liquidation threshold, divided by debt. Liquidation starts at 1.
+   *
+   * Without a liquidation threshold this uses the max LTV, which understates safety rather than
+   * overstating it. With neither, it can only compare collateral to debt, which is too optimistic.
+   * TODO: Vesu and Nostra still pass no thresholds. Load them in useVesuLendingPositions and
+   * NostraProtocolView, then pass them to `PositionManager` / `ProtocolView`.
+   */
   healthFactor(snapshot: PositionManager = this): number {
-    return snapshot.borrowedUsd > 0
-      ? snapshot.suppliedUsd / snapshot.borrowedUsd
-      : 10;
+    if (snapshot.borrowedUsd <= 0) return 10;
+    const thresholdBps = snapshot.lltvBps || snapshot.ltvBps || 10000;
+    return (snapshot.suppliedUsd * thresholdBps) / 10000 / snapshot.borrowedUsd;
   }
 
   loanToValue(snapshot: PositionManager = this): number {

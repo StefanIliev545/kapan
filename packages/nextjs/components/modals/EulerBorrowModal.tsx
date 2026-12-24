@@ -409,8 +409,9 @@ export const EulerBorrowModal: FC<EulerBorrowModalProps> = ({
     const firstMatch = matchingVaults[0]?.toLowerCase();
     const ltvData = firstMatch ? collateralLtvMap.get(firstMatch) : undefined;
     const ltvBps = ltvData?.borrowLtvBps ?? 7500;
+    const lltvBps = ltvData?.liquidationLtvBps ?? 8500;
 
-    return new PositionManager(totalCollateralUsd, 0, ltvBps);
+    return new PositionManager(totalCollateralUsd, 0, ltvBps, lltvBps);
   }, [selectedBorrowVault, collateralData, getMatchingCollateralVaults, collateralLtvMap]);
 
   const emptyMessage = collateralVaultAddresses.length > 0

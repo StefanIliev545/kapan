@@ -260,11 +260,15 @@ const MorphoPositionRowComponent: FC<MorphoPositionRowProps> = memo(function Mor
 
   // Memoized position manager
   const positionManager = useMemo(() => {
+    // Morpho markets have one ratio (LLTV): it is both the borrow limit and the liquidation threshold.
+    const lltvBps = Math.round(row.lltv * 100);
     return PositionManager.fromPositions(
       [supplyPosition],
-      borrowPosition ? [borrowPosition] : []
+      borrowPosition ? [borrowPosition] : [],
+      lltvBps,
+      lltvBps,
     );
-  }, [supplyPosition, borrowPosition]);
+  }, [supplyPosition, borrowPosition, row.lltv]);
 
   // Memoized LTV display value
   const ltvDisplayValue = useMemo(() => {

@@ -31,6 +31,7 @@ import { useActiveADL, formatLtvPercent } from "~~/hooks/useConditionalOrders";
 import { AddButton } from "~~/components/common/AddButton";
 import { useSetProtocolTotals } from "~~/contexts/DashboardTotalsContext";
 import { useModal } from "~~/hooks/useModal";
+import { calculateNetYieldMetrics } from "~~/utils/netYield";
 import { PositionManager } from "~~/utils/position";
 import { formatBps } from "~~/utils/risk";
 import { CollateralLtvBreakdown, type CollateralBreakdownItem } from "../common/UtilizationTooltip";
@@ -42,6 +43,23 @@ const TEXT_ERROR = "text-error";
 /** Encode Compound market address as context for modals */
 function encodeCompoundMarket(marketAddress: Address): string {
   return encodeAbiParameters([{ type: "address" }], [marketAddress]) as `0x${string}`;
+}
+
+/**
+ * Build the PositionManager for a Comet market's modals.
+ *
+ * Comet has two ratios per collateral: how far you can borrow (`ltvBps`) and where liquidation
+ * starts (`lltvBps`). The borrow limit must use the first, otherwise "100%" fills in an amount
+ * that sits on the liquidation line.
+ */
+function createMarketPosition(market: CompoundMarketPosition, debtUsd: number): PositionManager | undefined {
+  if (market.totalCollateralUsd <= 0) return undefined;
+
+  const borrowLimitUsd = market.collaterals.reduce((sum, c) => sum + (c.usdValue * Number(c.ltvBps)) / 10000, 0);
+  const ltvBps = Math.floor((borrowLimitUsd / market.totalCollateralUsd) * 10000);
+  const lltvBps = Number(market.weightedLltvBps);
+
+  return new PositionManager(market.totalCollateralUsd, debtUsd, ltvBps > 0 ? ltvBps : 7500, lltvBps);
 }
 
 // ── Position row for each Comet market ─────────────────────────────
@@ -215,18 +233,10 @@ const CompoundMarketRow: FC<CompoundMarketRowProps> = ({
   }), [market.baseSymbol, market.baseIcon, market.baseToken, market.borrowApr, market.priceRaw, market.baseDecimals]);
 
   // Position manager for borrow modal (no existing debt — used when opening first borrow)
-  const borrowPosition = useMemo(() => {
-    if (market.totalCollateralUsd <= 0) return undefined;
-    const ltvBps = Number(market.weightedLltvBps) > 0 ? Number(market.weightedLltvBps) : 7500;
-    return new PositionManager(market.totalCollateralUsd, 0, ltvBps);
-  }, [market.totalCollateralUsd, market.weightedLltvBps]);
+  const borrowPosition = useMemo(() => createMarketPosition(market, 0), [market]);
 
   // Position manager with existing debt — used by BorrowPosition for "borrow more" and repay modals
-  const existingPosition = useMemo(() => {
-    if (market.totalCollateralUsd <= 0) return undefined;
-    const ltvBps = Number(market.weightedLltvBps) > 0 ? Number(market.weightedLltvBps) : 7500;
-    return new PositionManager(market.totalCollateralUsd, market.borrowBalanceUsd, ltvBps);
-  }, [market.totalCollateralUsd, market.borrowBalanceUsd, market.weightedLltvBps]);
+  const existingPosition = useMemo(() => createMarketPosition(market, market.borrowBalanceUsd), [market]);
 
   // Collateral token info for DepositAndBorrowModal (when opening fresh position)
   const borrowCollateralTokenInfo = useMemo(() => {
@@ -579,6 +589,38 @@ const EMPTY_METRICS: PositionMetrics = {
   positionsWithDebt: 0,
 };
 
+/**
+ * Aggregate the header metrics from the user's active Comet markets.
+ *
+ * Comet pays interest on the base token only, so collateral counts towards equity at 0%.
+ * That matches the `currentRate={0}` passed to the collateral rows in CompoundMarketRow,
+ * which keeps the header equal to the sum of the rows below it.
+ *
+ * TODO: yield-bearing collateral (wstETH, rETH, ...) earns staking yield that neither the rows
+ * nor this header count. To add it, resolve the rate with `useExternalYields` as
+ * `buildSuppliedPositions` in MorphoProtocolView.tsx does, and use it in both places.
+ */
+function calculatePositionMetrics(activeMarkets: CompoundMarketPosition[]): PositionMetrics {
+  if (activeMarkets.length === 0) return EMPTY_METRICS;
+
+  const supplied = activeMarkets.flatMap(market => [
+    { balance: market.totalCollateralUsd, currentRate: 0 },
+    { balance: market.supplyBalanceUsd, currentRate: market.supplyApr },
+  ]);
+  const borrowed = activeMarkets.map(market => ({
+    balance: market.borrowBalanceUsd,
+    currentRate: market.borrowApr,
+  }));
+  const { netBalance, netYield30d, netApyPercent } = calculateNetYieldMetrics(supplied, borrowed);
+
+  return {
+    netBalance,
+    netYield30d,
+    netApyPercent,
+    positionsWithDebt: activeMarkets.filter(market => market.borrowBalance > 0n).length,
+  };
+}
+
 export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId }) => {
   const { address: connectedAddress } = useAccount();
 
@@ -617,28 +659,7 @@ export const CompoundProtocolView: FC<CompoundProtocolViewProps> = ({ chainId })
   );
 
   // Compute metrics
-  const metrics = useMemo((): PositionMetrics => {
-    if (activeMarkets.length === 0) return EMPTY_METRICS;
-
-    let totalCollateral = 0;
-    let totalSupply = 0;
-    let totalDebt = 0;
-    let debtCount = 0;
-
-    for (const market of activeMarkets) {
-      totalCollateral += market.totalCollateralUsd;
-      totalSupply += market.supplyBalanceUsd;
-      totalDebt += market.borrowBalanceUsd;
-      if (market.borrowBalance > 0n) debtCount++;
-    }
-
-    return {
-      netBalance: totalCollateral + totalSupply - totalDebt,
-      netYield30d: 0,
-      netApyPercent: null,
-      positionsWithDebt: debtCount,
-    };
-  }, [activeMarkets]);
+  const metrics = useMemo(() => calculatePositionMetrics(activeMarkets), [activeMarkets]);
 
   // Report totals to global state
   const setProtocolTotals = useSetProtocolTotals();

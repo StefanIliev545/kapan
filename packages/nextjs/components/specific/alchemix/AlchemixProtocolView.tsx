@@ -351,7 +351,8 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
   const positionManager = useMemo(() => {
     if (collateralUsd <= 0) return undefined;
     const maxLtvBps = Math.max(1, Math.round(maxLtvPct * 100));
-    return new PositionManager(collateralUsd, debtUsd, maxLtvBps);
+    // Alchemix liquidates at the same ratio it lets you borrow to.
+    return new PositionManager(collateralUsd, debtUsd, maxLtvBps, maxLtvBps);
   }, [collateralUsd, debtUsd, maxLtvPct]);
 
   const ltvLabel = `${currentLtvPct.toFixed(1)}% / ${maxLtvPct.toFixed(0)}%`;

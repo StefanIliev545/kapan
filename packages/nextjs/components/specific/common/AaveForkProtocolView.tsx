@@ -304,8 +304,9 @@ export const AaveForkProtocolView: FC<AaveForkProtocolViewProps> = ({ chainId, c
       metrics.totalSupplied,
       metrics.totalBorrowed,
       Number(ltvBps > 0n ? ltvBps : 7500n),
+      Number(effectiveLltvBps),
     );
-  }, [metrics.totalSupplied, metrics.totalBorrowed, ltvBps]);
+  }, [metrics.totalSupplied, metrics.totalBorrowed, ltvBps, effectiveLltvBps]);
 
   // ── Auto-expand on positions ───────────────────────────────────
   useEffect(() => {

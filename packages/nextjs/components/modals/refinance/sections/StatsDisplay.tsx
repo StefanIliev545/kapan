@@ -2,8 +2,8 @@ import React, { FC, memo, useMemo } from "react";
 import { useStatsState } from "../RefinanceContext";
 
 export type StatsDisplayProps = {
-  /** Calculated health factor for the refinance */
-  refiHF: number;
+  /** Health factor of the loan on the destination protocol, null when it can't be calculated yet */
+  refiHF: number | null;
   /** Color configuration for health factor display */
   hfColor: { tone: string; badge: string };
   /** Total collateral value in USD */
@@ -31,7 +31,7 @@ export const StatsDisplay: FC<Partial<StatsDisplayProps>> = memo((props) => {
     props.debtUsd !== undefined;
 
   let statsState: {
-    refiHF: number;
+    refiHF: number | null;
     hfColor: { tone: string; badge: string };
     totalCollateralUsd: number;
     ltv: string;
@@ -66,7 +66,7 @@ export const StatsDisplay: FC<Partial<StatsDisplayProps>> = memo((props) => {
       <div>
         <div className="text-base-content/70 text-xs">Health Factor</div>
         <div className={`font-medium ${hfColor.tone}`}>
-          {refiHF >= 999 ? "\u221e" : refiHF.toFixed(2)}
+          {refiHF === null ? "—" : refiHF.toFixed(2)}
         </div>
       </div>
       <div>
