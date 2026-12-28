@@ -22,7 +22,9 @@ export const PositionHealthBadge: FC<PositionHealthBadgeProps> = ({ health, comp
       ? health.currentLtv / health.liquidationLtv
       : 0;
 
-  const colorClass = ratio > 0.9 ? "text-error" : ratio > 0.7 ? "text-warning" : "text-success";
+  // One rule for every screen: risk colour only when the health factor is under 1.25
+  // (LTV above 80% of the liquidation LTV). There is no green (HANDOFF.md, "When to warn").
+  const colorClass = ratio > 0.8 ? "text-k-risk" : "text-k-text";
 
   if (compact) {
     return (
@@ -33,12 +35,11 @@ export const PositionHealthBadge: FC<PositionHealthBadgeProps> = ({ health, comp
   }
 
   return (
-    <div className="flex items-center gap-1.5 text-xs">
+    <div className="flex items-center gap-1.5 text-sm">
       <span className={`font-medium ${colorClass}`}>
         LTV {health.currentLtv !== null ? `${formatPercentage(health.currentLtv)}%` : "\u2014"}
       </span>
-      <span className="text-base-content/40">/</span>
-      <span className="text-base-content/60">LLTV {formatPercentage(health.liquidationLtv)}%</span>
+      <span className="text-k-muted">Liquidation at {formatPercentage(health.liquidationLtv)}%</span>
     </div>
   );
 };

@@ -31,6 +31,21 @@ export const formatCurrency = (value: number, showSign = false): string => {
 };
 
 /**
+ * Dollars to the cent with a typographic minus, as the redesigned app writes every amount
+ * (docs/redesign/HANDOFF.md, "Wording"): $36,277.74, −$130.93.
+ * Use formatCurrencyCompact only where space forces an abbreviation.
+ */
+export const formatUsdExact = (value: number): string => {
+  const formatted = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(value));
+  return value < 0 ? `\u2212${formatted}` : formatted;
+};
+
+/**
  * Format a number as compact USD (e.g., $1.23K, $1.23M)
  * @param value - The number to format
  */

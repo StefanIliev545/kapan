@@ -116,8 +116,8 @@ export const DepositAndBorrowModal: FC<DepositAndBorrowModalProps> = ({
 
   // Position manager for projected state
   const projectedPosition = useMemo(
-    () => new PositionManager(collateralUsd, borrowUsd, maxLtvBps),
-    [collateralUsd, borrowUsd, maxLtvBps],
+    () => new PositionManager(collateralUsd, borrowUsd, maxLtvBps, lltvBps),
+    [collateralUsd, borrowUsd, maxLtvBps, lltvBps],
   );
   const projectedHf = projectedPosition.healthFactor();
 

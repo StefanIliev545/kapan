@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog article · Kapan</title>
+<link rel="icon" href="../icons/kapan-seal-mark.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400..700&family=Figtree:wght@400..700&display=swap">
+<style>
+body{margin:0;background:#0E1110}
+a{color:#ECEFEA;text-decoration:none}a:hover{color:#fff}
+button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button:disabled{cursor:default}
+option{background:#1C211F;color:#ECEFEA}
+:focus-visible{outline:2px solid var(--ac,#F2C572);outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.r{appearance:none;-webkit-appearance:none;background:transparent}
+.r::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--ac) var(--p),#343C37 var(--p))}
+.r::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--ac) var(--p),#343C37 var(--p))}
+.r::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#ECEFEA;border:5px solid #151918;box-shadow:0 0 0 2px var(--ac)}
+.r::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#ECEFEA;border:5px solid #151918;box-shadow:0 0 0 2px var(--ac)}
+.hd{max-width:none!important;padding:18px var(--gx)!important}
+.app{--gx:16px;--rail:0px}
+.mn{padding:8px var(--gx) 32px;display:flex;flex-direction:column;gap:38px}
+.cols,.lead,.rail,.pos,.pa,.pb{display:flex;flex-direction:column;gap:38px;min-width:0}
+.rs{display:flex;flex-direction:column;gap:38px}.rs>section{container-type:inline-size}
+.mo{display:none}
+@media (min-width:760px){.app{--gx:24px}}
+@media (max-width:759px){.de{display:none!important}.mo{display:block}}
+.wr{display:flex;align-items:center;gap:12px;padding:10px 24px;border-top:1px solid #262C29}
+.wr .tx{display:none}.wr .ib{width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:22px;background:transparent}
+.wr .ib:hover,.lk:hover{background:#262C29}
+@container (min-width:600px){.wr .tx{display:inline}.wr .ib.t{width:auto;padding:0 14px}}
+.npg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+@container (max-width:640px){
+.npg{display:block}.npg .pc{flex-direction:row!important;align-items:center;gap:12px!important;padding:14px 0!important;background:none!important;border-radius:0!important;border-top:1px solid #262C29}
+.npg .pc h3{flex:1;font-size:17px!important;margin:0!important;gap:10px!important}.npg .pc h3 img{width:26px!important;height:26px!important}
+.npg .pc>div{gap:18px!important}.npg .pc>div>div>div:first-child{font-size:13px!important}.npg .pc>div>div>div:last-child{font-size:16px!important}
+.npg .pc>button{width:44px;padding:0!important;font-size:0;background:transparent!important;flex:none}.npg .pc>p{font-size:14px;text-align:right;max-width:190px}}
+@media (min-width:1600px){
+.app{--gx:36px;--rail:460px}
+.hd{border-bottom:1px solid #1D2320;position:sticky;top:0;z-index:5;background:#0E1110;padding:16px var(--gx)!important}
+.mn{padding:28px var(--gx) 28px;gap:28px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);gap:36px;align-items:stretch}
+.lead{gap:32px}.pos{gap:34px}.pa,.pb{gap:34px}
+.rail{margin:-28px calc(-1*var(--gx)) 0 0;padding:26px var(--gx) 28px 32px;border-left:1px solid #1D2320;gap:34px}
+.rail .card{background:none!important;border-radius:0!important;overflow:visible!important}
+.rail .wr,.rail .wh{padding-left:0!important;padding-right:0!important}
+.rs{position:sticky;top:112px;display:flex;flex-direction:column;gap:34px}.rs>section{container-type:inline-size}
+.rail h2.rh{font-size:20px!important}
+.hero{display:grid;grid-template-columns:minmax(400px,30%) minmax(0,1fr);gap:8px 48px;padding:32px 40px 24px!important}
+.hero>div:nth-child(1){flex-direction:column;align-items:flex-start!important;justify-content:center!important;flex-wrap:nowrap!important}
+.hero>div:nth-child(1) h1{font-size:46px!important}.hero>div:nth-child(2){margin:0!important;align-self:center}
+.hero>div:nth-child(3){grid-column:1/-1;margin-top:8px}
+.nw{display:grid;grid-template-columns:minmax(440px,30%) minmax(0,1fr);grid-template-rows:auto auto;gap:26px 72px;padding:40px 48px!important}
+.nw>div:nth-child(1){flex-direction:column;align-items:flex-start!important;gap:26px!important}
+.nw>div:nth-child(2){grid-column:2;grid-row:1/3;align-self:center;zoom:1.25;margin:0!important}
+.nw>div:nth-child(3){flex-direction:column;align-items:stretch!important;border-top:0!important;padding-top:0!important;gap:22px!important;flex-wrap:nowrap!important}
+.nw>div:nth-child(3)>*{flex:none!important}.nw>div:nth-child(3)>button{align-self:stretch!important}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:56px;align-items:start}.tri>div{display:contents!important}
+}
+.tri{display:flex;flex-direction:column;gap:28px}.tri>section{container-type:inline-size}
+@media (min-width:1600px){.tri{display:grid;gap:56px}}
+@media (min-width:2200px){.app{--gx:48px;--rail:540px}
+.pos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+.hero{grid-template-columns:minmax(0,37%) minmax(0,1fr)}.hero>div:nth-child(1) h1{font-size:50px!important}.hero>div:nth-child(2){zoom:1.15}
+.nw>div:nth-child(2){zoom:1.55}.nw h1{font-size:72px!important}.pos .rw{gap:12px 20px!important}.pos article.rw{padding:18px 24px!important;gap:12px!important;flex-wrap:nowrap!important}.pos article.rw h3{flex:1 1 0!important;white-space:nowrap}.pos article.rw>div,.pos article.rw>button{flex:none;white-space:nowrap}}
+
+h1,h2{text-wrap:balance}
+input[type=checkbox],input[type=radio]{color-scheme:dark}
+.mn{gap:28px}
+.ph{display:flex;flex-wrap:wrap;align-items:center;gap:12px 36px;padding:0 4px}
+.ph h2{flex:1 1 200px}
+.pb2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sec6{display:flex;flex-direction:column;gap:14px;min-width:0}
+.two6{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr))}
+.two6>div{padding:24px 32px 26px;display:flex;flex-direction:column;gap:18px;min-width:0}
+.two6>div+div{border-left:1px solid #262C29}
+.tw{container-type:inline-size}
+.tr{display:grid;align-items:center;gap:0 18px;padding:0 24px;min-height:64px;border-top:1px solid #262C29}
+.tr.th{min-height:48px;border-top:0;font-size:14px;color:#98A19B}
+.tr .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.th button{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;height:44px;padding:0;border:0;background:transparent;white-space:nowrap}
+.th .n button{width:100%}
+.trw:hover{background:#181D1B}
+.ab{display:flex;justify-content:flex-end;gap:4px}
+.ab button,.lk6{height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent}
+.ab button:hover,.lk6:hover{background:#262C29}
+.cv,.xp{display:none}
+.xp{padding:0 16px 16px}
+.pop6{position:absolute;z-index:4;top:52px;left:0;width:300px;box-sizing:border-box;background:#1A1F1D;box-shadow:0 0 0 1px #2B322E,0 24px 60px #000;border-radius:22px;padding:12px}
+.sw6{position:relative;width:52px;height:32px;border:0;border-radius:16px;padding:0;flex:none;transition:background .15s}
+.sw6::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#ECEFEA;transition:transform .15s}
+.sw6[aria-checked=true]::after{transform:translateX(20px);background:#1A1406}
+@media (prefers-reduced-motion:reduce){.sw6,.sw6::after{transition:none}}
+@container (max-width:759px){
+.tr{padding:0 16px;gap:0 14px;grid-template-columns:minmax(0,1fr) 62px 62px 24px!important}
+.tr{gap:0 10px!important}.tr .cv{margin-left:-10px!important}.pr6 img{width:26px!important;height:26px!important}.pr6{gap:9px!important}.pr6 a{font-size:15px}
+.hs{display:none!important}.cv{display:grid}.xp{display:block}}
+@media (max-width:927px){.two6>div+div{border-left:0;border-top:1px solid #262C29}}
+@media (max-width:759px){
+.wr{gap:8px;padding:10px 16px}
+.mn{gap:24px;padding-top:4px}
+.two6>div{padding:20px 18px}.two6>div+div{border-left:0;border-top:1px solid #262C29}
+.ph{gap:12px 22px}.ph h2{flex:1 1 100%}.ph .st6{font-size:15px}
+.pop6{width:calc(100vw - 32px);max-width:358px}}
+
+.wrap{width:100%;display:flex;flex-direction:column;gap:32px}
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#98A19B}
+.crumb a{display:inline-flex;align-items:center;min-height:32px;color:#98A19B}.crumb a:hover{color:#ECEFEA}
+.h1{font-family:'Familjen Grotesk',Figtree,sans-serif;margin:0;font-weight:500;letter-spacing:-.025em;line-height:1.04;font-size:clamp(34px,4.2vw,64px)}
+.ld{margin:0;color:#98A19B;font-size:18px;line-height:1.5;max-width:720px}.ld b{color:#ECEFEA;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:22px;background:#151918;white-space:nowrap}.pill:hover{background:#262C29}
+.art{max-width:720px;font-size:17px;line-height:1.65;color:#D3D8D3;overflow-wrap:anywhere}
+.art h2{font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:30px;font-weight:500;letter-spacing:-.02em;line-height:1.15;color:#ECEFEA;margin:44px 0 12px;scroll-margin-top:110px}
+.art h3{font-size:19px;font-weight:600;color:#ECEFEA;margin:28px 0 6px}
+.art p{margin:0 0 16px}.art ul,.art ol{margin:0 0 18px;padding-left:22px}.art li{margin:0 0 8px}.art li p{margin:0}.art strong{color:#ECEFEA;font-weight:600}.art a{color:var(--ac)}.art>h2:first-child{margin-top:0}
+.toc{display:none}
+.art2{display:block}
+@media (min-width:1100px){.art2{display:grid;grid-template-columns:260px minmax(0,720px);gap:72px;align-items:start}.toc{display:flex;flex-direction:column;position:sticky;top:104px;border-left:1px solid #262C29}.toc a{padding:8px 0 8px 18px;color:#98A19B;line-height:1.35}.toc a:hover{color:#ECEFEA}}
+@media (min-width:1400px){.art2{grid-template-columns:minmax(0,1fr) minmax(0,760px) minmax(0,1fr);gap:48px}.art{max-width:none}.toc{max-width:280px}.mid{width:760px;margin:0 auto}.midw{width:min(1160px,100%);margin:0 auto}}
+@media (max-width:759px){.wrap{gap:24px}.ld{font-size:16px}.art{font-size:16px}}
+.bf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr))}.bg6{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:36px 32px}
+</style>
+</head>
+<body>
+<template id="screen">
+<div style="--ac:{{accent}};background:#0E1110;color:#ECEFEA;font-family:Figtree,Inter,system-ui,sans-serif;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums">
+<div class="app"><div class="de"><header class="hd" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;max-width:1280px;margin:0 auto;padding:18px 24px"><a href="#" style="display:flex;align-items:center;gap:10px;font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:22px;font-weight:600"><img src="../icons/kapan-seal.png" alt="" style="width:40px;height:40px;object-fit:contain;flex:none;">Kapan</a><nav aria-label="Main" style="display:flex;background:#151918;border-radius:26px;padding:4px;margin-right:auto"><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Positions</a><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Markets</a><a href="#" style="display:flex;align-items:center;height:44px;padding:0 20px;border-radius:22px;color:#98A19B">Orders</a></nav><button style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--ac);color:#1A1406;font-weight:600;font-size:16px">Connect wallet</button></header></div><div class="mo"><header style="display:flex;align-items:center;gap:10px;padding:12px 16px"><a href="#" style="display:flex;align-items:center;gap:10px;font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:20px;font-weight:600"><img src="../icons/kapan-seal.png" alt="" style="width:38px;height:38px;object-fit:contain;flex:none;">Kapan</a><a href="#" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--ac);color:#1A1406;font-weight:600;font-size:16px;height:44px;margin-left:auto;font-size:15px;padding:0 18px">Open app</a></header></div><main class="mn"><div class="wrap"><a href="#" class="midw" style="display:flex;align-items:center;gap:8px;min-height:44px;color:#98A19B"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg>All articles</a><header class="midw" style="display:grid;gap:18px"><span style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:#98A19B"><span style="color:#ECEFEA">Market Analysis</span><span>February 28, 2025</span><span>6 min read</span></span><h1 class="h1" style="font-size:clamp(34px,4vw,60px)">Understanding Interest Rate Differences Between Lending Protocols</h1><p class="ld">Why do Aave and Compound have different interest rates for the same assets? We break down the factors that affect borrowing costs.</p><div><button onClick="{{cp}}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border:0;border-radius:22px;background:#262C29"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 15V4M8 7.500l4-4 4 4M5 12v8h14v-8"></path></svg>{{sh}}</button></div></header><div class="midw" style="border-radius:28px;overflow:hidden;height:clamp(200px,24vw,460px)"><svg viewBox="0 0 1000 570" aria-hidden="true" preserveAspectRatio="xMidYMid slice" style="display:block;width:100%;height:100%;background:#1B211E;"><path d="M60 470H940M60 470V80" stroke="#3A433E" stroke-width="4" fill="none"/><path d="M60 440L640 350 940 90" fill="none" stroke="#F2C572" stroke-width="14" stroke-linejoin="round"/><path d="M60 460C380 420 620 330 940 220" fill="none" stroke="#ECEFEA" stroke-width="14"/><circle cx="640" cy="350" r="24" fill="#0E1110" stroke="#F2C572" stroke-width="12"/></svg></div><div class="art2"><nav class="toc" aria-label="On this page"><a href="#s0">Introduction</a><a href="#s1">Supply and Demand Fundamentals</a><a href="#s2">Interest Rate Models</a><a href="#s3">Protocol-Specific Factors</a><a href="#s4">Market Segmentation</a><a href="#s5">Practical Implications for Borrowers</a><a href="#s6">Conclusion</a></nav><article class="art"><h2 id="s0">Introduction</h2><p>One of the most confusing aspects of DeFi lending for newcomers is understanding why the same asset can have dramatically different interest rates across protocols. In this article, we'll demystify the factors that cause these variations and how you can use them to your advantage.</p><h2 id="s1">Supply and Demand Fundamentals</h2><p>At its core, interest rate differences come down to the basic economic principle of supply and demand. When an asset has:</p><ul><li>High supply + low demand = Low interest rates</li><li>Low supply + high demand = High interest rates</li></ul><p>Each protocol has its own liquidity pools, which means the supply and demand dynamics can vary significantly between them.</p><h2 id="s2">Interest Rate Models</h2><p>While all major lending protocols follow supply and demand principles, they implement different mathematical models to calculate interest rates:</p><h3>Aave's Interest Rate Model</h3><p>Aave uses a multi-slope interest rate model where:</p><ul><li>Rates start at a minimum "base rate"</li><li>Rates increase gradually until a "optimal utilization point" (typically 80%)</li><li>Beyond the optimal point, rates increase rapidly to discourage 100% utilization</li></ul><h3>Compound's Interest Rate Model</h3><p>Compound employs a similar but differently parameterized model:</p><ul><li>Rates are calculated based on a "utilization rate"</li><li>The slope of the interest rate curve is determined by protocol parameters</li><li>There's typically a smoother transition as utilization increases</li></ul><p>These different models mean that even with identical supply and demand conditions, rates would differ between protocols.</p><h2 id="s3">Protocol-Specific Factors</h2><p>Several protocol-specific factors can influence interest rates:</p><h3>Risk Parameters</h3><ul><li>Each protocol assigns different risk parameters to assets</li><li>Higher perceived risk typically results in higher base rates</li></ul><h3>Governance Decisions</h3><ul><li>DAOs governing these protocols can vote to adjust rate parameters</li><li>Strategic decisions may temporarily adjust rates to attract liquidity</li></ul><h3>Market Incentives</h3><ul><li>Token incentives (like COMP or AAVE rewards) effectively reduce borrowing costs</li><li>Special promotions or liquidity mining programs can impact effective rates</li></ul><h2 id="s4">Market Segmentation</h2><p>Different protocols may attract different types of users:</p><ul><li>Some platforms attract more long-term borrowers</li><li>Others may be favored by short-term traders or arbitrageurs</li><li>This user segmentation affects borrowing demand and thus rates</li></ul><h2 id="s5">Practical Implications for Borrowers</h2><p>Understanding these differences creates opportunities:</p><ol><li><strong>Rate arbitrage</strong> - Borrowing from the protocol with the lowest rates</li><li><strong>Strategic timing</strong> - Moving debt when rate differentials are highest</li><li><strong>Incentive optimization</strong> - Factoring in token rewards when calculating effective rates</li></ol><h2 id="s6">Conclusion</h2><p>Interest rate differences between protocols aren't random—they result from different models, parameters, governance decisions, and market dynamics. By understanding these factors, you can make more informed borrowing decisions and potentially save significantly on your borrowing costs.</p><p>Platforms like Kapan Finance leverage these differences to help users automatically optimize their borrowing strategies, making DeFi lending more efficient and cost-effective.</p><div style="display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid #262C29;padding-top:20px;margin-top:36px;font-size:16px"><span>Market Analysis</span><button onClick="{{cp}}" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border:0;border-radius:22px;background:#262C29"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 15V4M8 7.500l4-4 4 4M5 12v8h14v-8"></path></svg>{{sh}}</button></div></article></div><section style="border-top:1px solid #262C29;padding-top:32px"><h2 style="font-family:'Familjen Grotesk',Figtree,sans-serif;margin:0 0 20px;font-size:26px;font-weight:500">Related articles</h2><div class="bg6"><a href=# style=display:flex;flex-direction:column;gap:14px><span style=display:block;aspect-ratio:16/9;border-radius:20px;overflow:hidden><svg viewBox="0 0 1000 570" aria-hidden="true" preserveAspectRatio="xMidYMid slice" style="display:block;width:100%;height:100%;background:#1B211E;"><path d="M210 285H790" stroke="#F2C572" stroke-width="16"/><circle cx="210" cy="285" r="74" fill="#0E1110" stroke="#F2C572" stroke-width="14"/><circle cx="790" cy="285" r="74" fill="#0E1110" stroke="#ECEFEA" stroke-width="14"/><path d="M560 230l-58 55 58 55" fill="none" stroke="#F2C572" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span style="font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:21px;line-height:1.2">Managing DeFi Borrowing Costs with Debt Migration</span><span style=font-size:14px;color:#98A19B>March 7, 2025</span></a><a href=# style=display:flex;flex-direction:column;gap:14px><span style=display:block;aspect-ratio:16/9;border-radius:20px;overflow:hidden><svg viewBox="0 0 1000 570" aria-hidden="true" preserveAspectRatio="xMidYMid slice" style="display:block;width:100%;height:100%;background:#1B211E;"><path d="M80 120H920" stroke="#3A433E" stroke-width="3"/><circle cx="593" cy="120" r="20" fill="#5D6761"/><circle cx="392" cy="120" r="20" fill="#5D6761"/><circle cx="836" cy="120" r="20" fill="#5D6761"/><circle cx="616" cy="120" r="20" fill="#5D6761"/><circle cx="142" cy="120" r="16" fill="#5D6761"/><circle cx="710" cy="120" r="12" fill="#5D6761"/><circle cx="300" cy="120" r="34" fill="#F2C572"/><path d="M80 230H920" stroke="#3A433E" stroke-width="3"/><circle cx="613" cy="230" r="12" fill="#5D6761"/><circle cx="206" cy="230" r="16" fill="#5D6761"/><circle cx="780" cy="230" r="16" fill="#5D6761"/><circle cx="533" cy="230" r="20" fill="#5D6761"/><circle cx="309" cy="230" r="20" fill="#5D6761"/><circle cx="285" cy="230" r="16" fill="#5D6761"/><circle cx="610" cy="230" r="34" fill="#F2C572"/><path d="M80 340H920" stroke="#3A433E" stroke-width="3"/><circle cx="258" cy="340" r="16" fill="#5D6761"/><circle cx="241" cy="340" r="12" fill="#5D6761"/><circle cx="225" cy="340" r="20" fill="#5D6761"/><circle cx="458" cy="340" r="12" fill="#5D6761"/><circle cx="121" cy="340" r="12" fill="#5D6761"/><circle cx="279" cy="340" r="12" fill="#5D6761"/><circle cx="180" cy="340" r="34" fill="#F2C572"/><path d="M80 450H920" stroke="#3A433E" stroke-width="3"/><circle cx="850" cy="450" r="12" fill="#5D6761"/><circle cx="783" cy="450" r="16" fill="#5D6761"/><circle cx="358" cy="450" r="12" fill="#5D6761"/><circle cx="530" cy="450" r="20" fill="#5D6761"/><circle cx="596" cy="450" r="12" fill="#5D6761"/><circle cx="835" cy="450" r="20" fill="#5D6761"/><circle cx="480" cy="450" r="34" fill="#F2C572"/></svg></span><span style="font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:21px;line-height:1.2">Arbitrum DeFi Ecosystem: An In-depth Overview</span><span style=font-size:14px;color:#98A19B>February 14, 2025</span></a><a href=# style=display:flex;flex-direction:column;gap:14px><span style=display:block;aspect-ratio:16/9;border-radius:20px;overflow:hidden><svg viewBox="0 0 1000 570" aria-hidden="true" preserveAspectRatio="xMidYMid slice" style="display:block;width:100%;height:100%;background:#1B211E;"><rect x="100" y="245" width="800" height="80" rx="40" fill="#262C29"/><rect x="100" y="245" width="430" height="80" rx="40" fill="#ECEFEA"/><rect x="696" y="205" width="14" height="160" rx="7" fill="#F2C572"/></svg></span><span style="font-family:'Familjen Grotesk',Figtree,sans-serif;font-size:21px;line-height:1.2">DeFi Debt Management: Best Practices for Borrowers</span><span style=font-size:14px;color:#98A19B>February 1, 2025</span></a></div></section></div><div style="margin-top:20px"><footer style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;padding:20px 0 0;border-top:1px solid #262C29"><span style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="#">Follow on X</a><a href="#">Fund via Giveth</a><a href="#">Join the Discord</a></span><span style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="#" style="color:#98A19B">How it works</a><a href="#" style="color:#98A19B">About</a><a href="#" style="color:#98A19B">Rates</a><a href="#" style="color:#98A19B">Blog</a><a href="#" style="color:#98A19B">Contracts</a><a href="#" style="color:#98A19B">License</a><a href="#" style="color:#98A19B">Privacy</a></span></footer></div></main></div>
+</div>
+</template>
+<div id="root"></div>
+<script src="preview.js"></script>
+<script>
+class Component extends DCLogic { constructor(p) { super(p); this.state = { c: false }; } renderVals() { return { accent: this.props.accent ?? '#F2C572', cp: () => { this.setState({ c: true }); setTimeout(() => this.setState({ c: false }), 1500); }, sh: this.state.c ? 'Link copied' : 'Share' }; } }
+
+preview(Component);
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+/* Kapan app redesign tokens. Dark only. Source: docs/redesign/tokens.css and HANDOFF.md ("Tokens").
+   Contrast on --k-bg / --k-card / --k-raised is noted where text uses the colour.
+
+   `.kapan-app` sits on <html> for the app's own routes (see utils/appTheme.ts), together with
+   data-theme="kapan-app" (the daisyUI theme in tailwind.config.js). The landing page keeps `kapan`.
+   TODO: the smaller pages (rates, info, about, contracts, blog, license, privacy) still use the old
+   theme. Add their routes to APP_THEME_PATH_PREFIXES in utils/appTheme.ts as each one is rebuilt. */
+.kapan-app {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest */
+  --k-bg: #0E1110;          /* page; also inset boxes inside a dialog */
+  --k-card: #151918;        /* cards, dialogs, header pills */
+  --k-menu: #1A1F1D;        /* popovers */
+  --k-raised: #262C29;      /* secondary buttons, selected nav, empty bars */
+  --k-segment: #2B322E;     /* selected half of a two-way switch */
+
+  /* Lines */
+  --k-line: #262C29;        /* dividers inside a card */
+  --k-line-soft: #1D2320;   /* header underline, side column edge */
+  --k-axis: #3A433E;        /* the thin rate line */
+  --k-ring: #5A645E;        /* ring around an unselected protocol, 3.1:1 on bg */
+  --k-track: #343C37;       /* unfilled part of a slider */
+
+  /* Text */
+  --k-text: #ECEFEA;        /* 16.4 / 15.3 / 12.3 */
+  --k-muted: #98A19B;       /* 7.1 / 6.7 / 5.4. The quietest text allowed. */
+
+  /* Honey gold: savings, the best rate, the selected thing, the one main action */
+  --k-accent: #F2C572;      /* 11.8 / 11.0 / 8.8 */
+  --k-on-accent: #1A1406;   /* 11.3 on accent */
+  --k-accent-tint: #292820; /* pill or tile behind gold text (9% gold on card) */
+  --k-accent-line: #695A3A; /* hairline around a gold badge (38%) */
+  --k-accent-dim: #8F784A;  /* the part of a bar that this action removes (55%) */
+
+  /* Risk: closer to liquidation, blocked, failed. Never decoration. */
+  --k-risk: #F0A396;        /* numbers and bars, 9.4 / 8.8 / 7.0 */
+  --k-warn: #F2B0A4;        /* warning sentences, 10.4 / 9.7 / 7.8 */
+  --k-risk-tint: #33211E;   /* circle behind the failed icon */
+  --k-neutral-bar: #8D9791; /* the part of a bar that this action adds, while still safe */
+  --k-blue: #8DBBD6;        /* auto-leverage zone only */
+
+  /* Token icons that disappear on dark get a light plate */
+  --k-icon-plate: #E4E8EE;  /* ETH / WETH: 3-5px padding, fully round */
+
+  /* Type. The font variables come from next/font in app/layout.tsx. */
+  --k-display: var(--font-familjen), "Familjen Grotesk", Figtree, sans-serif;
+  --k-body: var(--font-figtree), Figtree, system-ui, sans-serif;
+
+  /* Controls: nothing tappable is under 44px */
+  --k-h-small: 44px;
+  --k-h-main: 52px;
+  --k-h-dialog-cta: 60px;
+
+  /* Page frame, changed by the breakpoints below */
+  --k-gutter: 16px;
+  --k-side: 0px;            /* width of the right column */
+
+  background: var(--k-bg);
+  color: var(--k-text);
+}
+
+@media (min-width: 760px)  { .kapan-app { --k-gutter: 24px; } }
+@media (min-width: 1600px) { .kapan-app { --k-gutter: 36px; --k-side: 460px; } }
+@media (min-width: 2200px) { .kapan-app { --k-gutter: 48px; --k-side: 540px; } }
+
+/* Type goes on <body>, not <html>: a font-size on the root would rescale every rem in the app. */
+.kapan-app body {
+  background: var(--k-bg);
+  color: var(--k-text);
+  font-family: var(--k-body);
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Radix Themes (<Theme> in components/ThemeProvider.tsx) wraps the app and sets its own font on
+   everything inside, so the app's type has to be handed to it as well. */
+.kapan-app .radix-themes {
+  --default-font-family: var(--k-body);
+  --heading-font-family: var(--k-display);
+  --default-font-size: 15px;
+  --default-line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.kapan-app :focus-visible {
+  outline: 2px solid var(--k-accent);
+  outline-offset: 2px;
+}
+
+/* The large amount field shows focus on its box (components/app-ui/AmountBox.tsx), not on itself */
+.kapan-app .k-amount-input,
+.kapan-app .k-amount-input:focus-visible {
+  outline: none;
+}
+
+/* styles/globals.css puts a shadow on every .btn. The redesign is flat. */
+.kapan-app .btn {
+  box-shadow: none;
+}
+
+/* Scroll areas inside the redesigned dialogs and side column get a thin visible scrollbar;
+   globals.css hides every scrollbar otherwise. Add the class to the scrolling element. */
+.kapan-app .k-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-track) transparent;
+}
+.kapan-app .k-scroll::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+.kapan-app .k-scroll::-webkit-scrollbar-thumb {
+  background: var(--k-track);
+  border-radius: 3px;
+}
+
+/* Range slider of the redesign (docs/redesign/screens/positions-no-wallet.html).
+   Set --p to the filled share, e.g. style="--p: 12%". */
+.kapan-app .k-range {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 44px; /* tap target */
+  width: 100%;
+  cursor: pointer;
+}
+.kapan-app .k-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--k-accent) var(--p, 0%), var(--k-track) var(--p, 0%));
+}
+.kapan-app .k-range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--k-accent) var(--p, 0%), var(--k-track) var(--p, 0%));
+}
+.kapan-app .k-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: var(--k-text);
+  border: 5px solid var(--k-card);
+  box-shadow: 0 0 0 2px var(--k-accent);
+}
+.kapan-app .k-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--k-text);
+  border: 5px solid var(--k-card);
+  box-shadow: 0 0 0 2px var(--k-accent);
+}

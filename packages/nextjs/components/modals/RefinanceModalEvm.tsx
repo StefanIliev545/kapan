@@ -29,6 +29,8 @@ import {
   type RefinanceModalEvmProps,
 } from "./common";
 import { useHasActiveConditionalOrders } from "~~/hooks/useConditionalOrders";
+import { useDestinationLltvs } from "~~/hooks/useDestinationLltvs";
+import { computeRefinanceHealthFactor } from "~~/utils/refinanceHealth";
 
 /* ------------------------------ Helpers ------------------------------ */
 import { addrKey } from "~~/utils/address";
@@ -42,31 +44,6 @@ const toUsdFromP8 = (humanAmount: number, p8: bigint): number => {
     return 0;
   }
   return humanAmount * Number(formatUnits(p8, 8));
-};
-
-const toUsdRaw = (amountRaw: bigint, decimals: number, p8: bigint): number => {
-  if (!amountRaw || !p8) {
-    return 0;
-  }
-  return Number(formatUnits(amountRaw, decimals)) * Number(formatUnits(p8, 8));
-};
-
-interface CollateralWithLt {
-  liquidationThresholdBps?: number | bigint;
-  collateralFactorBps?: number | bigint;
-  ltBps?: number | bigint;
-  ltvBps?: number | bigint;
-}
-
-const getLtBps = (c: CollateralWithLt | null | undefined): number => {
-  const v = Number(
-    c?.liquidationThresholdBps ??
-    c?.collateralFactorBps ??
-    c?.ltBps ??
-    c?.ltvBps ??
-    8273
-  );
-  return Math.max(0, Math.min(10_000, v));
 };
 
 /* -------------------- handleExecuteMove helpers -------------------- */
@@ -745,89 +722,30 @@ export const RefinanceModalEvm: FC<RefinanceModalEvmProps> = ({
   const HF_RISK = 1.5;
   const HF_DANGER = 1.1;
 
-  interface CollateralForHF extends CollateralWithLt {
-    address?: string;
-    token?: string;
-    rawBalance?: bigint;
-    decimals?: number;
-  }
+  // What the destination liquidates at, for the health factor of the loan this move creates
+  const destinationLltvs = useDestinationLltvs({
+    protocol: selectedProtocol,
+    collateralAddresses,
+    debtToken: position.tokenAddress,
+    chainId,
+    morphoMarket: selectedMorphoMarket,
+    eulerVaults: eulerContextsByCollateral,
+    enabled: isOpen,
+  });
 
-  const computeHF = useCallback(
-    (
-      all: CollateralForHF[],
-      moved: { address?: string; amount: bigint; decimals: number }[],
-      tokenPrices: PriceMap,
-      totalDebtUsd: number
-    ): number => {
-      const movedByAddr = new Map<string, bigint>();
-      for (const m of moved) {
-        const key = addrKey(m.address || "");
-        if (!key) {
-          continue;
-        }
-        movedByAddr.set(key, (movedByAddr.get(key) ?? 0n) + (m.amount ?? 0n));
-      }
+  const refiHF = useMemo(() => {
+    const moved = Object.entries(addedCollaterals).map(([address, amount]) => ({
+      address,
+      amount: Number.parseFloat(amount || "0"),
+      usd: getUsdValue(address, amount),
+    }));
+    return computeRefinanceHealthFactor(moved, destinationLltvs, debtUsd);
+  }, [addedCollaterals, getUsdValue, destinationLltvs, debtUsd]);
 
-      let weightedCollUsd = 0;
-
-      for (const c of all) {
-        const key = addrKey(c.address || c.token || "");
-        if (!key) {
-          continue;
-        }
-
-        const rawBal: bigint = c.rawBalance ?? 0n;
-        const decs: number = c.decimals ?? 18;
-        const lt = getLtBps(c) / 1e4;
-        if (lt <= 0) {
-          continue;
-        }
-
-        const movedAmt = movedByAddr.get(key) ?? 0n;
-        const remaining = rawBal - movedAmt;
-        if (remaining <= 0n) {
-          continue;
-        }
-
-        const p8 = price8(key, tokenPrices);
-        if (p8 === 0n) {
-          continue;
-        }
-
-        const usd = toUsdRaw(remaining, decs, p8);
-        weightedCollUsd += usd * lt;
-      }
-
-      if (!Number.isFinite(totalDebtUsd) || totalDebtUsd <= 0) {
-        return 999;
-      }
-      return weightedCollUsd / totalDebtUsd;
-    },
-    []
-  );
-
-  const movedList = useMemo(() => {
-    const out: { address: string; amount: bigint; decimals: number }[] = [];
-    for (const [addr, amt] of Object.entries(addedCollaterals)) {
-      const col = collaterals.find(c => addrKey(c.address) === addrKey(addr));
-      if (!col) {
-        continue;
-      }
-      out.push({
-        address: addrKey(addr),
-        amount: parseUnits(amt || "0", col.decimals),
-        decimals: col.decimals,
-      });
+  const hfTone = (hf: number | null) => {
+    if (hf === null) {
+      return { tone: "text-base-content/60", badge: "badge-ghost" };
     }
-    return out;
-  }, [addedCollaterals, collaterals]);
-
-  const refiHF = useMemo(
-    () => computeHF(collaterals as CollateralForHF[], movedList, mergedPrices, debtUsd),
-    [collaterals, movedList, mergedPrices, debtUsd, computeHF]
-  );
-
-  const hfTone = (hf: number) => {
     if (hf >= HF_SAFE) {
       return { tone: "text-success", badge: "badge-success" };
     }

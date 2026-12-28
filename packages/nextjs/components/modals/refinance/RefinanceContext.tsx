@@ -102,7 +102,8 @@ export type CollateralState = {
  * Stats display state
  */
 export type StatsState = {
-  refiHF: number;
+  /** Health factor of the new loan, null when unknown */
+  refiHF: number | null;
   hfColor: { tone: string; badge: string };
   totalCollateralUsd: number;
   ltv: string;
@@ -320,7 +321,8 @@ export type RefinanceContextBuilderProps = {
   getUsdValue: (address: string, amount: string) => number;
 
   // Stats
-  refiHF: number;
+  /** Health factor of the new loan, null when unknown */
+  refiHF: number | null;
   hfColor: { tone: string; badge: string };
   totalCollateralUsd: number;
   ltv: string;

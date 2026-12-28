@@ -8,6 +8,7 @@ import { GasTokenSelector } from "~~/components/GasTokenSelector";
 import { RainbowKitCustomConnectButton } from "~~/components/scaffold-eth";
 import { CustomConnectButton } from "~~/components/scaffold-stark/CustomConnectButton";
 import { NETWORK_CHANGE_EVENT } from "~~/utils/networkSelection";
+import { useAccount } from "wagmi";
 
 const NETWORK_STORAGE_KEY = "kapan-network-filter-selection";
 
@@ -19,13 +20,19 @@ const walletAnimationProps = {
   transition: { duration: 0.2 },
 } as const;
 
-// Base container styling for wallet buttons
-const containerClasses =
-  "bg-base-200/80 hover:bg-base-200 border-base-content/10 flex items-center rounded-lg border transition-colors duration-200";
+// Base container styling for wallet buttons. The `kapp:` classes are the redesigned app's pill
+// (44px on phones, 52px from 760px); the landing header keeps the original box.
+// TODO: rebuild the menus behind these buttons from docs/redesign/screens/wallet-menu.html.
+const containerBase =
+  "bg-base-200/80 hover:bg-base-200 border-base-content/10 kapp:border-0 kapp:rounded-[26px] kapp:h-11 kapp:tablet:h-[52px] flex items-center rounded-lg border transition-colors duration-200";
+// Connected (and Starknet, until its button is rebuilt): a quiet pill on the page
+const containerClasses = `${containerBase} kapp:bg-k-card kapp:hover:bg-k-raised`;
+// Not connected, in the app: the one gold button on the page
+const connectClasses = `${containerBase} kapp:bg-k-accent kapp:hover:bg-k-accent kapp:hover:brightness-105`;
 
 // Shared wrapper for wallet button content
 const WalletButtonContent = ({ children }: { children: ReactNode }) => (
-  <div className="relative flex-1 cursor-pointer px-3 py-1.5">{children}</div>
+  <div className="kapp:px-[18px] relative flex-1 cursor-pointer px-3 py-1.5">{children}</div>
 );
 
 // Gas selector with divider (Starknet only)
@@ -61,20 +68,23 @@ const StarknetWalletContent = ({
 
   return (
     <div className="relative">
-      <div className="absolute -inset-1 rounded-lg bg-gradient-to-r from-purple-500/30 via-pink-500/30 to-orange-400/30 opacity-60 blur-sm" />
+      <div className="kapp:hidden absolute -inset-1 rounded-lg bg-gradient-to-r from-purple-500/30 via-pink-500/30 to-orange-400/30 opacity-60 blur-sm" />
       {content}
     </div>
   );
 };
 
 // EVM wallet content
-const EvmWalletContent = () => (
-  <div className={containerClasses}>
-    <WalletButtonContent>
-      <RainbowKitCustomConnectButton />
-    </WalletButtonContent>
-  </div>
-);
+const EvmWalletContent = () => {
+  const { isConnected } = useAccount();
+  return (
+    <div className={isConnected ? containerClasses : connectClasses}>
+      <WalletButtonContent>
+        <RainbowKitCustomConnectButton />
+      </WalletButtonContent>
+    </div>
+  );
+};
 
 export type WalletButtonVariant = "auto" | "evm" | "starknet";
 

@@ -260,8 +260,8 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-              <div className="card-body p-4">
+            <div className="bg-k-card rounded-k-card">
+              <div className="tablet:p-7 p-5">
                 <div className="divide-base-content/10 divide-y space-y-2">
                   {positions.map(p => {
                     const yieldEntry = vaultYields?.[p.market.myt.toLowerCase()];
@@ -351,7 +351,8 @@ const AlchemixPositionRow: FC<AlchemixPositionRowProps> = ({ position, chainId, 
   const positionManager = useMemo(() => {
     if (collateralUsd <= 0) return undefined;
     const maxLtvBps = Math.max(1, Math.round(maxLtvPct * 100));
-    return new PositionManager(collateralUsd, debtUsd, maxLtvBps);
+    // Alchemix liquidates at the same ratio it lets you borrow to.
+    return new PositionManager(collateralUsd, debtUsd, maxLtvBps, maxLtvBps);
   }, [collateralUsd, debtUsd, maxLtvPct]);
 
   const ltvLabel = `${currentLtvPct.toFixed(1)}% / ${maxLtvPct.toFixed(0)}%`;

@@ -27,6 +27,9 @@ import { Footer } from "~~/components/Footer";
 import { Header } from "~~/components/Header";
 import { LandingHeader } from "~~/components/LandingHeader";
 import { AppHeader } from "~~/components/AppHeader";
+import { AppBottomNav } from "~~/components/common/AppBottomNav";
+import { AppChromeProvider } from "~~/contexts/AppChromeContext";
+import { isAppExperience as isAppExperienceRoute } from "~~/utils/appTheme";
 import { WalletAnalytics } from "~~/components/WalletAnalytics";
 import { StarknetWalletAnalytics } from "~~/components/StarknetWalletAnalytics";
 import { StarknetSessionRecovery } from "~~/components/StarknetSessionRecovery";
@@ -80,8 +83,8 @@ const ScaffoldEthApp = ({
     }
   }, []);
 
-  const isAppSubdomain = hostname?.startsWith("app.") ?? false;
-  const isAppExperience = pathname.startsWith("/app") || pathname.startsWith("/markets") || pathname.startsWith("/orders") || isAppSubdomain;
+  // Same rule that picks the `kapan-app` theme, so the new chrome and the new colours always go together
+  const isAppExperience = isAppExperienceRoute(pathname, hostname);
   const isLandingRoute = pathname === "/" || pathname.startsWith("/info") || pathname.startsWith("/about");
 
   const renderHeader = () => {
@@ -99,13 +102,23 @@ const ScaffoldEthApp = ({
   return (
     <SelectedGasTokenProvider>
       <LandingSectionProvider>
-        <div className={`flex min-h-screen flex-col `}>
-          {renderHeader()}
-          <main className="relative flex flex-1 flex-col">{children}</main>
-          <Footer />
-        </div>
-        {isAppExperience && <PendingOrdersDrawer />}
-        <Toaster position="bottom-right" />
+        <AppChromeProvider>
+          <div className={`flex min-h-screen flex-col `}>
+            {renderHeader()}
+            <main className="relative flex flex-1 flex-col">{children}</main>
+            {/* On phones the app's footer clears the bar that AppBottomNav pins to the bottom */}
+            {isAppExperience ? (
+              <div className="tablet:pb-0 pb-24">
+                <Footer variant="app" />
+              </div>
+            ) : (
+              <Footer />
+            )}
+          </div>
+          {isAppExperience && <AppBottomNav />}
+          {isAppExperience && <PendingOrdersDrawer />}
+          <Toaster position="bottom-right" />
+        </AppChromeProvider>
       </LandingSectionProvider>
     </SelectedGasTokenProvider>
   );

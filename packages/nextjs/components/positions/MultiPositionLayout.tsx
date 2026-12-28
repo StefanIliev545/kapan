@@ -58,7 +58,7 @@ export const MultiPositionLayout: FC<MultiPositionLayoutProps> = ({
   // Resolve collateral column content
   const collateralBody = collateralContent ?? (
     group.collaterals.length > 0 ? (
-      <div className="space-y-2">
+      <div className="flex flex-col [&>*+*]:border-k-line [&>*+*]:mt-6 [&>*+*]:border-t [&>*+*]:pt-6">
         {group.collaterals.map((token, idx) =>
           renderCollateral ? renderCollateral(token, idx) : (
             <TokenRow
@@ -71,7 +71,7 @@ export const MultiPositionLayout: FC<MultiPositionLayoutProps> = ({
         )}
       </div>
     ) : (
-      <div className="text-base-content/40 text-sm italic">None</div>
+      <p className="text-k-muted m-0">Nothing supplied</p>
     )
   );
 
@@ -89,7 +89,7 @@ export const MultiPositionLayout: FC<MultiPositionLayoutProps> = ({
         )
       )
     ) : (
-      <p className="text-base-content/30 px-3 py-2 text-xs">No debt</p>
+      <p className="text-k-muted m-0">Nothing borrowed</p>
     )
   );
 
@@ -97,34 +97,26 @@ export const MultiPositionLayout: FC<MultiPositionLayoutProps> = ({
     <div className={className}>
       {/* Header: either custom or default label + health */}
       {header ?? (
-        <div className="flex items-center justify-between px-3 mb-2">
-          {group.label && <span className="text-sm font-medium">{group.label}</span>}
+        <div className="mb-5 flex items-center justify-between gap-4">
+          {group.label && <span className="font-display text-k-text text-xl font-medium">{group.label}</span>}
           {group.health && <PositionHealthBadge health={group.health} />}
         </div>
       )}
 
       {/* Two columns: collaterals left, debt right */}
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="tablet:grid-cols-2 grid grid-cols-1">
         {/* Collateral column */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <h4 className="text-base-content/50 px-3 text-[10px] font-semibold uppercase tracking-wider">
-            Collateral ({group.collaterals.length})
-          </h4>
+        <div className="tablet:border-k-line tablet:border-r tablet:pr-7 flex min-w-0 flex-col">
+          <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You supply</h4>
           {collateralBody}
-          {collateralFooter}
+          {collateralFooter && <div className="mt-auto pt-6">{collateralFooter}</div>}
         </div>
 
-        {/* Divider */}
-        <div className="bg-base-content/10 hidden w-px self-stretch sm:block" />
-        <div className="bg-base-content/10 h-px w-full sm:hidden" />
-
         {/* Debt column */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <h4 className="text-base-content/50 px-3 text-[10px] font-semibold uppercase tracking-wider">
-            Debt
-          </h4>
+        <div className="border-k-line tablet:mt-0 tablet:border-t-0 tablet:pl-7 tablet:pt-0 mt-6 flex min-w-0 flex-col border-t pt-6">
+          <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You owe</h4>
           {debtBody}
-          {debtFooter}
+          {debtFooter && <div className="mt-auto pt-6">{debtFooter}</div>}
         </div>
       </div>
     </div>

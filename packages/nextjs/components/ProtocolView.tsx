@@ -1498,8 +1498,8 @@ export const ProtocolView: FC<ProtocolViewProps> = ({
   );
 
   const positionManager = useMemo(
-    () => PositionManager.fromPositions(suppliedPositions, borrowedPositions, Number(ltvBps)),
-    [suppliedPositions, borrowedPositions, ltvBps],
+    () => PositionManager.fromPositions(suppliedPositions, borrowedPositions, Number(ltvBps), Number(lltvBps)),
+    [suppliedPositions, borrowedPositions, ltvBps, lltvBps],
   );
 
   // Create supplied positions with PT yields applied for net yield calculation

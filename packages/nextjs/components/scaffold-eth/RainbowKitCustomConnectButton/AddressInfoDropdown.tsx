@@ -76,13 +76,13 @@ export const AddressInfoDropdown = ({
     <details ref={dropdownRef} className="dropdown dropdown-end flex-none leading-3">
       <summary
         tabIndex={0}
-        className="hover:bg-base-200 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-colors"
+        className="hover:bg-base-200 kapp:hover:bg-transparent kapp:px-1 kapp:text-k-text flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-colors"
       >
         <BlockieAvatar address={checkSumAddress} size={24} ensImage={ensAvatar} />
-        <span className="text-sm font-medium">
+        <span className="kapp:text-[15px] kapp:font-normal text-sm font-medium">
           {isENS(displayName) ? displayName : truncateAddress(checkSumAddress)}
         </span>
-        <ChevronDownIcon className="text-base-content/50 size-4" />
+        <ChevronDownIcon className="text-base-content/50 kapp:text-k-muted size-4" />
       </summary>
 
       <div className="dropdown-content bg-base-100 border-base-200 z-[2] mt-2 w-64 overflow-hidden rounded-xl border shadow-lg">

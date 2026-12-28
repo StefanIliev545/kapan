@@ -98,16 +98,19 @@ export function calculatePredictedPosition(
 export function useAaveReserveConfigs(
   tokens: Address[],
   chainId?: number,
-  enabled = true
+  enabled = true,
+  /** Aave forks share the interface but have their own gateway */
+  contractName: "AaveGatewayView" | "SparkGatewayView" = "AaveGatewayView"
 ) {
   const { data: gatewayInfo } = useDeployedContractInfo({
-    contractName: "AaveGatewayView",
+    contractName,
     chainId: chainId,
   } as any);
 
   const { data, isLoading, error } = useReadContract({
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
+    chainId,
     functionName: "getReserveConfigs",
     args: [tokens],
     query: {
@@ -145,6 +148,7 @@ export function useCompoundReserveConfigs(
   const { data, isLoading, error } = useReadContract({
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
+    chainId,
     functionName: "getReserveConfigs",
     args: market ? [market] : undefined,
     query: {
@@ -181,6 +185,7 @@ export function useVenusReserveConfigs(
   const { data, isLoading, error } = useReadContract({
     address: gatewayInfo?.address,
     abi: gatewayInfo?.abi,
+    chainId,
     functionName: "getReserveConfigs",
     args: [],
     query: {

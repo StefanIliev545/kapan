@@ -3,8 +3,9 @@
 import { useEffect } from "react";
 
 /**
- * Ensures the kapan theme is always applied.
- * Since kapan is now the only theme, this is mostly a safeguard.
+ * Ensures the landing theme (`kapan`) is applied. Only for landing-side pages.
+ * The app's own routes use `kapan-app`, which KapanThemeSync in components/ThemeProvider.tsx sets;
+ * don't call this hook there or it will switch the page back.
  */
 export const useKapanTheme = () => {
   useEffect(() => {
