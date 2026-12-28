@@ -208,27 +208,38 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
   const selectedEvmNetwork = evmNetworks[selectedNetwork];
   const evmSourceCount = selectedEvmNetwork ? selectedEvmNetwork.protocols.length + 1 : 0;
   const expectedProtocolCount = selectedNetwork === "starknet" ? 2 : evmSourceCount;
+  const networkName = networkOptions.find(network => network.id === selectedNetwork)?.name ?? "this network";
 
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4">
         {/* TODO: replace this strip with the hero from docs/redesign/screens/positions.html
             ("Your debt costs $X a year. It could cost $Y." + the rate line). */}
+        {/* Draws into the header (AppHeader's network slot); it stays here because this page owns
+            the selected network. Without a slot it renders in place. */}
+        <NetworkFilter
+          networks={networkOptions}
+          value={selectedNetwork}
+          defaultNetwork={initialNetwork}
+          onNetworkChange={onNetworkChange}
+        />
         {!connected && selectedNetwork !== "starknet" && (
           <NoWalletHero
             chainId={selectedEvmNetwork?.chainId}
-            networkName={networkOptions.find(network => network.id === selectedNetwork)?.name ?? "this network"}
+            networkName={networkName}
           />
         )}
-        <header
-          className={`flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between ${
-            !connected && selectedNetwork !== "starknet" ? "hidden" : ""
-          }`}
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
-            <h1 className="font-display text-k-text m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">Positions</h1>
-            <div className="bg-base-content/10 hidden h-6 w-px sm:block" />
-            <div className="hidden sm:block">
+        {(connected || selectedNetwork === "starknet") && (
+          <section className="bg-k-card rounded-k-card tablet:px-10 tablet:py-8 flex flex-col gap-6 px-[18px] py-6">
+            {/* TODO: this becomes "Your debt costs $X a year. It could cost $Y." with the rate line
+                between your average and the cheapest protocol, and the "Review N moves" button
+                (docs/redesign/screens/positions.html, HANDOFF.md "Rates in the hero"). It needs
+                every loan's rate and the cheapest destination that accepts its collateral. */}
+            <h1 className="font-display text-k-text tablet:text-[46px] m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">
+              {connected ? `Your positions on ${networkName}` : `Positions on ${networkName}`}
+            </h1>
+            {!connected && <p className="text-k-muted m-0 -mt-3 text-[17px]">Connect a wallet to see your positions.</p>}
+            <div className="border-k-line border-t pt-5">
               <DashboardMetrics
                 netWorth={totalNet}
                 totalSupply={totalSupplied}
@@ -236,26 +247,11 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
                 isLoading={connected && loadedProtocolCount === 0}
                 loadedSources={loadedProtocolCount}
                 expectedSources={connected ? expectedProtocolCount : 0}
+                unknown={!connected}
               />
             </div>
-          </div>
-          <NetworkFilter
-            networks={networkOptions}
-            value={selectedNetwork}
-            defaultNetwork={initialNetwork}
-            onNetworkChange={onNetworkChange}
-          />
-          <div className="sm:hidden">
-            <DashboardMetrics
-              netWorth={totalNet}
-              totalSupply={totalSupplied}
-              totalDebt={totalBorrowed}
-              isLoading={connected && loadedProtocolCount === 0}
-              loadedSources={loadedProtocolCount}
-              expectedSources={connected ? expectedProtocolCount : 0}
-            />
-          </div>
-        </header>
+          </section>
+        )}
 
         {selectedEvmNetwork?.warning && (
           <p className="text-k-muted m-0 flex items-start gap-2 text-sm">

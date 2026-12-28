@@ -25,6 +25,8 @@ interface IsolatedPositionLayoutProps {
   debtContent?: ReactNode;
   /** Optional custom header content (replaces default label + health badge) */
   header?: ReactNode;
+  /** Optional content under both columns, e.g. the LTV line of the market */
+  footer?: ReactNode;
   /** Override the grid container className (default: "grid grid-cols-1 gap-2 md:grid-cols-2") */
   gridClassName?: string;
   /** Additional className for the outer container */
@@ -50,6 +52,7 @@ export const IsolatedPositionLayout: FC<IsolatedPositionLayoutProps> = ({
   collateralContent,
   debtContent,
   header,
+  footer,
   gridClassName,
   className,
 }) => {
@@ -67,7 +70,7 @@ export const IsolatedPositionLayout: FC<IsolatedPositionLayoutProps> = ({
         />
       )
     ) : (
-      <div className="text-base-content/30 px-3 py-2 text-xs">No collateral</div>
+      <p className="text-k-muted m-0">Nothing supplied</p>
     )
   );
 
@@ -78,7 +81,7 @@ export const IsolatedPositionLayout: FC<IsolatedPositionLayoutProps> = ({
         <TokenRow token={debt} type="debt" adlActive={group.automation?.adlProtected} />
       )
     ) : (
-      <div className="text-base-content/30 px-3 py-2 text-xs">No debt</div>
+      <p className="text-k-muted m-0">Nothing borrowed</p>
     )
   );
 
@@ -86,17 +89,28 @@ export const IsolatedPositionLayout: FC<IsolatedPositionLayoutProps> = ({
     <div className={className}>
       {/* Header: either custom or default label + health */}
       {header ?? (
-        <div className="flex items-center justify-between px-3 mb-2">
-          {group.label && <span className="text-sm font-medium">{group.label}</span>}
+        <div className="mb-5 flex items-center justify-between gap-4">
+          {group.label && <span className="font-display text-k-text text-xl font-medium">{group.label}</span>}
           {group.health && <PositionHealthBadge health={group.health} />}
         </div>
       )}
 
       {/* Side-by-side collateral and debt */}
-      <div className={gridClassName ?? "grid grid-cols-1 gap-2 md:grid-cols-2"}>
-        {collateralBody}
-        {debtBody}
+      {/* One collateral and one debt, side by side from 760px. Each side gets its own column
+          so the "You supply" / "You owe" labels and the divider match the pooled protocols. */}
+      <div className={gridClassName ?? "tablet:grid-cols-2 grid grid-cols-1"}>
+        <div className="tablet:border-k-line tablet:border-r tablet:pr-7 min-w-0">
+          <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You supply</h4>
+          {collateralBody}
+        </div>
+        {debtBody !== null && (
+          <div className="border-k-line tablet:mt-0 tablet:border-t-0 tablet:pl-7 tablet:pt-0 mt-6 min-w-0 border-t pt-6">
+            <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You owe</h4>
+            {debtBody}
+          </div>
+        )}
       </div>
+      {footer}
     </div>
   );
 };

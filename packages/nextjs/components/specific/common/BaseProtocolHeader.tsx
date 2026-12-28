@@ -2,14 +2,9 @@
 
 import { FC, ReactNode } from "react";
 import Image from "next/image";
-import { ChevronDownIcon, ChevronUpIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
-import {
-  getValueColorClass,
-  getApyColorClass,
-  formatMetricValue,
-  formatApyValue,
-  MetricColors,
-} from "~~/utils/protocolMetrics";
+import { ArrowUpRightIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
+import { formatUsdExact } from "~~/utils/formatNumber";
+import { formatApyValue } from "~~/utils/protocolMetrics";
 
 // Static image error handler
 const handleImageError = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -70,108 +65,41 @@ export interface BaseProtocolHeaderProps {
   className?: string;
 }
 
-/** Resolve metric color + formatted value */
-function resolveMetric(metric: HeaderMetric, hasPositions: boolean) {
-  const colorClass = metric.type === "apy"
-    ? getApyColorClass(hasPositions, metric.value)
-    : metric.type === "currency"
-      ? getValueColorClass(hasPositions, metric.value ?? 0)
-      : hasPositions ? "text-base-content" : MetricColors.MUTED;
+/** Names changed on purpose in the redesign; callers still pass the old labels */
+const LABELS: Record<string, string> = { "30D Yield": "30-day yield" };
 
-  const formattedValue = metric.type === "apy"
-    ? formatApyValue(hasPositions, metric.value)
-    : metric.type === "currency"
-      ? formatMetricValue(hasPositions, metric.value ?? 0)
-      : hasPositions ? String(metric.value ?? "\u2014") : "\u2014";
-
-  return { colorClass, formattedValue };
+/**
+ * Value of a metric as text. Unknown is a dash, never a default (HANDOFF.md, rule 2).
+ * Nothing is coloured here: a negative balance or APY is a fact, not a warning. Risk colour is
+ * for "closer to liquidation", which callers draw themselves through `customRender`.
+ */
+function formatMetric(metric: HeaderMetric, hasPositions: boolean): string {
+  if (!hasPositions || metric.value == null) return "\u2014";
+  if (metric.type === "currency") return formatUsdExact(metric.value);
+  if (metric.type === "apy") return formatApyValue(true, metric.value).replace("-", "\u2212");
+  return String(metric.value);
 }
 
-/**
- * Single metric display — mobile
- */
-const MobileMetric: FC<{ metric: HeaderMetric; hasPositions: boolean }> = ({ metric, hasPositions }) => {
-  const label = metric.mobileLabel || metric.label;
-
-  if (metric.customRender) {
-    return (
-      <div className="flex flex-col items-center gap-1 py-1">
-        <span className="header-label">{label}</span>
-        {metric.customRender(hasPositions)}
-      </div>
-    );
-  }
-
-  const { colorClass, formattedValue } = resolveMetric(metric, hasPositions);
-
-  return (
-    <div className="flex flex-col items-center gap-1 py-1">
-      <span className="header-label">{label}</span>
-      <span className={`text-xs font-semibold tabular-nums ${colorClass}`}>
-        {formattedValue}
-      </span>
-    </div>
-  );
-};
+const Metric: FC<{ metric: HeaderMetric; hasPositions: boolean }> = ({ metric, hasPositions }) => (
+  <div className="min-w-0">
+    <dt className="text-k-muted whitespace-nowrap text-sm">{LABELS[metric.label] ?? metric.label}</dt>
+    <dd className={`m-0 whitespace-nowrap text-[17px] ${hasPositions ? "text-k-text" : "text-k-muted"}`}>
+      {metric.customRender ? metric.customRender(hasPositions) : formatMetric(metric, hasPositions)}
+    </dd>
+  </div>
+);
 
 /**
- * Single metric display — desktop
- */
-const DesktopMetric: FC<{ metric: HeaderMetric; hasPositions: boolean }> = ({ metric, hasPositions }) => {
-  if (metric.customRender) {
-    return (
-      <div className="hover:bg-base-content/[0.03] flex min-w-[96px] flex-col items-center gap-1.5 rounded-lg px-4 py-2 transition-colors duration-200">
-        <span className="header-label">{metric.label}</span>
-        {metric.customRender(hasPositions)}
-      </div>
-    );
-  }
-
-  const { colorClass, formattedValue } = resolveMetric(metric, hasPositions);
-
-  return (
-    <div className="hover:bg-base-content/[0.03] flex min-w-[96px] flex-col items-center gap-1.5 rounded-lg px-4 py-2 transition-colors duration-200">
-      <span className="header-label">{metric.label}</span>
-      <span className={`header-value ${colorClass}`}>
-        {formattedValue}
-      </span>
-    </div>
-  );
-};
-
-/**
- * Protocol name + optional link — shared between mobile/desktop
- */
-const ProtocolName: FC<{
-  name: string;
-  url?: string;
-  className?: string;
-}> = ({ name, url, className = "text-lg font-semibold tracking-tight" }) => {
-  if (url) {
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`group/link flex items-center gap-1 whitespace-nowrap transition-colors hover:text-primary ${className}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {name}
-        <ArrowTopRightOnSquareIcon className="size-3 opacity-0 transition-opacity group-hover/link:opacity-50" />
-      </a>
-    );
-  }
-  return <span className={`whitespace-nowrap ${className}`}>{name}</span>;
-};
-
-/**
- * Shared protocol header component for Morpho, Euler, and similar protocol views.
- * Provides consistent layout with collapsible state and markets toggle.
+ * Header of a protocol section, shared by every EVM protocol view
+ * (docs/redesign/screens/positions.html, "ProtocolHeader" in HANDOFF.md).
+ *
+ * It sits on the page, not in a card: logo and name on the left; balance, 30-day yield, net APY
+ * and positions or LTV; then the protocol's extras (E-Mode), the Markets button and collapse.
+ * It wraps on narrow windows. Clicking anywhere on it still collapses the section.
  */
 export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
   protocolName,
   protocolIcon,
-  iconAlt,
   protocolUrl,
   isCollapsed,
   isMarketsOpen,
@@ -183,106 +111,72 @@ export const BaseProtocolHeader: FC<BaseProtocolHeaderProps> = ({
   headerExtra,
   className = "",
 }) => {
-  const altText = iconAlt || `${protocolName} icon`;
-
   return (
     <div
-      className={`header-surface shadow-[inset_3px_0_0_0_rgba(255,255,255,0.12)] ${className}`}
+      className={`flex cursor-pointer flex-wrap items-center gap-x-8 gap-y-3 px-1 py-2 ${className}`}
       onClick={onToggleCollapsed}
     >
-      {/* Mobile Layout (< sm) */}
-      <div className="space-y-2 px-4 py-3 sm:hidden">
-        {/* Row 1: Protocol identity (left), controls (right) */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="token-icon-wrapper-md">
-              <Image
-                src={protocolIcon}
-                alt={altText}
-                width={20}
-                height={20}
-                className="object-contain drop-shadow-sm"
-                onError={handleImageError}
-              />
-            </div>
-            <ProtocolName name={protocolName} url={protocolUrl} className="text-sm font-semibold tracking-tight" />
-          </div>
-          <div className="flex items-center gap-1.5">
-            {headerExtra}
-            {showMarkets && (
-              <button
-                className="btn btn-xs btn-ghost gap-0.5 opacity-60 hover:opacity-100"
-                type="button"
-                onClick={onToggleMarkets}
-              >
-                <span className="text-[9px] font-medium tracking-wider">Markets</span>
-                {isMarketsOpen ? <ChevronUpIcon className="size-3" /> : <ChevronDownIcon className="size-3" />}
-              </button>
-            )}
-            <ChevronDownIcon
-              className={`text-base-content/30 size-4 transition-transform duration-300 ${isCollapsed ? "-rotate-90" : ""}`}
-            />
-          </div>
-        </div>
-        {/* Row 2: Stats — generous spacing */}
-        <div className="flex items-center justify-evenly">
+      <h2 className="font-display text-k-text m-0 mr-auto flex min-w-0 items-center gap-3 text-[22px] font-medium leading-tight">
+        <Image
+          src={protocolIcon}
+          alt=""
+          width={30}
+          height={30}
+          className="size-[30px] flex-none object-contain"
+          onError={handleImageError}
+        />
+        {protocolUrl ? (
+          <a
+            href={protocolUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-white flex min-w-0 items-center gap-1.5"
+            onClick={e => e.stopPropagation()}
+          >
+            <span className="truncate">{protocolName}</span>
+            <ArrowUpRightIcon aria-hidden="true" className="text-k-muted size-3.5 flex-none" />
+            <span className="sr-only">(opens the protocol app)</span>
+          </a>
+        ) : (
+          <span className="truncate">{protocolName}</span>
+        )}
+      </h2>
+
+      {metrics.length > 0 && (
+        <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2">
           {metrics.slice(0, 4).map((metric, idx) => (
-            <MobileMetric key={idx} metric={metric} hasPositions={hasPositions} />
+            <Metric key={idx} metric={metric} hasPositions={hasPositions} />
           ))}
-        </div>
-      </div>
+        </dl>
+      )}
 
-      {/* Desktop Layout (>= sm) */}
-      <div
-        className="hidden items-center sm:grid"
-        style={{ gridTemplateColumns: "200px 1px repeat(4, 1fr) auto" }}
-      >
-        {/* Protocol identity — fixed-width column */}
-        <div className="flex items-center gap-3.5 py-3 pl-5">
-          <div className="token-icon-wrapper-lg">
-            <Image
-              src={protocolIcon}
-              alt={altText}
-              width={26}
-              height={26}
-              className="object-contain drop-shadow-sm"
-              onError={handleImageError}
+      <div className="flex items-center gap-2">
+        {headerExtra && <div onClick={e => e.stopPropagation()}>{headerExtra}</div>}
+        {showMarkets && (
+          <button
+            type="button"
+            aria-expanded={isMarketsOpen}
+            onClick={onToggleMarkets}
+            className="bg-k-raised text-k-text hover:bg-k-segment flex h-11 items-center gap-2 rounded-[22px] px-4 transition-colors duration-150"
+          >
+            Markets
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={`text-k-muted size-4 transition-transform duration-150 ${isMarketsOpen ? "rotate-180" : ""}`}
             />
-          </div>
-          <ProtocolName name={protocolName} url={protocolUrl} />
-        </div>
-
-        {/* Divider */}
-        <div className="via-base-300/60 mx-1 h-12 w-px bg-gradient-to-b from-transparent to-transparent" />
-
-        {/* Stats — always 4 grid cells */}
-        {Array.from({ length: 4 }, (_, idx) => {
-          const metric = metrics[idx];
-          if (!metric) return <div key={idx} />;
-          return (
-            <div key={idx} className="flex justify-center">
-              <DesktopMetric metric={metric} hasPositions={hasPositions} />
-            </div>
-          );
-        })}
-
-        {/* Actions: Markets + collapse chevron */}
-        <div className="flex items-center gap-2 pr-5 pl-3">
-          {headerExtra}
-          {showMarkets && (
-            <button
-              className="btn btn-sm btn-ghost gap-1 opacity-50 hover:opacity-100"
-              type="button"
-              onClick={onToggleMarkets}
-            >
-              <span className="text-[10px] font-medium tracking-wider">Markets</span>
-              {isMarketsOpen ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
-            </button>
-          )}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-expanded={!isCollapsed}
+          aria-label={`${isCollapsed ? "Show" : "Hide"} ${protocolName}`}
+          className="hover:bg-k-raised flex size-11 items-center justify-center rounded-full transition-colors duration-150"
+        >
           <ChevronDownIcon
-            className={`text-base-content/30 size-5 transition-transform duration-300 ${isCollapsed ? "-rotate-90" : ""}`}
+            aria-hidden="true"
+            className={`text-k-muted size-5 transition-transform duration-150 ${isCollapsed ? "-rotate-90" : ""}`}
           />
-        </div>
+        </button>
       </div>
     </div>
   );

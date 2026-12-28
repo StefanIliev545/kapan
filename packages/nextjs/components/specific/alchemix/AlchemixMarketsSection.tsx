@@ -63,8 +63,8 @@ export const AlchemixMarketsSection: FC<AlchemixMarketsSectionProps> = ({ chainI
   }
 
   return (
-    <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-      <div className="card-body p-3 sm:p-4">
+    <div className="bg-k-card rounded-k-card">
+      <div className="tablet:p-7 p-5">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {markets.map(m => (
             <MarketCard

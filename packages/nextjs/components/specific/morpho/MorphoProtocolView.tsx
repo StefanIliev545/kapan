@@ -326,8 +326,8 @@ export const MorphoProtocolView: FC<MorphoProtocolViewProps> = ({
         />
       </CollapsibleSection>
 
-      {/* Positions Container - collapsible with animation */}
-      <CollapsibleSection isOpen={!isCollapsed}>
+      {/* Positions Container - collapsible with animation. No outer card: each market is its own. */}
+      <CollapsibleSection isOpen={!isCollapsed} cardClassName="" bodyClassName="">
         {(rows.length > 0 || !positionsError) && <MorphoPositionsSection
           title="Your Positions"
           rows={rows}

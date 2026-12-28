@@ -43,12 +43,13 @@ export const CrossPositionLayout: FC<CrossPositionLayoutProps> = ({
     <div className={className}>
       {header}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {/* You supply on the left, you owe on the right; stacked under 760px
+          (docs/redesign/screens/positions.html, "PositionCard" in HANDOFF.md) */}
+      <div className="tablet:grid-cols-2 grid grid-cols-1">
         {/* Collateral column */}
-        <div className="flex flex-col space-y-1">
-          <h4 className="text-base-content/50 px-3 text-[10px] font-medium uppercase tracking-wider">
-            Supplied
-          </h4>
+        <div className="tablet:border-k-line tablet:border-r tablet:pr-7 flex min-w-0 flex-col">
+          <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You supply</h4>
+          <div className="flex flex-col [&>*+*]:border-k-line [&>*+*]:mt-6 [&>*+*]:border-t [&>*+*]:pt-6">
           {group.collaterals.length > 0 ? (
             group.collaterals.map((token, idx) =>
               renderCollateral ? renderCollateral(token, idx) : (
@@ -61,16 +62,16 @@ export const CrossPositionLayout: FC<CrossPositionLayoutProps> = ({
               )
             )
           ) : (
-            <p className="text-base-content/30 px-3 py-2 text-xs">No supply positions</p>
+            <p className="text-k-muted m-0">Nothing supplied</p>
           )}
-          {collateralFooter && <div className="mt-auto pt-3">{collateralFooter}</div>}
+          </div>
+          {collateralFooter && <div className="mt-auto pt-6">{collateralFooter}</div>}
         </div>
 
         {/* Debt column */}
-        <div className="flex flex-col space-y-1">
-          <h4 className="text-base-content/50 px-3 text-[10px] font-medium uppercase tracking-wider">
-            Borrowed
-          </h4>
+        <div className="border-k-line tablet:mt-0 tablet:border-t-0 tablet:pl-7 tablet:pt-0 mt-6 flex min-w-0 flex-col border-t pt-6">
+          <h4 className="text-k-muted m-0 mb-4 text-[15px] font-normal leading-normal">You owe</h4>
+          <div className="flex flex-col [&>*+*]:border-k-line [&>*+*]:mt-6 [&>*+*]:border-t [&>*+*]:pt-6">
           {group.debts.length > 0 ? (
             group.debts.map((token, idx) =>
               renderDebt ? renderDebt(token, idx) : (
@@ -83,9 +84,10 @@ export const CrossPositionLayout: FC<CrossPositionLayoutProps> = ({
               )
             )
           ) : (
-            <p className="text-base-content/30 px-3 py-2 text-xs">No borrow positions</p>
+            <p className="text-k-muted m-0">Nothing borrowed</p>
           )}
-          {debtFooter && <div className="mt-auto pt-3">{debtFooter}</div>}
+          </div>
+          {debtFooter && <div className="mt-auto pt-6">{debtFooter}</div>}
         </div>
       </div>
     </div>

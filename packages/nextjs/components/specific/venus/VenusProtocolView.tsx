@@ -426,8 +426,8 @@ export const VenusProtocolView: FC<{ chainId?: number; enabledFeatures?: { swap?
 
       {/* Positions Section */}
       {!isCollapsed && (
-        <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-          <div className="card-body p-4">
+        <div className="bg-k-card rounded-k-card">
+          <div className="tablet:p-7 p-5">
             {!hasLoadedOnce ? (
               <div className="flex justify-center py-4">
                 <LoadingSpinner />

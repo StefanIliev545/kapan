@@ -260,8 +260,8 @@ export const AlchemixProtocolView: FC<AlchemixProtocolViewProps> = ({ chainId: p
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-              <div className="card-body p-4">
+            <div className="bg-k-card rounded-k-card">
+              <div className="tablet:p-7 p-5">
                 <div className="divide-base-content/10 divide-y space-y-2">
                   {positions.map(p => {
                     const yieldEntry = vaultYields?.[p.market.myt.toLowerCase()];

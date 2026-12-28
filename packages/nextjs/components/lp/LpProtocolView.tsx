@@ -148,8 +148,8 @@ export const LpProtocolView: FC<LpProtocolViewProps> = ({
             No {protocolName} LP positions on this network.
           </div>
         ) : (
-          <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-            <div className="card-body p-4">
+          <div className="bg-k-card rounded-k-card">
+            <div className="tablet:p-7 p-5">
               <div className="text-base-content/45 mb-3 flex items-center justify-between text-[10px] font-semibold uppercase tracking-widest">
                 <span>Liquidity positions</span>
                 <span>{totals.count} total</span>

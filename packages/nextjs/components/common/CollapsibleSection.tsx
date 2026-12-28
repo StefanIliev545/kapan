@@ -38,8 +38,8 @@ const COLLAPSE_ANIMATE = { opacity: 1, height: "auto" };
 export const CollapsibleSection: FC<CollapsibleSectionProps> = ({
   isOpen,
   children,
-  cardClassName = "card bg-base-200/40 border-base-300/50 rounded-xl border shadow-md",
-  bodyClassName = "card-body p-4",
+  cardClassName = "bg-k-card rounded-k-card",
+  bodyClassName = "tablet:p-7 p-5",
 }) => (
   <AnimatePresence initial={false}>
     {isOpen && (

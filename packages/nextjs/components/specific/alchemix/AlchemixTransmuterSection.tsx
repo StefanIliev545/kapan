@@ -95,8 +95,8 @@ export const AlchemixTransmuterSection: FC<AlchemixTransmuterSectionProps> = ({ 
   if (totalPositions === 0) return null;
 
   return (
-    <div className="card bg-base-200/40 border-base-300/50 border shadow-md">
-      <div className="card-body p-4">
+    <div className="bg-k-card rounded-k-card">
+      <div className="tablet:p-7 p-5">
         <div className="text-base-content/40 mb-2 text-[10px] font-semibold uppercase tracking-wider">
           Transmuter Positions
         </div>
