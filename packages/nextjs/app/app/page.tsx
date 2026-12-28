@@ -11,6 +11,7 @@ import { NetworkFilter, type NetworkOption } from "~~/components/NetworkFilter";
 import { ProtocolSkeleton } from "~~/components/common/ProtocolSkeleton";
 import StableArea from "~~/components/common/StableArea";
 import { DashboardMetrics } from "~~/components/dashboard/DashboardMetrics";
+import { NoWalletHero } from "~~/components/dashboard/NoWalletHero";
 import { DashboardLayout } from "~~/components/layouts/DashboardLayout";
 import { DashboardTotalsProvider, useDashboardTotals } from "~~/contexts/DashboardTotalsContext";
 import { useAccount as useStarknetAccount } from "~~/hooks/useAccount";
@@ -213,7 +214,17 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
       <div className="flex flex-col gap-4">
         {/* TODO: replace this strip with the hero from docs/redesign/screens/positions.html
             ("Your debt costs $X a year. It could cost $Y." + the rate line). */}
-        <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        {!connected && selectedNetwork !== "starknet" && (
+          <NoWalletHero
+            chainId={selectedEvmNetwork?.chainId}
+            networkName={networkOptions.find(network => network.id === selectedNetwork)?.name ?? "this network"}
+          />
+        )}
+        <header
+          className={`flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between ${
+            !connected && selectedNetwork !== "starknet" ? "hidden" : ""
+          }`}
+        >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
             <h1 className="font-display text-k-text m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">Positions</h1>
             <div className="bg-base-content/10 hidden h-6 w-px sm:block" />

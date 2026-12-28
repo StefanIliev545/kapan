@@ -32,6 +32,7 @@ const geist = Geist({ subsets: ["latin"], display: "swap" });
 const geistMono = Geist_Mono({ subsets: ["latin"], display: "swap", variable: "--font-geist-mono" });
 // App redesign type: Familjen Grotesk for headings and headline numbers, Figtree for everything else.
 // Only the `kapan-app` theme reads these variables (styles/kapan-app.css); the landing page keeps Geist.
+// They go on <html>, next to the `.kapan-app` class, because --k-display / --k-body are defined there.
 const familjen = Familjen_Grotesk({ subsets: ["latin"], display: "swap", variable: "--font-familjen" });
 const figtree = Figtree({ subsets: ["latin"], display: "swap", variable: "--font-figtree" });
 
@@ -44,7 +45,7 @@ const themeScript = { __html: APP_THEME_INLINE_SCRIPT };
 // /rates pages. Host detection now happens client-side in ScaffoldEthAppWithProviders.
 const ScaffoldEthApp = ({ children }: { children: React.ReactNode }) => {
   return (
-    <html lang="en" suppressHydrationWarning data-theme="kapan" className="dark">
+    <html lang="en" suppressHydrationWarning data-theme="kapan" className={`dark ${familjen.variable} ${figtree.variable}`}>
       <head>
         {/* Preconnect to external APIs - saves 100-300ms per connection */}
         <link rel="preconnect" href="https://blue-api.morpho.org" />
@@ -59,7 +60,7 @@ const ScaffoldEthApp = ({ children }: { children: React.ReactNode }) => {
         {/* Inline script: set the right theme (landing or app) before first paint, see utils/appTheme.ts */}
         <script dangerouslySetInnerHTML={themeScript} />
       </head>
-      <body className={`${geist.className} ${geistMono.variable} ${familjen.variable} ${figtree.variable}`}>
+      <body className={`${geist.className} ${geistMono.variable}`}>
         <ThemeProvider>
           <QueryProvider>
             <ScaffoldEthAppWithProviders>
