@@ -4,11 +4,12 @@ import * as React from "react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { type ThemeProviderProps } from "next-themes/dist/types";
 import { Theme } from "@radix-ui/themes";
+import { usePathname } from "next/navigation";
+import { applyThemeToDocument, isAppExperience } from "~~/utils/appTheme";
 
 /**
- * ThemeProvider that forces the kapan dark theme.
- * 
- * We only support one theme (kapan) so this is simplified.
+ * ThemeProvider. Always dark, with one of two daisyUI themes: `kapan` on the landing page and
+ * `kapan-app` on the app's own routes (see utils/appTheme.ts).
  */
 export const ThemeProvider = ({ children, ...props }: ThemeProviderProps) => {
   return (
@@ -20,18 +21,16 @@ export const ThemeProvider = ({ children, ...props }: ThemeProviderProps) => {
       {...props}
     >
       <Theme appearance="dark">{children}</Theme>
-      {/* Ensure DaisyUI's data-theme is always kapan */}
+      {/* Keep DaisyUI's data-theme in step with the route */}
       <KapanThemeSync />
     </NextThemesProvider>
   );
 };
 
 const KapanThemeSync = () => {
+  const pathname = usePathname();
   React.useEffect(() => {
-    // Always force kapan theme
-    document.documentElement.setAttribute("data-theme", "kapan");
-    document.documentElement.classList.add("dark");
-    document.documentElement.classList.remove("light");
-  }, []);
+    applyThemeToDocument(isAppExperience(pathname ?? "", window.location.hostname));
+  }, [pathname]);
   return null;
 };

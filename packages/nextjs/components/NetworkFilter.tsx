@@ -1,6 +1,7 @@
 "use client";
 
-import { FC, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FC, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { track } from "@vercel/analytics";
@@ -8,6 +9,7 @@ import { useAccount, useSwitchChain } from "wagmi";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { CHAIN_ID_TO_NETWORK_ID, NETWORK_ID_TO_CHAIN_ID, getNetworkOptionLogo } from "~~/utils/networkLogos";
 import { NETWORK_CHANGE_EVENT } from "~~/utils/networkSelection";
+import { useAppChrome } from "~~/contexts/AppChromeContext";
 
 export interface NetworkOption {
   id: string;
@@ -84,48 +86,45 @@ function applyNetworkSelection(
   trySwitchWalletChain(networkId, currentChainId, switchChain, label);
 }
 
-// Sub-component for network button to handle ref and click properly
+/** Light plate behind logos that vanish on the dark page (HANDOFF.md, "TokenIcon"). */
+const NEEDS_LIGHT_PLATE = new Set(["ethereum", "hardhat"]);
+
+const NetworkLogo: FC<{ network: NetworkOption; isDarkMode: boolean }> = ({ network, isDarkMode }) => (
+  <Image
+    src={getNetworkOptionLogo(network, isDarkMode)}
+    alt=""
+    width={20}
+    height={20}
+    className={`size-5 flex-none object-contain ${NEEDS_LIGHT_PLATE.has(network.id) ? "bg-k-icon-plate rounded-full p-[3px]" : ""}`}
+  />
+);
+
 interface NetworkButtonProps {
   network: NetworkOption;
   isActive: boolean;
   isDarkMode: boolean;
   onNetworkChange: (networkId: string) => void;
-  onRef: (id: string, el: HTMLButtonElement | null) => void;
 }
 
-const NetworkButton: FC<NetworkButtonProps> = ({ network, isActive, isDarkMode, onNetworkChange, onRef }) => {
+/** One network in the header row: icon only, and icon + name for the selected one. */
+const NetworkButton: FC<NetworkButtonProps> = ({ network, isActive, isDarkMode, onNetworkChange }) => {
   const handleClick = useCallback(() => {
     onNetworkChange(network.id);
   }, [onNetworkChange, network.id]);
 
-  const handleRef = useCallback(
-    (el: HTMLButtonElement | null) => {
-      onRef(network.id, el);
-    },
-    [onRef, network.id],
-  );
-
   return (
     <button
-      ref={handleRef}
       type="button"
+      aria-label={network.name}
       aria-pressed={isActive}
-      className={`
-        relative z-10 flex min-w-[65px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wide transition-colors duration-200
-        ${isActive ? "text-base-content" : "text-base-content/35 hover:text-base-content/60"}
-      `}
+      title={network.name}
+      className={`flex h-11 min-w-11 items-center justify-center gap-2 rounded-[22px] transition-colors duration-150 ${
+        isActive ? "bg-k-raised text-k-text px-3.5" : "hover:bg-k-raised/60"
+      }`}
       onClick={handleClick}
     >
-      <div className="relative size-3 shrink-0">
-        <Image
-          src={getNetworkOptionLogo(network, isDarkMode)}
-          alt={network.name}
-          fill
-          sizes="12px"
-          className="object-contain"
-        />
-      </div>
-      <span className="whitespace-nowrap">{network.name}</span>
+      <NetworkLogo network={network} isDarkMode={isDarkMode} />
+      {isActive && <span className="whitespace-nowrap">{network.name}</span>}
     </button>
   );
 };
@@ -342,46 +341,11 @@ const NetworkFilterInner: React.FC<NetworkFilterProps> = ({
     ],
   );
 
-  // Track button refs for measuring positions
-  const containerRef = useRef<HTMLDivElement>(null);
-  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const [indicatorStyle, setIndicatorStyle] = useState<{ left: number; width: number } | null>(null);
-
-  // Callback for storing button refs
-  const handleButtonRef = useCallback((id: string, el: HTMLButtonElement | null) => {
-    if (el) {
-      buttonRefs.current.set(id, el);
-    }
-  }, []);
-
-  // Update indicator position when selection changes
-  useEffect(() => {
-    const button = buttonRefs.current.get(selectedNetwork);
-    const container = containerRef.current;
-    if (button && container) {
-      const containerRect = container.getBoundingClientRect();
-      const buttonRect = button.getBoundingClientRect();
-      setIndicatorStyle({
-        left: buttonRect.left - containerRect.left,
-        width: buttonRect.width,
-      });
-    }
-  }, [selectedNetwork, networks]);
-
-  // Memoize the indicator style object
-  const indicatorStyleObject = useMemo(() => {
-    if (!indicatorStyle) return undefined;
-    return {
-      left: indicatorStyle.left,
-      width: indicatorStyle.width,
-    };
-  }, [indicatorStyle]);
-
-  // Mobile dropdown state
+  // Phone dropdown state
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const mobileRef = useRef<HTMLDivElement>(null);
 
-  // Close mobile dropdown on outside click
+  // Close the phone dropdown on outside click or Escape
   useEffect(() => {
     if (!isMobileOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -389,118 +353,94 @@ const NetworkFilterInner: React.FC<NetworkFilterProps> = ({
         setIsMobileOpen(false);
       }
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMobileOpen(false);
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, [isMobileOpen]);
 
   const activeNetwork = networks.find(n => n.id === selectedNetwork) || networks[0];
+  // Drawn in the header when AppHeader offers a slot, in place otherwise (tests, pages without it)
+  const { networkSlot } = useAppChrome();
 
-  return (
+  const content = (
     <>
-      {/* Mobile: dropdown trigger + popover */}
-      <div ref={mobileRef} className="relative sm:hidden">
+      {/* Under 760px: one pill that opens a list */}
+      <div ref={mobileRef} className="tablet:hidden relative">
         <button
           type="button"
+          aria-haspopup="listbox"
+          aria-expanded={isMobileOpen}
+          aria-label={`Network: ${activeNetwork.name}`}
           onClick={() => setIsMobileOpen(prev => !prev)}
-          className="bg-base-200/50 border-base-content/10 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors"
+          className="bg-k-card text-k-text flex h-11 items-center gap-2 rounded-[22px] px-4"
         >
-          <div className="relative size-4 shrink-0">
-            <Image
-              src={getNetworkOptionLogo(activeNetwork, isDarkMode)}
-              alt={activeNetwork.name}
-              fill
-              sizes="16px"
-              className="object-contain"
-            />
-          </div>
-          <span>{activeNetwork.name}</span>
-          <ChevronDownIcon className={`size-3.5 transition-transform ${isMobileOpen ? "rotate-180" : ""}`} />
+          <NetworkLogo network={activeNetwork} isDarkMode={isDarkMode} />
+          <span className="whitespace-nowrap">{activeNetwork.name}</span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={`text-k-muted size-4 flex-none transition-transform duration-150 ${isMobileOpen ? "rotate-180" : ""}`}
+          />
         </button>
         {isMobileOpen && (
-          <div className="bg-base-200 border-base-content/10 absolute left-0 top-full z-50 mt-1 min-w-[160px] rounded-lg border py-1 shadow-xl">
-            {networks.map(network => (
-              <button
-                key={network.id}
-                type="button"
-                onClick={() => {
-                  handleNetworkChange(network.id);
-                  setIsMobileOpen(false);
-                }}
-                className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors ${
-                  network.id === selectedNetwork
-                    ? "bg-base-content/10 text-base-content font-semibold"
-                    : "text-base-content/60 hover:bg-base-content/5 hover:text-base-content"
-                }`}
-              >
-                <div className="relative size-4 shrink-0">
-                  <Image
-                    src={getNetworkOptionLogo(network, isDarkMode)}
-                    alt={network.name}
-                    fill
-                    sizes="16px"
-                    className="object-contain"
-                  />
-                </div>
-                <span>{network.name}</span>
-              </button>
-            ))}
+          <div
+            role="listbox"
+            aria-label="Network"
+            className="bg-k-menu absolute left-0 top-full z-50 mt-2 min-w-[220px] rounded-[20px] p-1.5 shadow-[0_16px_48px_rgba(0,0,0,0.6)]"
+          >
+            {networks.map(network => {
+              const isActive = network.id === selectedNetwork;
+              return (
+                <button
+                  key={network.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    handleNetworkChange(network.id);
+                    setIsMobileOpen(false);
+                  }}
+                  className={`flex h-11 w-full items-center gap-2.5 rounded-[14px] px-3 text-left ${
+                    isActive ? "bg-k-raised text-k-text font-semibold" : "text-k-text hover:bg-k-raised/60"
+                  }`}
+                >
+                  <NetworkLogo network={network} isDarkMode={isDarkMode} />
+                  <span className="flex-1">{network.name}</span>
+                  {isActive && <span className="text-k-muted text-sm font-normal">Selected</span>}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Desktop: inline tab bar with sliding indicator */}
-      <div
-        ref={containerRef}
-        className="bg-base-200/50 border-base-content/10 relative hidden items-center gap-0.5 rounded-lg border p-1 transition-[width] duration-200 ease-out sm:inline-flex"
-      >
-        {indicatorStyleObject && (
-          <div
-            className="bg-base-content/10 absolute inset-y-1 rounded-md transition-all duration-200 ease-out"
-            style={indicatorStyleObject}
+      {/* 760px and up: every network as an icon, the selected one with its name */}
+      <nav aria-label="Network" className="bg-k-card tablet:flex hidden flex-wrap rounded-[26px] p-1">
+        {networks.map(network => (
+          <NetworkButton
+            key={network.id}
+            network={network}
+            isActive={selectedNetwork === network.id}
+            isDarkMode={isDarkMode}
+            onNetworkChange={handleNetworkChange}
           />
-        )}
-        {networks.map(network => {
-          const isActive = selectedNetwork === network.id;
-          return (
-            <NetworkButton
-              key={network.id}
-              network={network}
-              isActive={isActive}
-              isDarkMode={isDarkMode}
-              onNetworkChange={handleNetworkChange}
-              onRef={handleButtonRef}
-            />
-          );
-        })}
-      </div>
+        ))}
+      </nav>
     </>
   );
+
+  return networkSlot ? createPortal(content, networkSlot) : content;
 };
 
 export const NetworkFilter: React.FC<NetworkFilterProps> = props => {
-  // Memoize fallback JSX to avoid re-creating on each render
-  const suspenseFallback = useMemo(
-    () => (
-      <div className="flex items-center gap-1 rounded-lg bg-transparent p-1">
-        <div className="flex items-center gap-0.5">
-          {props.networks.map(network => (
-            <button
-              key={network.id}
-              type="button"
-              disabled
-              className="inline-flex min-w-[65px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold uppercase opacity-60"
-            >
-              <div className="relative size-3">
-                <Image src={network.logo} alt={network.name} fill sizes="12px" className="object-contain" />
-              </div>
-              <span className="whitespace-nowrap">{network.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    ),
-    [props.networks],
-  );
+  // Nothing is drawn while the search params resolve: the switcher lives in the header slot, and a
+  // placeholder in the page body would jump.
+  const suspenseFallback = null;
 
   return (
     <Suspense fallback={suspenseFallback}>

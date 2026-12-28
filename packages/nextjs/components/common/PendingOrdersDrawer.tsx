@@ -25,6 +25,7 @@ import { getCowExplorerAddressUrl } from "~~/utils/cow/addresses";
 import { useBridgeHistory } from "~~/hooks/useBridgeHistory";
 import { type BridgeHistoryEntry } from "~~/utils/bridgeHistory";
 import { getChainName } from "~~/utils/chainConfig";
+import { useAppChrome } from "~~/contexts/AppChromeContext";
 
 // ============ Limit Price Trigger Decoding ============
 
@@ -357,6 +358,14 @@ export function PendingOrdersDrawer() {
   // Bridge history (localStorage-backed, polls LI.FI status API)
   const { bridges, pendingCount: bridgePendingCount } = useBridgeHistory();
 
+  // The header and phone bar show this number next to "Orders" (contexts/AppChromeContext.tsx)
+  const { setActiveOrdersCount } = useAppChrome();
+  const publishedCount = userAddress ? activeCount + bridgePendingCount : 0;
+  useEffect(() => {
+    setActiveOrdersCount(publishedCount);
+    return () => setActiveOrdersCount(0);
+  }, [publishedCount, setActiveOrdersCount]);
+
   // Don't render anything if not connected
   if (!userAddress) {
     return null;
@@ -378,7 +387,7 @@ export function PendingOrdersDrawer() {
       {showButton && (
         <button
           onClick={toggleDrawer}
-          className="bg-primary text-primary-content hover:bg-primary/90 fixed bottom-4 right-4 z-50 flex h-12 items-center gap-2 rounded-lg px-4 shadow-lg transition-colors"
+          className="bg-primary text-primary-content hover:bg-primary/90 kapp:bottom-24 kapp:rounded-full kapp:tablet:bottom-4 fixed bottom-4 right-4 z-50 flex h-12 items-center gap-2 rounded-lg px-4 shadow-lg transition-colors"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
@@ -392,7 +401,7 @@ export function PendingOrdersDrawer() {
 
       {/* Drawer */}
       {isOpen && (
-        <div className="bg-base-100 border-base-300 fixed bottom-20 right-4 z-50 flex max-h-[75vh] w-[420px] flex-col overflow-hidden rounded-lg border shadow-2xl">
+        <div className="bg-base-100 border-base-300 kapp:bottom-40 kapp:max-w-[calc(100vw-2rem)] kapp:rounded-k-card kapp:tablet:bottom-20 fixed bottom-20 right-4 z-50 flex max-h-[75vh] w-[420px] flex-col overflow-hidden rounded-lg border shadow-2xl">
           {/* Header */}
           <div className="border-base-200 flex items-center justify-between border-b px-4 py-3">
             <div className="flex items-center gap-2">

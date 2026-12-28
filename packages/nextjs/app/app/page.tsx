@@ -4,12 +4,12 @@ import { type ReactNode, startTransition, useCallback, useState } from "react";
 import dynamic from "next/dynamic";
 import type { NextPage } from "next";
 import { hardhat } from "viem/chains";
+import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { useAccount as useEvmAccount } from "wagmi";
 import { arbitrum, base, linea, mainnet, optimism, plasma, unichain } from "wagmi/chains";
 import { NetworkFilter, type NetworkOption } from "~~/components/NetworkFilter";
 import { ProtocolSkeleton } from "~~/components/common/ProtocolSkeleton";
 import StableArea from "~~/components/common/StableArea";
-import { SupportBanner } from "~~/components/common/SupportBanner";
 import { DashboardMetrics } from "~~/components/dashboard/DashboardMetrics";
 import { DashboardLayout } from "~~/components/layouts/DashboardLayout";
 import { DashboardTotalsProvider, useDashboardTotals } from "~~/contexts/DashboardTotalsContext";
@@ -211,9 +211,11 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4">
-        <header className="flex flex-col gap-3 px-4 sm:px-0 lg:flex-row lg:items-center lg:justify-between">
+        {/* TODO: replace this strip with the hero from docs/redesign/screens/positions.html
+            ("Your debt costs $X a year. It could cost $Y." + the rate line). */}
+        <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
-            <h1 className="text-base-content text-lg font-bold uppercase tracking-tight">Positions</h1>
+            <h1 className="font-display text-k-text m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">Positions</h1>
             <div className="bg-base-content/10 hidden h-6 w-px sm:block" />
             <div className="hidden sm:block">
               <DashboardMetrics
@@ -245,7 +247,8 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
         </header>
 
         {selectedEvmNetwork?.warning && (
-          <p className="text-base-content/30 border-base-content/10 border-l px-4 pl-3 text-[10px] uppercase tracking-wider sm:px-0">
+          <p className="text-k-muted m-0 flex items-start gap-2 text-sm">
+            <ExclamationTriangleIcon aria-hidden="true" className="mt-0.5 size-4 flex-none" />
             {selectedEvmNetwork.warning}
           </p>
         )}
@@ -261,9 +264,6 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
         ) : selectedEvmNetwork ? (
           <EvmNetworkPane key={scope} network={selectedEvmNetwork} />
         ) : null}
-        <div className="mt-12">
-          <SupportBanner />
-        </div>
       </div>
     </DashboardLayout>
   );
