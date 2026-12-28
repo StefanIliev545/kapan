@@ -89,6 +89,12 @@
   outline-offset: 2px;
 }
 
+/* The large amount field shows focus on its box (components/app-ui/AmountBox.tsx), not on itself */
+.kapan-app .k-amount-input,
+.kapan-app .k-amount-input:focus-visible {
+  outline: none;
+}
+
 /* styles/globals.css puts a shadow on every .btn. The redesign is flat. */
 .kapan-app .btn {
   box-shadow: none;

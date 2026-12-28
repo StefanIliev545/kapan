@@ -146,19 +146,32 @@ const ProtocolSlot = ({ children }: { children: ReactNode }) => (
   </StableArea>
 );
 
-const EvmNetworkPane = ({ network }: { network: EvmNetworkDefinition }) => (
-  <div className="space-y-2 sm:space-y-3">
-    <ProtocolSlot>
-      <WalletSection chainId={network.chainId} />
-    </ProtocolSlot>
-    {network.protocols.map(protocol => (
-      <ProtocolSlot key={protocol.id}>{protocol.render(network.chainId)}</ProtocolSlot>
-    ))}
+/**
+ * Protocols on the left; from 1600px the wallet sits in a 460px right column (540px from 2200px),
+ * which is also where dialogs open (components/app-ui/DialogShell.tsx). Below 1600px the wallet
+ * follows the protocols at full width.
+ * TODO: the right column also lists the protocols without a position ("No position yet on Base",
+ * docs/redesign/screens/positions.html) instead of leaving their empty headers in the main column.
+ */
+const EvmNetworkPane = ({ network, lead }: { network: EvmNetworkDefinition; lead?: ReactNode }) => (
+  <div className="wide:grid wide:grid-cols-[minmax(0,1fr)_var(--k-side)] wide:items-start wide:gap-9 flex flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-6">
+      {/* The hero stays in the left column, so a dialog in the right column never covers it */}
+      {lead}
+      {network.protocols.map(protocol => (
+        <ProtocolSlot key={protocol.id}>{protocol.render(network.chainId)}</ProtocolSlot>
+      ))}
+    </div>
+    <aside className="wide:border-k-line-soft wide:sticky wide:top-[101px] wide:min-h-[calc(100vh-140px)] wide:border-l wide:pl-8 min-w-0">
+      <ProtocolSlot>
+        <WalletSection chainId={network.chainId} />
+      </ProtocolSlot>
+    </aside>
   </div>
 );
 
 const StarknetNetworkPane = () => (
-  <div className="space-y-2 sm:space-y-3">
+  <div className="flex flex-col gap-6">
     <ProtocolSlot>
       <VesuProtocolView />
     </ProtocolSlot>
@@ -210,6 +223,54 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
   const expectedProtocolCount = selectedNetwork === "starknet" ? 2 : evmSourceCount;
   const networkName = networkOptions.find(network => network.id === selectedNetwork)?.name ?? "this network";
 
+  // Hero and notices. On EVM networks they go into the left column of EvmNetworkPane.
+  const lead = (
+    <div className="flex flex-col gap-4">
+      {!connected && selectedNetwork !== "starknet" && (
+        <NoWalletHero
+          chainId={selectedEvmNetwork?.chainId}
+          networkName={networkName}
+        />
+      )}
+      {(connected || selectedNetwork === "starknet") && (
+        <section className="bg-k-card rounded-k-card tablet:px-10 tablet:py-8 flex flex-col gap-6 px-[18px] py-6">
+          {/* TODO: this becomes "Your debt costs $X a year. It could cost $Y." with the rate line
+              between your average and the cheapest protocol, and the "Review N moves" button
+              (docs/redesign/screens/positions.html, HANDOFF.md "Rates in the hero"). It needs
+              every loan's rate and the cheapest destination that accepts its collateral. */}
+          <h1 className="font-display text-k-text tablet:text-[46px] m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">
+            {connected ? `Your positions on ${networkName}` : `Positions on ${networkName}`}
+          </h1>
+          {!connected && <p className="text-k-muted m-0 -mt-3 text-[17px]">Connect a wallet to see your positions.</p>}
+          <div className="border-k-line border-t pt-5">
+            <DashboardMetrics
+              netWorth={totalNet}
+              totalSupply={totalSupplied}
+              totalDebt={totalBorrowed}
+              isLoading={connected && loadedProtocolCount === 0}
+              loadedSources={loadedProtocolCount}
+              expectedSources={connected ? expectedProtocolCount : 0}
+              unknown={!connected}
+            />
+          </div>
+        </section>
+      )}
+
+      {selectedEvmNetwork?.warning && (
+        <p className="text-k-muted m-0 flex items-start gap-2 text-sm">
+          <ExclamationTriangleIcon aria-hidden="true" className="mt-0.5 size-4 flex-none" />
+          {selectedEvmNetwork.warning}
+        </p>
+      )}
+
+      {selectedNetwork === "hardhat" && (
+        <div className="alert alert-warning text-sm">
+          Local Hardhat network is for development only. Ensure your node is running on 127.0.0.1:8545.
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-4">
@@ -223,54 +284,14 @@ function DashboardContent({ scope, initialNetwork, selectedNetwork, onNetworkCha
           defaultNetwork={initialNetwork}
           onNetworkChange={onNetworkChange}
         />
-        {!connected && selectedNetwork !== "starknet" && (
-          <NoWalletHero
-            chainId={selectedEvmNetwork?.chainId}
-            networkName={networkName}
-          />
+        {selectedNetwork === "starknet" || !selectedEvmNetwork ? (
+          <>
+            {lead}
+            {selectedNetwork === "starknet" && <StarknetNetworkPane key={scope} />}
+          </>
+        ) : (
+          <EvmNetworkPane key={scope} network={selectedEvmNetwork} lead={lead} />
         )}
-        {(connected || selectedNetwork === "starknet") && (
-          <section className="bg-k-card rounded-k-card tablet:px-10 tablet:py-8 flex flex-col gap-6 px-[18px] py-6">
-            {/* TODO: this becomes "Your debt costs $X a year. It could cost $Y." with the rate line
-                between your average and the cheapest protocol, and the "Review N moves" button
-                (docs/redesign/screens/positions.html, HANDOFF.md "Rates in the hero"). It needs
-                every loan's rate and the cheapest destination that accepts its collateral. */}
-            <h1 className="font-display text-k-text tablet:text-[46px] m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.02em]">
-              {connected ? `Your positions on ${networkName}` : `Positions on ${networkName}`}
-            </h1>
-            {!connected && <p className="text-k-muted m-0 -mt-3 text-[17px]">Connect a wallet to see your positions.</p>}
-            <div className="border-k-line border-t pt-5">
-              <DashboardMetrics
-                netWorth={totalNet}
-                totalSupply={totalSupplied}
-                totalDebt={totalBorrowed}
-                isLoading={connected && loadedProtocolCount === 0}
-                loadedSources={loadedProtocolCount}
-                expectedSources={connected ? expectedProtocolCount : 0}
-                unknown={!connected}
-              />
-            </div>
-          </section>
-        )}
-
-        {selectedEvmNetwork?.warning && (
-          <p className="text-k-muted m-0 flex items-start gap-2 text-sm">
-            <ExclamationTriangleIcon aria-hidden="true" className="mt-0.5 size-4 flex-none" />
-            {selectedEvmNetwork.warning}
-          </p>
-        )}
-
-        {selectedNetwork === "hardhat" && (
-          <div className="alert alert-warning text-sm">
-            Local Hardhat network is for development only. Ensure your node is running on 127.0.0.1:8545.
-          </div>
-        )}
-
-        {selectedNetwork === "starknet" ? (
-          <StarknetNetworkPane key={scope} />
-        ) : selectedEvmNetwork ? (
-          <EvmNetworkPane key={scope} network={selectedEvmNetwork} />
-        ) : null}
       </div>
     </DashboardLayout>
   );
